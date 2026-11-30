@@ -19,9 +19,9 @@
 
 ## 3. Документація й скіл
 
-- [ ] 3.1 `docs/overview.md` (етап E: L2 зроблено) і документи індексування, що згадують `box`/`text_line`
+- [x] 3.1 `docs/overview.md` (етап E: L2 зроблено) і документи індексування, що згадують `box`/`text_line`
 - [x] 3.2 `pnpm build:skill`
 
 ## 4. Перевірка
 
-- [ ] 4.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`
+- [x] 4.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`
