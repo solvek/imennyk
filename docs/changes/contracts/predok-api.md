@@ -87,7 +87,7 @@ CLI знає одну адресу — MCP Предка. Типово `https://a
 
 | Крок | Запит | Відповідь |
 |---|---|---|
-| 0. Текст згоди | `GET <submissions>/consent?lang=uk` | `{"version": "2026-12-01", "text": "…", "url": "…", "max_bytes": 104857600}` |
+| 0. Текст згоди | `GET <submissions>/consent?lang=uk` | `{"version": "2026-12-01", "text": "…", "url": "…", "accept": {…}}`; блок `accept` (версії банки, `max_bytes`, пороги) — у [submission-package.md](submission-package.md), розділ 5 |
 | 1. Створити внесок | `POST <submissions>` | `201 {"id": 12, "upload": {"method": "PUT", "url": "…", "headers": {…}, "expires_at": "…"}}` |
 | 2. Вивантажити | `PUT <upload.url>` із заголовками `upload.headers`, тіло — файл | `200` від сховища |
 | 3. Підтвердити | `POST <submissions>/12/complete` | `200 {"id": 12, "state": "received"}` |
