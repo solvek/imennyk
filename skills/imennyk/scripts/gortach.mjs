@@ -1,8 +1,9 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
+  framePixels,
   namePart
-} from "./chunk-HJ46F4V7.mjs";
+} from "./chunk-G5DHWCLW.mjs";
 import {
   REVIEW_STATUSES,
   external_exports,
@@ -11,7 +12,7 @@ import {
   readRunErrorRate,
   selectRows,
   writeRunErrorRate
-} from "./chunk-JKXNLTKN.mjs";
+} from "./chunk-BTPPHN6R.mjs";
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
@@ -57,10 +58,10 @@ var itemRow = external_exports.object({
   url: external_exports.string(),
   width: external_exports.number(),
   height: external_exports.number(),
-  box_x: external_exports.number().nullable(),
-  box_y: external_exports.number().nullable(),
-  box_w: external_exports.number().nullable(),
-  box_h: external_exports.number().nullable(),
+  x0: external_exports.number().nullable(),
+  y0: external_exports.number().nullable(),
+  x1: external_exports.number().nullable(),
+  y1: external_exports.number().nullable(),
   person_id: external_exports.number().nullable(),
   run_id: external_exports.number(),
   element: external_exports.string(),
@@ -72,23 +73,23 @@ var itemRow = external_exports.object({
   current_value: external_exports.string().nullable()
 });
 var DOUBT_SQL = `
-  select d.id, null as rank, s.name as scan, s.url, s.width, s.height, b.x as box_x, b.y as box_y, b.w as box_w, b.h as box_h,
+  select d.id, null as rank, s.name as scan, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
          d.person_id, d.run_id, d.element, d.read_text, d.variants, d.note as agent_note,
          d.status, d.resolution as note,
          case d.element when 'given' then p.given when 'patronymic' then p.patronymic
                         when 'surname' then p.surname end as current_value
     from doubt d
     join scan s on s.id = d.scan_id
-    left join box b on b.id = d.box_id
+    left join segment g on g.id = d.segment_id
     left join person p on p.id = d.person_id`;
 var SAMPLE_SQL = `
-  select sm.id, sm.rank, s.name as scan, s.url, s.width, s.height, b.x as box_x, b.y as box_y, b.w as box_w, b.h as box_h,
+  select sm.id, sm.rank, s.name as scan, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
          m.person_id, m.run_id, 'surname' as element, coalesce(sm.read_text, m.text) as read_text,
          null as variants, null as agent_note, sm.status, sm.note, m.text as current_value
     from sample sm
     join name_mention m on m.id = sm.name_mention_id
     join scan s on s.id = m.scan_id
-    left join box b on b.id = m.box_id`;
+    left join segment g on g.id = m.segment_id`;
 function itemSql(set) {
   return set === "doubt" ? DOUBT_SQL : SAMPLE_SQL;
 }
@@ -108,7 +109,7 @@ function toItem(set, row) {
     scanFile: `${row.scan}.jpg`,
     scanWidth: row.width,
     scanHeight: row.height,
-    box: row.box_x === null || row.box_y === null || row.box_w === null || row.box_h === null ? null : { x: row.box_x, y: row.box_y, w: row.box_w, h: row.box_h },
+    box: row.x0 === null || row.y0 === null || row.x1 === null || row.y1 === null ? null : framePixels({ x0: row.x0, y0: row.y0, x1: row.x1, y1: row.y1 }, row.width, row.height),
     personId: row.person_id,
     element: row.element,
     readText: row.read_text,

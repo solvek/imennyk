@@ -107,7 +107,8 @@ describe("ingestReading", () => {
     const rows = selectRows(
       db,
       z.object({ w: z.number() }),
-      `select b.w from name_mention m join box b on b.id = m.box_id
+      `select round((g.x1 - g.x0) * s.width) as w from name_mention m
+        join segment g on g.id = m.segment_id join scan s on s.id = m.scan_id
         where m.kind = 'surname' and m.text = 'Кравчук' order by m.id`,
     );
     expect(rows[0]?.w).toBe(80);
@@ -119,7 +120,7 @@ describe("ingestReading", () => {
     const bad = structuredClone(reading);
     bad.households[0]?.ties.push({ person: "zzz", other: "a", type: "child" });
     expect(() => ingestReading(db, run, bad)).toThrow(/unknown person key «zzz»/);
-    for (const table of ["person", "event", "tie", "box", "text_line", "place", "doubt"]) {
+    for (const table of ["person", "event", "tie", "layout", "segment", "place", "doubt"]) {
       expect(n(db, table)).toBe(0);
     }
   });
@@ -283,7 +284,8 @@ describe("doubts and scan attributes", () => {
       selectRows(
         db,
         z.object({ w: z.number() }),
-        "select b.w from doubt d join box b on b.id = d.box_id",
+        `select round((g.x1 - g.x0) * s.width) as w from doubt d
+          join segment g on g.id = d.segment_id join scan s on s.id = d.scan_id`,
       )[0]?.w,
     ).toBe(500);
   });
@@ -678,5 +680,98 @@ describe("ingestReading: records of a register", () => {
     expect(datesOf("1882")).toEqual({ from: "1882-01-01", to: "1882-12-31" });
     expect(datesOf("1884-02")).toEqual({ from: "1884-02-01", to: "1884-02-29" });
     expect(datesOf("1882-02-05")).toEqual({ from: "1882-02-05", to: "1882-02-05" });
+  });
+});
+
+describe("markup of a reading", () => {
+  const segmentOf = (db: DatabaseSync, sql: string): unknown[] =>
+    selectRows(
+      db,
+      z.object({ kind: z.string(), text: z.string().nullable(), polygon: z.string().nullable() }),
+      `select s.kind, s.text, s.polygon from segment s where s.id in (${sql}) order by s.id`,
+    );
+
+  it("writes the rectangles and lines as segments of a new reading layout", () => {
+    const { db, run } = setup();
+    ingestReading(db, run, reading);
+    expect(
+      selectRows(
+        db,
+        z.object({ version: z.number(), origin: z.string(), created_at: z.string() }),
+        "select version, origin, created_at from layout",
+      ),
+    ).toEqual([{ version: 1, origin: "reading", created_at: "2026-01-01" }]);
+    expect(
+      selectRows(
+        db,
+        z.object({
+          kind: z.string(),
+          ord: z.number(),
+          text: z.string().nullable(),
+          run_id: z.number(),
+        }),
+        "select kind, ord, text, run_id from segment order by ord",
+      ),
+    ).toEqual([
+      { kind: "line", ord: 1, text: "Иванъ Петровъ Кравчукъ 40 л.", run_id: run },
+      { kind: "record", ord: 2, text: null, run_id: run },
+      { kind: "line", ord: 3, text: "Иванъ Петровъ Кравчукъ 40 л.", run_id: run },
+      { kind: "word", ord: 4, text: "Иванъ Петровъ Кравчукъ 40 л.", run_id: run },
+    ]);
+    expect(segmentOf(db, "select segment_id from event")).toEqual([
+      { kind: "record", text: null, polygon: "[[0,0],[0.5,0],[0.5,0.125],[0,0.125]]" },
+    ]);
+    expect(segmentOf(db, "select segment_id from person where given = 'Іван'")).toEqual([
+      {
+        kind: "line",
+        text: "Иванъ Петровъ Кравчукъ 40 л.",
+        polygon: "[[0,0],[0.5,0],[0.5,0.125],[0,0.125]]",
+      },
+    ]);
+    expect(
+      segmentOf(db, "select segment_id from name_mention where kind = 'surname' and person_id = 1"),
+    ).toEqual([
+      {
+        kind: "word",
+        text: "Иванъ Петровъ Кравчукъ 40 л.",
+        polygon: "[[0.2,0.0125],[0.28,0.0125],[0.28,0.05],[0.2,0.05]]",
+      },
+    ]);
+  });
+
+  it("gives a second reading of the scan a layout of its own", () => {
+    const { db, run } = setup();
+    const second = Number(
+      db.prepare("insert into run (started_at, model) values ('2026-02-01', 'm2')").run()
+        .lastInsertRowid,
+    );
+    ingestReading(db, run, reading);
+    ingestReading(db, second, { ...reading, doubts: [] });
+    expect(
+      selectRows(
+        db,
+        z.object({ version: z.number(), created_at: z.string(), n: z.number() }),
+        `select l.version, l.created_at, count(s.id) as n from layout l join segment s on s.layout_id = l.id
+          group by l.id order by l.version`,
+      ),
+    ).toEqual([
+      { version: 1, created_at: "2026-01-01", n: 4 },
+      { version: 2, created_at: "2026-02-01", n: 4 },
+    ]);
+  });
+
+  it("writes no layout for a reading without rectangles or lines", () => {
+    const { db, run } = setup();
+    ingestReading(db, run, {
+      scan: "n_1",
+      year: 1912,
+      households: [
+        { key: "h", members: [{ key: "a", head: true, given: "Іван", gender: "male" }] },
+      ],
+    });
+    expect(n(db, "layout")).toBe(0);
+    expect(selectRows(db, z.object({ s: z.null() }), "select segment_id as s from person")).toEqual(
+      [{ s: null }],
+    );
   });
 });

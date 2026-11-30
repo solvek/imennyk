@@ -1,15 +1,17 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
-  readingSchema
-} from "./chunk-HJ46F4V7.mjs";
+  layoutOriginOf,
+  readingSchema,
+  rectShape
+} from "./chunk-G5DHWCLW.mjs";
 import {
   localOperatorPath,
   readOperator,
   requireOperator,
   require_dist,
   writeOperator
-} from "./chunk-VUDURIKB.mjs";
+} from "./chunk-2EG2M3TE.mjs";
 import {
   __toESM,
   external_exports,
@@ -18,7 +20,7 @@ import {
   runSummary,
   selectRows,
   startRun
-} from "./chunk-JKXNLTKN.mjs";
+} from "./chunk-BTPPHN6R.mjs";
 
 // src/indexing/cli.ts
 var import_yaml = __toESM(require_dist(), 1);
@@ -465,6 +467,145 @@ function fillHouseholds(db) {
   return persons.length;
 }
 
+// src/indexing/reading-markup.ts
+var WORD_OWNERS = /* @__PURE__ */ new Set(["name_mention", "doubt", "place"]);
+var PROVISIONAL_ORD = 1e6;
+var ReadingMarkup = class {
+  #db;
+  #scanId;
+  #runId;
+  #width;
+  #height;
+  #createdAt;
+  #rects = [];
+  #rectKeys = /* @__PURE__ */ new Map();
+  #lines = /* @__PURE__ */ new Map();
+  #layouts = /* @__PURE__ */ new Map();
+  #segments = /* @__PURE__ */ new Map();
+  constructor(db, scanId, runId) {
+    this.#db = db;
+    this.#scanId = scanId;
+    this.#runId = runId;
+    const scan = selectRows(
+      db,
+      external_exports.object({ width: external_exports.number(), height: external_exports.number() }),
+      "select width, height from scan where id = ?",
+      [scanId]
+    )[0];
+    const run = selectRows(
+      db,
+      external_exports.object({ started_at: external_exports.string() }),
+      "select started_at from run where id = ?",
+      [runId]
+    )[0];
+    if (scan === void 0) throw new Error(`unknown scan ${String(scanId)}`);
+    if (run === void 0) throw new Error(`unknown run ${String(runId)}`);
+    this.#width = scan.width;
+    this.#height = scan.height;
+    this.#createdAt = run.started_at;
+  }
+  /** The handle of a rectangle (checked against the scan), or null for none. */
+  rect(rect) {
+    if (rect === void 0) return null;
+    const key = `${rect.origin}:${String(rect.x)},${String(rect.y)},${String(rect.w)},${String(rect.h)}`;
+    const known = this.#rectKeys.get(key);
+    if (known !== void 0) return known;
+    const handle = this.#rects.length;
+    this.#rects.push({ rect, shape: rectShape(rect, this.#width, this.#height) });
+    this.#rectKeys.set(key, handle);
+    return handle;
+  }
+  /** Adds a line of text; it gets its own segment, so its text never disappears. */
+  line(key, text, rect) {
+    if (this.#lines.has(key)) throw new Error(`duplicate line key \xAB${key}\xBB`);
+    this.#lines.set(key, { rect, text });
+    this.#segmentOf(rect, key, void 0);
+  }
+  /** The key of a known line, or null for none. */
+  lineKey(key) {
+    if (key === void 0) return null;
+    if (!this.#lines.has(key)) throw new Error(`unknown line key \xAB${key}\xBB`);
+    return key;
+  }
+  /** The segment an entity of `owner` points at, or null when it has no place on the scan. */
+  segment(owner, rect, line) {
+    return this.#segmentOf(rect, line, owner);
+  }
+  #segmentOf(rect, lineKey, owner) {
+    const line = lineKey === null ? void 0 : this.#lines.get(lineKey);
+    const handle = rect ?? line?.rect ?? null;
+    if (handle === null && line === void 0) return null;
+    const key = JSON.stringify([handle, lineKey]);
+    let pending = this.#segments.get(key);
+    if (pending === void 0) {
+      const placed = handle === null ? void 0 : this.#rects[handle];
+      const layoutId = this.#layout(
+        placed === void 0 ? "reading" : layoutOriginOf(placed.rect.origin)
+      );
+      const shape = placed?.shape ?? null;
+      const id = Number(
+        this.#db.prepare(
+          `insert into segment (layout_id, kind, ord, polygon, x0, y0, x1, y1, text, run_id)
+             values (?, 'line', ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          layoutId,
+          PROVISIONAL_ORD + this.#segments.size,
+          shape?.polygon ?? null,
+          shape?.x0 ?? null,
+          shape?.y0 ?? null,
+          shape?.x1 ?? null,
+          shape?.y1 ?? null,
+          line?.text ?? null,
+          this.#runId
+        ).lastInsertRowid
+      );
+      pending = { id, layoutId, shape, owners: /* @__PURE__ */ new Set() };
+      this.#segments.set(key, pending);
+    }
+    if (owner !== void 0) pending.owners.add(owner);
+    return pending.id;
+  }
+  #layout(origin) {
+    const known = this.#layouts.get(origin);
+    if (known !== void 0) return known;
+    const version = (selectRows(
+      this.#db,
+      external_exports.object({ v: external_exports.number() }),
+      "select coalesce(max(version), 0) as v from layout where scan_id = ?",
+      [this.#scanId]
+    )[0]?.v ?? 0) + 1;
+    const id = Number(
+      this.#db.prepare(
+        "insert into layout (scan_id, version, origin, tool, created_at) values (?, ?, ?, ?, ?)"
+      ).run(this.#scanId, version, origin, origin === "model" ? "htr" : null, this.#createdAt).lastInsertRowid
+    );
+    this.#layouts.set(origin, id);
+    return id;
+  }
+  /** Sets the kind of every segment by what points at it and the reading order on the scan. */
+  finish() {
+    const setKind = this.#db.prepare("update segment set kind = ? where id = ?");
+    const setOrd = this.#db.prepare("update segment set ord = ? where id = ?");
+    const segments = [...this.#segments.values()];
+    for (const segment of segments) setKind.run(kindOf(segment.owners), segment.id);
+    for (const layoutId of this.#layouts.values()) {
+      segments.filter((segment) => segment.layoutId === layoutId).toSorted(readingOrder).forEach((segment, i) => setOrd.run(i + 1, segment.id));
+    }
+  }
+};
+function kindOf(owners) {
+  if (owners.has("event")) return "record";
+  if (owners.size > 0 && [...owners].every((owner) => WORD_OWNERS.has(owner))) return "word";
+  return "line";
+}
+function readingOrder(a, b) {
+  if (a.shape === null || b.shape === null) {
+    if (a.shape !== b.shape) return a.shape === null ? 1 : -1;
+    return a.id - b.id;
+  }
+  return a.shape.y0 - b.shape.y0 || a.shape.x0 - b.shape.x0 || a.id - b.id;
+}
+
 // src/indexing/ingest.ts
 function birthRange(year, age) {
   return { from: year - age - 1, to: year - age };
@@ -576,14 +717,8 @@ function writeReading(db, runId, reading) {
       scanId
     );
   }
-  const boxId = (box) => box === void 0 ? null : insert(db, "insert into box (scan_id, x, y, w, h, origin) values (?, ?, ?, ?, ?, ?)", [
-    scanId,
-    box.x,
-    box.y,
-    box.w,
-    box.h,
-    box.origin
-  ]);
+  const markup = new ReadingMarkup(db, scanId, runId);
+  const boxId = (box) => markup.rect(box);
   const counts = {
     lines: 0,
     places: 0,
@@ -599,11 +734,11 @@ function writeReading(db, runId, reading) {
     for (const attribute of attributes) {
       insert(
         db,
-        `insert into attribute (run_id, scan_id, box_id, type, ${owner}, value) values (?, ?, ?, ?, ?, ?)`,
+        `insert into attribute (run_id, scan_id, segment_id, type, ${owner}, value) values (?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          boxId(attribute.box) ?? fallbackBox,
+          markup.segment("attribute", boxId(attribute.box) ?? fallbackBox, null),
           attribute.type,
           ownerId ?? 1,
           attribute.value
@@ -613,21 +748,11 @@ function writeReading(db, runId, reading) {
     }
   };
   addAttributes("on_scan", void 0, reading.scan_attributes, null);
-  const lineIds = /* @__PURE__ */ new Map();
   for (const line of reading.lines) {
-    if (lineIds.has(line.key)) throw new Error(`duplicate line key \xAB${line.key}\xBB`);
-    lineIds.set(
-      line.key,
-      insert(db, "insert into text_line (run_id, scan_id, box_id, text) values (?, ?, ?, ?)", [
-        runId,
-        scanId,
-        boxId(line.box),
-        line.text
-      ])
-    );
+    markup.line(line.key, line.text, boxId(line.box));
     counts.lines += 1;
   }
-  const lineOf = (key) => key === void 0 ? null : lookup(lineIds, key, "line");
+  const lineOf = (key) => markup.lineKey(key);
   const placeIds = /* @__PURE__ */ new Map();
   for (const place of reading.places) {
     if (placeIds.has(place.key)) throw new Error(`duplicate place key \xAB${place.key}\xBB`);
@@ -635,8 +760,14 @@ function writeReading(db, runId, reading) {
       place.key,
       insert(
         db,
-        "insert into place (run_id, scan_id, box_id, line_id, name, type) values (?, ?, ?, ?, ?, ?)",
-        [runId, scanId, boxId(place.box), lineOf(place.line), place.name, place.type ?? null]
+        "insert into place (run_id, scan_id, segment_id, name, type) values (?, ?, ?, ?, ?)",
+        [
+          runId,
+          scanId,
+          markup.segment("place", boxId(place.box), lineOf(place.line)),
+          place.name,
+          place.type ?? null
+        ]
       )
     );
     counts.places += 1;
@@ -665,14 +796,13 @@ function writeReading(db, runId, reading) {
       const memberLine = lineOf(member.line) ?? groupLine;
       const id = insert(
         db,
-        `insert into person (run_id, scan_id, box_id, line_id, gender, given, patronymic, surname,
+        `insert into person (run_id, scan_id, segment_id, gender, given, patronymic, surname,
                              age, birth_from, birth_to, birth_qual, place_id)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          memberBox,
-          memberLine,
+          markup.segment("person", memberBox, memberLine),
           member.gender ?? null,
           member.given ?? null,
           member.patronymic ?? null,
@@ -697,9 +827,16 @@ function writeReading(db, runId, reading) {
         if (text === void 0) continue;
         insert(
           db,
-          `insert into name_mention (run_id, scan_id, box_id, line_id, person_id, kind, text)
-           values (?, ?, ?, ?, ?, ?, ?)`,
-          [runId, scanId, boxId(partBox) ?? memberBox, memberLine, id, kind, text]
+          `insert into name_mention (run_id, scan_id, segment_id, person_id, kind, text)
+           values (?, ?, ?, ?, ?, ?)`,
+          [
+            runId,
+            scanId,
+            markup.segment("name_mention", boxId(partBox) ?? memberBox, memberLine),
+            id,
+            kind,
+            text
+          ]
         );
         counts.nameMentions += 1;
       }
@@ -713,14 +850,13 @@ function writeReading(db, runId, reading) {
       const date = group.date === void 0 ? void 0 : datesOf(group.date);
       eventId = insert(
         db,
-        `insert into event (run_id, scan_id, box_id, line_id, type, main_person_id, year, place_id,
+        `insert into event (run_id, scan_id, segment_id, type, main_person_id, year, place_id,
                             number, key, source_id, date_from, date_to, date_qual, reg_date)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          groupBox,
-          groupLine,
+          markup.segment("event", groupBox, groupLine),
           group.type,
           lookup(memberIds, main2.member.key, "person"),
           eventYear,
@@ -752,14 +888,13 @@ function writeReading(db, runId, reading) {
     for (const tie of group.ties) {
       insert(
         db,
-        `insert into tie (run_id, scan_id, box_id, line_id, person_id, other_id, type, relation, up,
+        `insert into tie (run_id, scan_id, segment_id, person_id, other_id, type, relation, up,
                           down, event_id)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          boxId(tie.box) ?? groupBox,
-          lineOf(tie.line) ?? groupLine,
+          markup.segment("tie", boxId(tie.box) ?? groupBox, lineOf(tie.line) ?? groupLine),
           tieEnd(tie.person),
           tieEnd(tie.other),
           tie.type,
@@ -786,13 +921,17 @@ function writeReading(db, runId, reading) {
     }
     insert(
       db,
-      `insert into doubt (run_id, scan_id, box_id, element, person_id, place_id, read_text, variants,
-                          unreadable, note)
+      `insert into doubt (run_id, scan_id, segment_id, element, person_id, place_id, read_text,
+                          variants, unreadable, note)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         runId,
         scanId,
-        boxId(doubt.box) ?? (doubt.person === void 0 ? null : personBoxes.get(doubt.person) ?? null),
+        markup.segment(
+          "doubt",
+          boxId(doubt.box) ?? (doubt.person === void 0 ? null : personBoxes.get(doubt.person) ?? null),
+          null
+        ),
         doubt.element,
         doubt.person === void 0 ? null : lookup(personIds, doubt.person, "person"),
         doubt.place === void 0 ? null : lookup(placeIds, doubt.place, "place"),
@@ -804,6 +943,7 @@ function writeReading(db, runId, reading) {
     );
     counts.doubts += 1;
   }
+  markup.finish();
   const dictionarySkipped = [];
   for (const entry of reading.dictionary) {
     const existing = selectRows(
@@ -839,7 +979,9 @@ var MAP_KIND_TABLE = {
   event: "event",
   tie: "tie",
   place: "place",
-  citation: "scan"
+  citation: "scan",
+  layout: "layout",
+  segment: "segment"
 };
 var nameRow2 = external_exports.object({ name: external_exports.string() });
 var columnRow = external_exports.object({ name: external_exports.string(), pk: external_exports.number() });
@@ -1032,7 +1174,7 @@ function buildSample(db, seed, runId, size = SAMPLE_SIZE) {
   const candidates = selectRows(
     db,
     idRow,
-    "select id from name_mention where kind = 'surname' and box_id is not null and run_id = ?",
+    "select id from name_mention where kind = 'surname' and run_id = ? and segment_id in (select id from segment where polygon is not null)",
     [runId]
   );
   if (candidates.length === 0) {

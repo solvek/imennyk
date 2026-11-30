@@ -76,3 +76,58 @@ describe("mergeBanks", () => {
     expect(selectRows(target, count, "select count(*) as n from person")[0]?.n).toBe(1);
   });
 });
+
+describe("mergeBanks with markup", () => {
+  it("shifts layouts and segments with every reference to them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "merge-"));
+    bank(join(dir, "a.sqlite"), "a_1", ["Іваненко", "Петренко"]);
+    bank(join(dir, "b.sqlite"), "b_1", ["Коваль", "Мельник"]);
+    // b gets a markup with a tree: a record and a line in it, mapped to the well.
+    const b = openCaseDb(join(dir, "b.sqlite"));
+    b.exec(`
+      insert into layout (id, scan_id, version, origin, tool, created_at)
+        values (2, 1, 2, 'model', 'kraken-blla-onnx 1.0', '2026-11-30T00:00:00Z');
+      insert into segment (id, layout_id, kind, ord, polygon, x0, y0, x1, y1)
+        values (10, 2, 'record', 1, '[[0,0],[0.5,0],[0.5,0.5],[0,0.5]]', 0, 0, 0.5, 0.5);
+      insert into segment (id, layout_id, kind, parent_id, ord, polygon, x0, y0, x1, y1, text)
+        values (11, 2, 'line', 10, 1, '[[0,0],[0.5,0],[0.5,0.1],[0,0.1]]', 0, 0, 0.5, 0.1, 'Коваль');
+      update person set segment_id = 11 where id = 1;
+      insert into ddb_map values ('layout', 2, 700), ('segment', 11, 701);`);
+    b.close();
+    const target = openCaseDb(join(dir, "a.sqlite"));
+    const before = selectRows(target, count, "select max(id) as n from segment")[0]?.n ?? 0;
+    mergeBanks(target, join(dir, "b.sqlite"));
+    expect(target.prepare("pragma foreign_key_check").all()).toEqual([]);
+    const tree = selectRows(
+      target,
+      z.object({
+        id: z.number(),
+        parent_id: z.number().nullable(),
+        scan: z.string(),
+        version: z.number(),
+      }),
+      `select g.id, g.parent_id, s.name as scan, l.version from segment g
+         join layout l on l.id = g.layout_id join scan s on s.id = l.scan_id
+        where g.text = 'Коваль' and g.parent_id is not null`,
+    );
+    expect(tree).toEqual([{ id: before + 11, parent_id: before + 10, scan: "b_1", version: 2 }]);
+    expect(
+      selectRows(
+        target,
+        z.object({ segment_id: z.number() }),
+        "select p.segment_id from person p join scan s on s.id = p.scan_id where s.name = 'b_1' and p.surname = 'Коваль'",
+      ),
+    ).toEqual([{ segment_id: before + 11 }]);
+    const layouts = selectRows(target, count, "select count(*) as n from layout")[0]?.n ?? 0;
+    expect(
+      selectRows(
+        target,
+        z.object({ kind: z.string(), local_id: z.number(), ddb_id: z.number() }),
+        "select kind, local_id, ddb_id from ddb_map where kind in ('layout', 'segment') order by kind",
+      ),
+    ).toEqual([
+      { kind: "layout", local_id: layouts, ddb_id: 700 },
+      { kind: "segment", local_id: before + 11, ddb_id: 701 },
+    ]);
+  });
+});

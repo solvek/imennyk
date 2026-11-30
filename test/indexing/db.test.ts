@@ -278,7 +278,7 @@ describe("migration 0009: the sample belongs to a run", () => {
   });
 });
 
-describe("scans, boxes and mapping rules", () => {
+describe("scans, markup and mapping rules", () => {
   it("rejects a scan without size", () => {
     const db = openCaseDb(":memory:");
     expect(() =>
@@ -289,16 +289,23 @@ describe("scans, boxes and mapping rules", () => {
     ).toThrow();
   });
 
-  it("rejects a box outside of the scan", () => {
+  it("rejects a segment outside of the scan", () => {
     const db = openCaseDb(":memory:");
     const scan = addScan(db);
-    const insert = db.prepare(
-      "insert into box (scan_id, x, y, w, h, origin) values (?, ?, ?, ?, ?, ?)",
+    const layout = Number(
+      db
+        .prepare(
+          "insert into layout (scan_id, version, origin, created_at) values (?, 1, 'reading', 'T')",
+        )
+        .run(scan).lastInsertRowid,
     );
-    expect(() => insert.run(scan, 900, 0, 200, 10, "crop")).toThrow(/outside of the scan/);
-    expect(() => insert.run(scan, 0, 790, 10, 20, "crop")).toThrow(/outside of the scan/);
-    expect(() => insert.run(scan, 0, 0, 10, 10, "guess")).toThrow();
-    insert.run(scan, 900, 700, 100, 100, "manual");
+    const insert = db.prepare(
+      "insert into segment (layout_id, kind, ord, polygon, x0, y0, x1, y1) values (?, 'line', ?, ?, ?, ?, ?, ?)",
+    );
+    expect(() =>
+      insert.run(layout, 1, "[[0.9,0],[1.1,0],[1.1,0.1],[0.9,0.1]]", 0.9, 0, 1.1, 0.1),
+    ).toThrow();
+    insert.run(layout, 1, "[[0.9,0.8],[1,0.8],[1,1],[0.9,1]]", 0.9, 0.8, 1, 1);
   });
 
   it("rejects a second mapping for one local id", () => {
@@ -317,12 +324,12 @@ describe("scans, boxes and mapping rules", () => {
     ).toBe(0);
   });
 
-  it("does not delete a scan that boxes point to", () => {
+  it("does not delete a scan that a layout points to", () => {
     const db = openCaseDb(":memory:");
     const scan = addScan(db);
-    db.prepare("insert into box (scan_id, x, y, w, h, origin) values (?, 0, 0, 5, 5, 'crop')").run(
-      scan,
-    );
+    db.prepare(
+      "insert into layout (scan_id, version, origin, created_at) values (?, 1, 'reading', 'T')",
+    ).run(scan);
     expect(() => db.prepare("delete from scan").run()).toThrow();
   });
 });

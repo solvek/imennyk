@@ -91,7 +91,7 @@ export function runSummary(db: DatabaseSync, runId: number): RunSummary {
     db,
     countRow,
     `select count(*) as n from (
-       select scan_id from text_line where run_id = ?1 union select scan_id from person where run_id = ?1
+       select l.scan_id from segment g join layout l on l.id = g.layout_id where g.run_id = ?1 union select scan_id from person where run_id = ?1
        union select scan_id from event where run_id = ?1 union select scan_id from place where run_id = ?1
        union select scan_id from doubt where run_id = ?1)`,
     [runId],

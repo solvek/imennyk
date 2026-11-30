@@ -43,7 +43,7 @@ export function buildSample(
   const candidates = selectRows(
     db,
     idRow,
-    "select id from name_mention where kind = 'surname' and box_id is not null and run_id = ?",
+    "select id from name_mention where kind = 'surname' and run_id = ? and segment_id in (select id from segment where polygon is not null)",
     [runId],
   );
   if (candidates.length === 0) {

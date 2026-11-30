@@ -21,6 +21,8 @@ const MAP_KIND_TABLE: Readonly<Record<string, string>> = {
   tie: "tie",
   place: "place",
   citation: "scan",
+  layout: "layout",
+  segment: "segment",
 };
 
 const nameRow = z.object({ name: z.string() });
