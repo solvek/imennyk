@@ -27087,8 +27087,10 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
-// src/workspace/locate.ts
-import { dirname, isAbsolute, join, resolve } from "node:path";
+// src/workspace/fs.ts
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute as isAbsolute2, join as join2, relative, sep } from "node:path";
 
 // src/workspace/config.ts
 var import_yaml = __toESM(require_dist(), 1);
@@ -27165,6 +27167,7 @@ function creditFromOperator(text) {
 }
 
 // src/workspace/locate.ts
+import { dirname, isAbsolute, join, resolve } from "node:path";
 var BANK_FILE = "case.sqlite";
 var WorkspaceNotFound = class extends Error {
 };
@@ -27242,11 +27245,6 @@ function resolveCaseArg(options) {
   if (workspace === void 0 || /[/\\]/u.test(arg) || options.isDir(path)) return folderCase(path);
   return workspaceCase(workspace, arg);
 }
-
-// src/workspace/fs.ts
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute as isAbsolute2, join as join2, relative, sep } from "node:path";
 
 // src/workspace/store.ts
 var FILE_NAME = /^[^/\\.][^/\\]*$/u;
@@ -27370,17 +27368,20 @@ function isDir(path) {
     return false;
   }
 }
-function localWorkspace(explicit) {
+function processPlace() {
+  return { cwd: process.cwd(), env: process.env, home: homedir2() };
+}
+function localWorkspace(explicit, place = processPlace()) {
   const root = findWorkspaceRoot({
-    start: process.cwd(),
-    env: process.env,
+    start: place.cwd,
+    env: place.env,
     explicit,
     exists: existsSync2
   });
-  return root === void 0 ? void 0 : loadWorkspace(root, homedir2());
+  return root === void 0 ? void 0 : loadWorkspace(root, place.home);
 }
-function localCase(arg, workspace) {
-  return resolveCaseArg({ arg, cwd: process.cwd(), workspace, isDir });
+function localCase(arg, workspace, cwd = process.cwd()) {
+  return resolveCaseArg({ arg, cwd, workspace, isDir });
 }
 
 export {
@@ -27397,6 +27398,7 @@ export {
   folderCatalog,
   workspaceCatalog,
   createWorkspace,
+  processPlace,
   localWorkspace,
   localCase
 };

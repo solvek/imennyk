@@ -6,7 +6,7 @@ import {
   external_exports,
   require_dist,
   setWorkspaceCredit
-} from "./chunk-ZVVRYPIO.mjs";
+} from "./chunk-J6KHK53Q.mjs";
 
 // src/credits/local.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -43,25 +43,28 @@ function missingOperatorMessage(path) {
 }
 
 // src/credits/local.ts
-function localOperatorPath() {
-  return operatorPath(process.env, homedir());
+function processOperatorPlace() {
+  return { env: process.env, home: homedir() };
 }
-function creditPath(workspace) {
-  return workspace === void 0 ? localOperatorPath() : join2(workspace.root, WORKSPACE_FILE);
+function localOperatorPath(place = processOperatorPlace()) {
+  return operatorPath(place.env, place.home);
 }
-function readOperator(workspace) {
+function creditPath(workspace, place) {
+  return workspace === void 0 ? localOperatorPath(place) : join2(workspace.root, WORKSPACE_FILE);
+}
+function readOperator(workspace, place) {
   const own = workspace?.config.contributor?.credit;
   if (own !== void 0) return own;
-  const path = localOperatorPath();
+  const path = localOperatorPath(place);
   return existsSync(path) ? parseOperator(readFileSync(path, "utf8")).credit : void 0;
 }
-function requireOperator(workspace) {
-  const credit = readOperator(workspace);
-  if (credit === void 0) throw new Error(missingOperatorMessage(creditPath(workspace)));
+function requireOperator(workspace, place) {
+  const credit = readOperator(workspace, place);
+  if (credit === void 0) throw new Error(missingOperatorMessage(creditPath(workspace, place)));
   return credit;
 }
-function writeOperator(credit, workspace) {
-  const path = creditPath(workspace);
+function writeOperator(credit, workspace, place) {
+  const path = creditPath(workspace, place);
   if (workspace !== void 0) {
     writeFileSync(path, setWorkspaceCredit(readFileSync(path, "utf8"), credit));
     return path;

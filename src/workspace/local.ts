@@ -3,7 +3,13 @@
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { loadWorkspace } from "./fs.ts";
-import { findWorkspaceRoot, resolveCaseArg, type CaseLocation, type Workspace } from "./locate.ts";
+import {
+  findWorkspaceRoot,
+  resolveCaseArg,
+  type CaseLocation,
+  type Env,
+  type Workspace,
+} from "./locate.ts";
 
 function isDir(path: string): boolean {
   try {
@@ -13,18 +19,37 @@ function isDir(path: string): boolean {
   }
 }
 
+/** Where a command runs: its folder, its environment and the home folder. */
+export interface Place {
+  readonly cwd: string;
+  readonly env: Env;
+  readonly home: string;
+}
+
+/** The place of the current process. */
+export function processPlace(): Place {
+  return { cwd: process.cwd(), env: process.env, home: homedir() };
+}
+
 /** The workspace the command runs in (`--workspace`, `IMENNYK_WORKSPACE`, or a folder above), if any. */
-export function localWorkspace(explicit?: string): Workspace | undefined {
+export function localWorkspace(
+  explicit?: string,
+  place: Place = processPlace(),
+): Workspace | undefined {
   const root = findWorkspaceRoot({
-    start: process.cwd(),
-    env: process.env,
+    start: place.cwd,
+    env: place.env,
     explicit,
     exists: existsSync,
   });
-  return root === undefined ? undefined : loadWorkspace(root, homedir());
+  return root === undefined ? undefined : loadWorkspace(root, place.home);
 }
 
 /** A case argument of a command: a case folder by path, or the key of a case of the workspace. */
-export function localCase(arg: string, workspace: Workspace | undefined): CaseLocation {
-  return resolveCaseArg({ arg, cwd: process.cwd(), workspace, isDir });
+export function localCase(
+  arg: string,
+  workspace: Workspace | undefined,
+  cwd: string = process.cwd(),
+): CaseLocation {
+  return resolveCaseArg({ arg, cwd, workspace, isDir });
 }
