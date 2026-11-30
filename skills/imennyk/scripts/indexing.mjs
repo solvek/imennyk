@@ -4,29 +4,32 @@ import {
   layoutOriginOf,
   readingSchema,
   rectShape
-} from "./chunk-G5DHWCLW.mjs";
+} from "./chunk-LIJC342Y.mjs";
 import {
-  localOperatorPath,
-  readOperator,
-  requireOperator,
-  require_dist,
-  writeOperator
-} from "./chunk-2EG2M3TE.mjs";
-import {
-  __toESM,
-  external_exports,
   inTransaction,
   openCaseDb,
   runSummary,
   selectRows,
   startRun
-} from "./chunk-BTPPHN6R.mjs";
+} from "./chunk-OLMEJQXY.mjs";
+import {
+  creditPath,
+  readOperator,
+  requireOperator,
+  writeOperator
+} from "./chunk-2MXGPB76.mjs";
+import {
+  __toESM,
+  external_exports,
+  localCase,
+  localWorkspace,
+  require_dist
+} from "./chunk-ZVVRYPIO.mjs";
 
 // src/indexing/cli.ts
 var import_yaml = __toESM(require_dist(), 1);
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/indexing/dump.ts
@@ -1218,9 +1221,12 @@ function addScans(db, input) {
 }
 
 // src/indexing/cli.ts
-var USAGE = `usage: indexing <command> <case dir> [options]
-  operator [--set CREDIT]             print who runs the indexing, or set it (no case dir): one line of
-                                      Markdown, e.g. "[Name](mailto:name@example.org)"; run-start needs it
+var USAGE = `usage: indexing <command> <case> [options]
+  <case> is a case folder, or the key <archive>-<call number> of a case of the workspace
+  (--workspace DIR, IMENNYK_WORKSPACE, or the nearest folder above with imennyk.yaml)
+  operator [--set CREDIT]             print who runs the indexing, or set it (no case): one line of
+                                      Markdown, e.g. "[Name](mailto:name@example.org)"; run-start needs it;
+                                      inside a workspace it is contributor.credit of imennyk.yaml
   init                                create the case database
   scans <scans.json>                  add scans: [{name, url, width, height, md5?}]
   run-start --model M [--session S] [--effort E] [--sha SHA] [--note N]   print the run id
@@ -1230,7 +1236,7 @@ var USAGE = `usage: indexing <command> <case dir> [options]
   run-report <run id>                 print what the bank says about the run (counts, error rate)
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
-  merge <source case dir>             add the bank of another case dir to this one (scans must differ)
+  merge <source case>                 add the bank of another case to this one (scans must differ)
   dump <file.sqlite>                  text dump for git diff (the first argument is the file)`;
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -1258,18 +1264,21 @@ function main(argv) {
       sha: { type: "string" },
       note: { type: "string" },
       kind: { type: "string" },
-      set: { type: "string" }
+      set: { type: "string" },
+      workspace: { type: "string" }
     }
   });
+  const workspace = () => localWorkspace(values.workspace);
   const [command, caseDir, arg] = positionals;
   if (command === "operator") {
+    const here2 = workspace();
     if (values.set !== void 0) {
-      console.log(`operator written to ${writeOperator(values.set)}`);
+      console.log(`operator written to ${writeOperator(values.set, here2)}`);
       return;
     }
-    const credit = readOperator();
+    const credit = readOperator(here2);
     if (credit === void 0) {
-      console.log(`not set up: ${localOperatorPath()}`);
+      console.log(`not set up: ${creditPath(here2)}`);
       process.exitCode = 3;
       return;
     }
@@ -1285,19 +1294,21 @@ function main(argv) {
     process.stdout.write(dumpCaseDb(caseDir));
     return;
   }
-  const db = openCaseDb(join(caseDir, "case.sqlite"));
-  const seed = basename(caseDir);
+  const here = workspace();
+  const location = localCase(caseDir, here);
+  const db = openCaseDb(location.bank);
+  const seed = location.key;
   switch (command) {
     case "init":
       db.prepare("insert or ignore into meta (key, value) values ('sample_seed', ?)").run(seed);
-      console.log(`case database ready: ${join(caseDir, "case.sqlite")}`);
+      console.log(`case database ready: ${location.bank}`);
       return;
     case "scans":
       console.log(`added ${String(addScans(db, readJson(requireArg(arg, "scans.json"))))} scans`);
       return;
     case "run-start": {
       if (values.model === void 0) throw new Error("--model is required");
-      const operator = requireOperator();
+      const operator = requireOperator(here);
       const sha = values.sha ?? procedureSha();
       const id = startRun(db, {
         startedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -1353,7 +1364,7 @@ function main(argv) {
       return;
     }
     case "merge": {
-      const source = join(requireArg(arg, "source case dir"), "case.sqlite");
+      const source = localCase(requireArg(arg, "source case"), here).bank;
       openCaseDb(source).close();
       const result = mergeBanks(db, source);
       console.log(JSON.stringify(result));

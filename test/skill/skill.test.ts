@@ -56,6 +56,23 @@ describe("skill scripts", () => {
   });
 });
 
+describe("login in the skill scripts", () => {
+  it("prints its help with only Node.js, outside the repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-login-"));
+    cpSync(join(ROOT, SKILL_SCRIPTS_DIR), join(dir, "scripts"), { recursive: true });
+    const help = spawnSync(
+      process.execPath,
+      [join(dir, "scripts/imennyk.mjs"), "login", "--help"],
+      {
+        cwd: dir,
+        encoding: "utf8",
+      },
+    );
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("usage: imennyk login");
+  });
+});
+
 describe("operator in the skill scripts", () => {
   it("is asked for before the first run and then kept in the run", () => {
     const dir = mkdtempSync(join(tmpdir(), "imennyk-operator-"));
@@ -135,5 +152,25 @@ describe("Claude Code plugin", () => {
     expect(market.plugins.map(({ name, source }) => ({ name, source }))).toEqual([
       { name: "imennyk", source: "./" },
     ]);
+  });
+});
+
+describe("workspace in the skill scripts", () => {
+  it("creates a workspace and a bank by case key with only Node.js", () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-ws-"));
+    const env = { PATH: process.env.PATH ?? "", HOME: dir, IMENNYK_OPERATOR: join(dir, "op.yaml") };
+    const run = (script: string, cwd: string, ...args: string[]) =>
+      spawnSync(process.execPath, [join(ROOT, SKILL_SCRIPTS_DIR, script), ...args], {
+        cwd,
+        env,
+        encoding: "utf8",
+      });
+    expect(run("workspace.mjs", dir, "init", "ws", "--credit", "Jane Doe").status).toBe(0);
+    expect(run("indexing.mjs", join(dir, "ws"), "init", "ДАЖО-1-74-406").status).toBe(0);
+    const show = run("workspace.mjs", join(dir, "ws"), "show", "--json");
+    expect(show.status).toBe(0);
+    expect(JSON.parse(show.stdout)).toMatchObject({
+      case_list: [{ key: "ДАЖО-1-74-406", bank: true, raw: 0 }],
+    });
   });
 });

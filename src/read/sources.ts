@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { ImageSize } from "./image.ts";
 import { imageSize } from "./image.ts";
 import { parseJsonText } from "./json.ts";
+import type { RawStore } from "../workspace/store.ts";
 
 export interface ScanRef {
   readonly name: string;
@@ -44,6 +45,39 @@ export function folderSource(dir: string, measure: Measure = imageSize): ScanSou
       const bytes = new Uint8Array(readFileSync(ref.url));
       const size = measure(bytes);
       return Promise.resolve({ ...ref, bytes, ...size });
+    },
+  };
+}
+
+/**
+ * The images among the raw files of a case, in page order (`2` before `10`). The file name without
+ * the extension is the scan name; `urlOf` gives the address written into the bank for a file.
+ */
+export function storeSource(
+  store: RawStore,
+  urlOf: (file: string) => string,
+  measure: Measure = imageSize,
+): ScanSource {
+  const files = new Map<string, string>();
+  return {
+    list(): Promise<ScanRef[]> {
+      const names = store
+        .list()
+        .filter((name) => IMAGE_NAME.test(name))
+        .toSorted((left, right) => left.localeCompare(right, undefined, { numeric: true }));
+      return Promise.resolve(
+        names.map((file) => {
+          const name = file.replace(/\.[^.]+$/u, "");
+          files.set(name, file);
+          return { name, url: urlOf(file) };
+        }),
+      );
+    },
+    open(ref: ScanRef): Promise<ScanFile> {
+      const file = files.get(ref.name);
+      if (file === undefined) return Promise.reject(new Error(`no raw file for scan ${ref.name}`));
+      const bytes = store.read(file);
+      return Promise.resolve({ ...ref, bytes, ...measure(bytes) });
     },
   };
 }

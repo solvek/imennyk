@@ -6,6 +6,7 @@ import { openCaseDb } from "../../src/indexing/db.ts";
 import { ingestReading } from "../../src/indexing/ingest.ts";
 import { startRun } from "../../src/indexing/run.ts";
 import { startGortach, type Gortach } from "../../src/gortach/server.ts";
+import { folderCatalog } from "../../src/workspace/fs.ts";
 
 const box = (y: number) => ({ x: 10, y, w: 100, h: 15 });
 const CASE = "case-a";
@@ -141,7 +142,7 @@ beforeAll(async () => {
   // The full scan is in raw/ of the first case only.
   mkdirSync(join(root, CASE, "raw"));
   writeFileSync(join(root, CASE, "raw", "n_1.jpg"), "fake-jpeg");
-  server = await startGortach({ root, port: 0, host: "127.0.0.1" });
+  server = await startGortach({ catalog: folderCatalog(root), port: 0, host: "127.0.0.1" });
   base = `http://127.0.0.1:${String(server.port)}`;
 });
 

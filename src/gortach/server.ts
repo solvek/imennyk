@@ -1,15 +1,11 @@
 // Gortach: a local web application to review the result of indexing a case.
-import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openCaseDb } from "../indexing/db.ts";
 import { REVIEW_STATUSES } from "../indexing/enums.ts";
-import { rawFiles, wipeRaw } from "../indexing/raw.ts";
 import {
   findItem,
   fixName,
-  listCases,
   listItems,
   listRuns,
   progress,
@@ -21,11 +17,13 @@ import {
   type ReviewSet,
   type RunSummary,
 } from "../indexing/review.ts";
+import type { CaseCatalog, RawStore } from "../workspace/store.ts";
+import { isRawName, wipeRaw } from "../workspace/store.ts";
 import { caseHref, casePage, casesPage, errorPage, noDatabasePage } from "./pages.ts";
 
 export interface GortachOptions {
-  /** Folder whose sub-folders are the cases. */
-  readonly root: string;
+  /** The cases: their banks and raw scans (a root folder or a workspace, see ../workspace/fs.ts). */
+  readonly catalog: CaseCatalog;
   readonly port: number;
   readonly host: string;
 }
@@ -35,7 +33,6 @@ export interface Gortach {
   close(): Promise<void>;
 }
 
-const DATABASE_FILE = "case.sqlite";
 const SCAN_NAME = /^[\w.-]+\.jpg$/;
 const WHOLE_NUMBER = /^\d+$/;
 const TEXT = "text/html; charset=utf-8";
@@ -158,43 +155,42 @@ async function handle(
   }
   const method = req.method ?? "GET";
   if (path.length === 0 && method === "GET") {
-    send(res, 200, TEXT, casesPage(listCases(options.root)));
+    send(res, 200, TEXT, casesPage([...options.catalog.list()]));
     return;
   }
   const [prefix, caseName, section, ...rest] = path;
   if (prefix !== "c" || caseName === undefined || section === undefined) throw new NotFound();
   // Only a sub-folder of the root is a case: `..`, `/` and unknown names stop here.
-  if (!listCases(options.root).includes(caseName)) throw new NotFound();
-  const caseDir = join(options.root, caseName);
+  if (!options.catalog.list().includes(caseName)) throw new NotFound();
+  const raw = options.catalog.raw(caseName);
   if (section === "raw" && method === "GET") {
     const file = rest[0];
-    if (file === undefined || rest.length !== 1 || !SCAN_NAME.test(file)) throw new NotFound();
-    const path = join(caseDir, "raw", file);
-    if (!existsSync(path)) throw new NotFound();
-    send(res, 200, "image/jpeg", readFileSync(path));
+    if (file === undefined || rest.length !== 1 || !SCAN_NAME.test(file) || !isRawName(file))
+      throw new NotFound();
+    if (!raw.has(file)) throw new NotFound();
+    send(res, 200, "image/jpeg", Buffer.from(raw.read(file)));
     return;
   }
   if (section === "raw" && method === "POST" && rest.length === 1 && rest[0] === "wipe") {
-    wipeRaw(caseDir);
+    wipeRaw(raw);
     redirect(res, caseHref(caseName, "doubt"));
     return;
   }
   const set = setOf(section);
   if (set === null) throw new NotFound();
-  const databasePath = join(caseDir, DATABASE_FILE);
   // `openCaseDb` would create an empty database in a folder that has none.
-  if (!existsSync(databasePath)) {
+  if (!options.catalog.hasBank(caseName)) {
     if (method !== "GET" || rest.length > 0) throw new NotFound();
     send(res, 200, TEXT, noDatabasePage(caseName));
     return;
   }
-  const db = openCaseDb(databasePath);
+  const db = openCaseDb(options.catalog.bankPath(caseName));
   try {
     if (method === "GET" && rest.length === 0) {
-      send(res, 200, TEXT, showCase(db, options, caseName, set, url.searchParams));
+      send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
     } else if (method === "POST") {
       const form = await readForm(req);
-      const back = act(db, caseDir, caseName, set, rest, form);
+      const back = act(db, caseName, set, rest, form);
       redirect(res, back);
     } else {
       throw new NotFound();
@@ -206,7 +202,7 @@ async function handle(
 
 function showCase(
   db: DatabaseSync,
-  options: GortachOptions,
+  raw: RawStore,
   caseName: string,
   set: ReviewSet,
   params: URLSearchParams,
@@ -225,13 +221,13 @@ function showCase(
     doubts: progress(db, "doubt", runId),
     sample: progress(db, "sample", runId),
     filter,
-    rawCount: rawFiles(join(options.root, caseName)).length,
+    rawCount: raw.list().length,
     recorded: recordedErrorRate(db, runId),
     context: {
       caseName,
       filter,
       run: shownRun(runs, run),
-      hasScan: (file) => existsSync(join(options.root, caseName, "raw", file)),
+      hasScan: (file) => raw.has(file),
     },
   });
 }
@@ -239,7 +235,6 @@ function showCase(
 /** Runs one action; returns where to go next. A failed action throws and changes nothing. */
 function act(
   db: DatabaseSync,
-  caseDir: string,
   caseName: string,
   set: ReviewSet,
   rest: readonly string[],
