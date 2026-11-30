@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -189,6 +198,40 @@ describe("workspace in the skill scripts", () => {
       expect(JSON.parse(show.stdout)).toMatchObject({
         case_list: [{ key: "ДАЖО-1-74-406", bank: true, raw: 0 }],
       });
+    },
+  );
+});
+
+describe("markup in the skill scripts", () => {
+  it(
+    "prints its help and asks for its runtime packages, with only Node.js, outside the repository",
+    { timeout: PROCESS_TIMEOUT_MS },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-markup-"));
+      cpSync(join(ROOT, SKILL_SCRIPTS_DIR), join(dir, "scripts"), { recursive: true });
+      const node = (...args: string[]) =>
+        spawnSync(process.execPath, [join(dir, "scripts", args[0] ?? ""), ...args.slice(1)], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { PATH: process.env.PATH, HOME: dir },
+        });
+      const help = node("markup.mjs", "--help");
+      expect(help.status).toBe(0);
+      expect(help.stdout).toContain("usage: markup");
+      // A case with one scan file and a stand-in model file: the runtime folder is empty.
+      expect(node("indexing.mjs", "init", "case").status).toBe(0);
+      writeFileSync(
+        join(dir, "scans.json"),
+        '[{"name":"p1","url":"raw:p1.jpg","width":2,"height":2}]',
+      );
+      expect(node("indexing.mjs", "scans", "case", "scans.json").status).toBe(0);
+      mkdirSync(join(dir, "case/raw"));
+      writeFileSync(join(dir, "case/raw/p1.jpg"), "not really a jpeg");
+      writeFileSync(join(dir, "blla.onnx"), "stand-in weights");
+      const run = node("markup.mjs", "run", "case", "--model", "blla.onnx", "--runtime", "rt");
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain(`npm install --prefix ${JSON.stringify(join(dir, "rt"))}`);
+      expect(run.stderr).toContain("onnxruntime-node@1.31.1 sharp@0.35.6");
     },
   );
 });

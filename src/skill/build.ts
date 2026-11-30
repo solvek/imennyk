@@ -14,7 +14,15 @@ const ENTRIES = {
   "familysearch-tree": "src/familysearch/tree/cli.ts",
   workspace: "src/workspace/cli.ts",
   imennyk: "src/predok/cli.ts",
+  markup: "src/markup/cli.ts",
 } as const;
+
+/**
+ * Packages the scripts load at run time instead of carrying them: native code for one platform,
+ * tens of megabytes. The markup finds them beside the script or in its runtime folder
+ * (src/markup/node.ts); every other command works without them.
+ */
+const EXTERNAL = ["sharp", "onnxruntime-node"];
 
 const MIGRATIONS = "src/indexing/migrations";
 
@@ -39,6 +47,7 @@ export async function buildSkillScripts(repoRoot: string): Promise<Map<string, s
     outExtension: { ".js": ".mjs" },
     chunkNames: "chunk-[hash]",
     bundle: true,
+    external: EXTERNAL,
     splitting: true,
     platform: "node",
     format: "esm",
