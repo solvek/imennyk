@@ -6,3 +6,6 @@ coverage/
 
 # Banks and scans of real cases hold names of people: they are kept outside this repository.
 *.sqlite
+
+# Obsidian vault settings (the owner reads docs/ in Obsidian)
+.obsidian/
