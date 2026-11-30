@@ -32,8 +32,8 @@ const HELP: Record<string, string> = {
   a new layout with origin 'model'; fills in the md5 of the scan. A scan already marked up by the
   same tool (same implementation, same weights) is skipped; a scan whose file is not the size or
   the md5 the bank has is refused.
-  The model (blla.onnx, see docs/markup.md) is --model, then $IMENNYK_BLLA_MODEL, then
-  $XDG_CACHE_HOME/imennyk/blla.onnx (~/.cache/imennyk/blla.onnx).
+  The model is --model, then $IMENNYK_BLLA_MODEL, then the blla.onnx that comes with the skill
+  (skills/imennyk/assets/blla.onnx; see docs/markup.md).
   onnxruntime-node and sharp come from node_modules, or else from the runtime folder: --runtime,
   then $IMENNYK_RUNTIME, then $XDG_CACHE_HOME/imennyk/runtime (~/.cache/imennyk/runtime).`,
   crop: `usage: markup crop <case> <segment id> <file> [--runtime DIR] [--workspace DIR] [--json]
@@ -56,6 +56,8 @@ export interface MarkupIo extends Place {
   readonly now: () => string;
   readonly openSegmenter: (modelPath: string, runtimeDir: string) => Promise<OpenedSegmenter>;
   readonly openCodec: (runtimeDir: string) => Promise<ImageCodec>;
+  /** The model that comes with the skill, used when neither --model nor the environment names one. */
+  readonly bundledModel: string;
 }
 
 function cacheDir(place: Place): string {
@@ -67,12 +69,9 @@ function nonEmpty(value: string | undefined): string | undefined {
   return value === undefined || value === "" ? undefined : value;
 }
 
-/** Where the model is looked for: the flag, the environment, the cache. */
-export function modelPath(flag: string | undefined, place: Place): string {
-  return resolve(
-    place.cwd,
-    flag ?? nonEmpty(place.env.IMENNYK_BLLA_MODEL) ?? join(cacheDir(place), "blla.onnx"),
-  );
+/** Where the model is looked for: the flag, the environment, the model of the skill. */
+export function modelPath(flag: string | undefined, place: Place, bundled: string): string {
+  return resolve(place.cwd, flag ?? nonEmpty(place.env.IMENNYK_BLLA_MODEL) ?? bundled);
 }
 
 /** Where onnxruntime-node and sharp are looked for when they are not beside the script. */
@@ -141,10 +140,10 @@ interface Tools {
 }
 
 async function openTools(values: Values, io: MarkupIo): Promise<Tools> {
-  const model = modelPath(values.model, io);
+  const model = modelPath(values.model, io, io.bundledModel);
   if (!existsSync(model))
     throw new Error(
-      `no model at ${model}: export blla.onnx as docs/markup.md says, then pass --model or set IMENNYK_BLLA_MODEL`,
+      `no model at ${model}: the skill comes with assets/blla.onnx; pass --model or set IMENNYK_BLLA_MODEL to use another (docs/markup.md)`,
     );
   const runtime = runtimeDir(values.runtime, io);
   const codec = await io.openCodec(runtime);

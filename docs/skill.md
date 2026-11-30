@@ -9,7 +9,7 @@
 | `skills/imennyk/references/` | агент | порядок читання (`workflow.md`), типи документів, Гортач, FamilySearch, довідка для читання |
 | `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`, `markup`) і спільні chunk-и; міграції банки поруч |
 | `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Grapa як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
-| `skills/imennyk/assets/` | людина | зразки `imennyk.yaml` (робоча тека) і `operator.yaml` |
+| `skills/imennyk/assets/` | людина, `markup.mjs` | зразки `imennyk.yaml` (робоча тека) і `operator.yaml`; модель розмітки `blla.onnx` з описом походження (`blla.onnx.md`) |
 | `.claude-plugin/` | Claude Code | `plugin.json` і `marketplace.json`: репозиторій — маркетплейс з одним плугіном `imennyk` |
 | `src/`, `test/`, `openspec/`, `docs/` | розробник | код, тести, специфікації, мета й етапи |
 

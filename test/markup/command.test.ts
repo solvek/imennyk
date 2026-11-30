@@ -70,6 +70,7 @@ function harness(
           close: () => Promise.resolve(),
         }),
       openCodec: sharpCodec,
+      bundledModel: join(cwd, "bundled.onnx"),
       ...overrides,
     });
     return { code, out, err };
@@ -186,6 +187,20 @@ describe("markup command", () => {
     expect(r.code).toBe(1);
     expect(r.err).toContain(join(dir, "missing.onnx"));
     expect(r.err).toContain("docs/markup.md");
+  });
+
+  it("takes the model of the skill when neither the flag nor the environment names one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-markup-"));
+    await caseFolder(dir);
+    const opened: string[] = [];
+    const { run } = harness(dir, {
+      env: {},
+      openSegmenter: (m) => (opened.push(m), Promise.reject(new Error("stop here"))),
+    });
+    expect((await run("run", ".")).err).toContain(join(dir, "bundled.onnx"));
+    writeFileSync(join(dir, "bundled.onnx"), "stand-in weights");
+    await run("run", ".");
+    expect(opened).toEqual([join(dir, "bundled.onnx")]);
   });
 
   it("stops with the install command when the heavy packages are missing", async () => {

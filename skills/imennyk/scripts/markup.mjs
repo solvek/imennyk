@@ -16,6 +16,10 @@ import {
   processPlace
 } from "./chunk-J6KHK53Q.mjs";
 
+// src/markup/cli.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { join as join3 } from "node:path";
+
 // src/markup/command.ts
 import { existsSync, writeFileSync } from "node:fs";
 import { join as join2, resolve } from "node:path";
@@ -1331,8 +1335,8 @@ var HELP = {
   a new layout with origin 'model'; fills in the md5 of the scan. A scan already marked up by the
   same tool (same implementation, same weights) is skipped; a scan whose file is not the size or
   the md5 the bank has is refused.
-  The model (blla.onnx, see docs/markup.md) is --model, then $IMENNYK_BLLA_MODEL, then
-  $XDG_CACHE_HOME/imennyk/blla.onnx (~/.cache/imennyk/blla.onnx).
+  The model is --model, then $IMENNYK_BLLA_MODEL, then the blla.onnx that comes with the skill
+  (skills/imennyk/assets/blla.onnx; see docs/markup.md).
   onnxruntime-node and sharp come from node_modules, or else from the runtime folder: --runtime,
   then $IMENNYK_RUNTIME, then $XDG_CACHE_HOME/imennyk/runtime (~/.cache/imennyk/runtime).`,
   crop: `usage: markup crop <case> <segment id> <file> [--runtime DIR] [--workspace DIR] [--json]
@@ -1347,11 +1351,8 @@ function cacheDir(place) {
 function nonEmpty(value) {
   return value === void 0 || value === "" ? void 0 : value;
 }
-function modelPath(flag, place) {
-  return resolve(
-    place.cwd,
-    flag ?? nonEmpty(place.env.IMENNYK_BLLA_MODEL) ?? join2(cacheDir(place), "blla.onnx")
-  );
+function modelPath(flag, place, bundled) {
+  return resolve(place.cwd, flag ?? nonEmpty(place.env.IMENNYK_BLLA_MODEL) ?? bundled);
 }
 function runtimeDir(flag, place) {
   return resolve(
@@ -1383,10 +1384,10 @@ function openCase(arg, values, io) {
   return { bank: location.bank, raw: folderRawStore(location.raw) };
 }
 async function openTools(values, io) {
-  const model = modelPath(values.model, io);
+  const model = modelPath(values.model, io, io.bundledModel);
   if (!existsSync(model))
     throw new Error(
-      `no model at ${model}: export blla.onnx as docs/markup.md says, then pass --model or set IMENNYK_BLLA_MODEL`
+      `no model at ${model}: the skill comes with assets/blla.onnx; pass --model or set IMENNYK_BLLA_MODEL to use another (docs/markup.md)`
     );
   const runtime = runtimeDir(values.runtime, io);
   const codec = await io.openCodec(runtime);
@@ -1548,11 +1549,17 @@ ${HELP[""] ?? ""}
 }
 
 // src/markup/cli.ts
+var candidates = [
+  join3(import.meta.dirname, "../assets/blla.onnx"),
+  join3(import.meta.dirname, "../../skills/imennyk/assets/blla.onnx")
+];
+var bundledModel = candidates.find((path) => existsSync2(path)) ?? candidates[0] ?? "blla.onnx";
 process.exitCode = await runMarkup(process.argv.slice(2), {
   ...processPlace(),
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
   now: () => (/* @__PURE__ */ new Date()).toISOString(),
   openSegmenter: openBllaSegmenter,
-  openCodec: sharpCodec
+  openCodec: sharpCodec,
+  bundledModel
 });
