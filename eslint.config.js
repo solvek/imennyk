@@ -7,8 +7,18 @@ export default tseslint.config(
   // skills/imennyk/scripts/: the scripts built from src/ (pnpm build:skill) and the helpers moved
   // from Grapa as they are (Chrome over CDP, ImageMagick); those get rewritten in TypeScript at
   // stage 3 of docs/overview.md, until then outside the lint.
-  // probes/: throwaway measurements with their own package.json and tsconfig (docs/changes/l1-segmenter-probe.md).
-  { ignores: ["node_modules/", "dist/", "coverage/", "skills/imennyk/scripts/", "probes/"] },
+  {
+    ignores: [
+      "node_modules/",
+      "dist/",
+      "coverage/",
+      "skills/imennyk/scripts/",
+      // Worktrees of parallel sessions: each one lints itself.
+      ".claude/worktrees/",
+      // Throwaway measurements with their own package.json and tsconfig (docs/changes/l1-segmenter-probe.md).
+      "probes/",
+    ],
+  },
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
