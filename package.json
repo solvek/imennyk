@@ -18,7 +18,8 @@
     "gortach": "tsx src/gortach/cli.ts",
     "familysearch:tree": "tsx src/familysearch/tree/cli.ts",
     "read": "tsx src/read/cli.ts",
-    "build:skill": "tsx src/skill/cli.ts"
+    "build:skill": "tsx src/skill/cli.ts",
+    "imennyk": "tsx src/predok/cli.ts"
   },
   "dependencies": {
     "yaml": "^2.9.1",

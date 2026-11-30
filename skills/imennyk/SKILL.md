@@ -42,6 +42,7 @@ license: Apache-2.0
 | `node <скіл>/scripts/indexing.mjs <команда> <тека справи> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `sample`, `run-report`, `merge`, `dump` |
 | `node <скіл>/scripts/gortach.mjs --root <корінь справ>` | Гортач |
 | `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <тека>` | дерево FamilySearch у банку |
+| `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина |
 | `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) |
 | `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick |
 

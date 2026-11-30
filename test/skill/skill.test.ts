@@ -56,6 +56,23 @@ describe("skill scripts", () => {
   });
 });
 
+describe("login in the skill scripts", () => {
+  it("prints its help with only Node.js, outside the repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-login-"));
+    cpSync(join(ROOT, SKILL_SCRIPTS_DIR), join(dir, "scripts"), { recursive: true });
+    const help = spawnSync(
+      process.execPath,
+      [join(dir, "scripts/imennyk.mjs"), "login", "--help"],
+      {
+        cwd: dir,
+        encoding: "utf8",
+      },
+    );
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("usage: imennyk login");
+  });
+});
+
 describe("operator in the skill scripts", () => {
   it("is asked for before the first run and then kept in the run", () => {
     const dir = mkdtempSync(join(tmpdir(), "imennyk-operator-"));
