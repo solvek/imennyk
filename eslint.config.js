@@ -15,6 +15,8 @@ export default tseslint.config(
       "skills/imennyk/scripts/",
       // Worktrees of parallel sessions: each one lints itself.
       ".claude/worktrees/",
+      // Throwaway measurements with their own package.json and tsconfig (docs/changes/l1-segmenter-probe.md).
+      "probes/",
     ],
   },
   eslint.configs.recommended,
