@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-ZWGUC3RM.mjs";
+} from "./chunk-27273GJL.mjs";
 import {
   REVIEW_STATUSES,
   inTransaction,
@@ -10,36 +10,24 @@ import {
   readRunErrorRate,
   selectRows,
   writeRunErrorRate
-} from "./chunk-YMJIQDHI.mjs";
+} from "./chunk-BN3YFQ7F.mjs";
 import {
-  external_exports
-} from "./chunk-IVKJXUEN.mjs";
+  external_exports,
+  folderCatalog,
+  isRawName,
+  localWorkspace,
+  wipeRaw,
+  workspaceCatalog
+} from "./chunk-ZVVRYPIO.mjs";
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 // src/gortach/server.ts
-import { existsSync as existsSync2, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join as join2 } from "node:path";
-
-// src/indexing/raw.ts
-import { existsSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
-function rawFiles(caseDir) {
-  const dir = join(caseDir, "raw");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).toSorted();
-}
-function wipeRaw(caseDir) {
-  const files = rawFiles(caseDir);
-  for (const name of files) rmSync(join(caseDir, "raw", name));
-  return files.length;
-}
 
 // src/indexing/review.ts
-import { readdirSync as readdirSync2 } from "node:fs";
 var NAME_COLUMNS = ["given", "patronymic", "surname"];
 function isNameColumn(value) {
   return NAME_COLUMNS.some((column) => column === value);
@@ -48,9 +36,6 @@ function reviewTone(status) {
   if (status === "confirmed") return "ok";
   if (status === "open") return null;
   return "error";
-}
-function listCases(root) {
-  return readdirSync2(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
 }
 var itemRow = external_exports.object({
   id: external_exports.number(),
@@ -739,7 +724,6 @@ function casePage(data) {
 }
 
 // src/gortach/server.ts
-var DATABASE_FILE = "case.sqlite";
 var SCAN_NAME = /^[\w.-]+\.jpg$/;
 var WHOLE_NUMBER = /^\d+$/;
 var TEXT = "text/html; charset=utf-8";
@@ -840,41 +824,40 @@ async function handle(options, req, res) {
   }
   const method = req.method ?? "GET";
   if (path.length === 0 && method === "GET") {
-    send(res, 200, TEXT, casesPage(listCases(options.root)));
+    send(res, 200, TEXT, casesPage([...options.catalog.list()]));
     return;
   }
   const [prefix, caseName, section, ...rest] = path;
   if (prefix !== "c" || caseName === void 0 || section === void 0) throw new NotFound();
-  if (!listCases(options.root).includes(caseName)) throw new NotFound();
-  const caseDir = join2(options.root, caseName);
+  if (!options.catalog.list().includes(caseName)) throw new NotFound();
+  const raw = options.catalog.raw(caseName);
   if (section === "raw" && method === "GET") {
     const file = rest[0];
-    if (file === void 0 || rest.length !== 1 || !SCAN_NAME.test(file)) throw new NotFound();
-    const path2 = join2(caseDir, "raw", file);
-    if (!existsSync2(path2)) throw new NotFound();
-    send(res, 200, "image/jpeg", readFileSync(path2));
+    if (file === void 0 || rest.length !== 1 || !SCAN_NAME.test(file) || !isRawName(file))
+      throw new NotFound();
+    if (!raw.has(file)) throw new NotFound();
+    send(res, 200, "image/jpeg", Buffer.from(raw.read(file)));
     return;
   }
   if (section === "raw" && method === "POST" && rest.length === 1 && rest[0] === "wipe") {
-    wipeRaw(caseDir);
+    wipeRaw(raw);
     redirect(res, caseHref(caseName, "doubt"));
     return;
   }
   const set = setOf(section);
   if (set === null) throw new NotFound();
-  const databasePath = join2(caseDir, DATABASE_FILE);
-  if (!existsSync2(databasePath)) {
+  if (!options.catalog.hasBank(caseName)) {
     if (method !== "GET" || rest.length > 0) throw new NotFound();
     send(res, 200, TEXT, noDatabasePage(caseName));
     return;
   }
-  const db = openCaseDb(databasePath);
+  const db = openCaseDb(options.catalog.bankPath(caseName));
   try {
     if (method === "GET" && rest.length === 0) {
-      send(res, 200, TEXT, showCase(db, options, caseName, set, url.searchParams));
+      send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
     } else if (method === "POST") {
       const form = await readForm(req);
-      const back = act(db, caseDir, caseName, set, rest, form);
+      const back = act(db, caseName, set, rest, form);
       redirect(res, back);
     } else {
       throw new NotFound();
@@ -883,7 +866,7 @@ async function handle(options, req, res) {
     db.close();
   }
 }
-function showCase(db, options, caseName, set, params) {
+function showCase(db, raw, caseName, set, params) {
   const filter = set === "doubt" ? filterOf(params, "") : {};
   const runs = listRuns(db);
   const run = chooseRun(runs, params.get("run"));
@@ -897,17 +880,17 @@ function showCase(db, options, caseName, set, params) {
     doubts: progress(db, "doubt", runId),
     sample: progress(db, "sample", runId),
     filter,
-    rawCount: rawFiles(join2(options.root, caseName)).length,
+    rawCount: raw.list().length,
     recorded: recordedErrorRate(db, runId),
     context: {
       caseName,
       filter,
       run: shownRun(runs, run),
-      hasScan: (file) => existsSync2(join2(options.root, caseName, "raw", file))
+      hasScan: (file) => raw.has(file)
     }
   });
 }
-function act(db, caseDir, caseName, set, rest, form) {
+function act(db, caseName, set, rest, form) {
   const filter = filterOf(form, "f_");
   const runs = listRuns(db);
   const run = chooseRun(runs, form.get("run"));
@@ -956,7 +939,8 @@ function startupMessage(info) {
 // src/gortach/cli.ts
 var { values } = parseArgs({
   options: {
-    root: { type: "string", default: "." },
+    root: { type: "string" },
+    workspace: { type: "string" },
     port: { type: "string", default: "8090" },
     ssh: { type: "string" }
   }
@@ -965,7 +949,9 @@ var port = Number(values.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error(`--port must be an integer from 0 to 65535, got ${values.port}`);
 }
-var gortach = await startGortach({ root: values.root, port, host: "127.0.0.1" });
+var workspace = values.root === void 0 ? localWorkspace(values.workspace) : void 0;
+var catalog = workspace === void 0 ? folderCatalog(values.root ?? ".") : workspaceCatalog(workspace);
+var gortach = await startGortach({ catalog, port, host: "127.0.0.1" });
 console.log(
   startupMessage({
     port: gortach.port,

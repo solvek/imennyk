@@ -1,6 +1,13 @@
 // The command line against the fake Predok, run as a separate process the way a person runs it.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -35,7 +42,7 @@ afterEach(async () => {
 });
 
 /** Runs the CLI; when it prints the authorization address, a fake browser opens it. */
-function run(args: string[], options: { browse?: boolean } = {}): Promise<Run> {
+function run(args: string[], options: { browse?: boolean; envMcp?: string } = {}): Promise<Run> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--import", TSX, CLI, ...args], {
       cwd: workspace,
@@ -43,7 +50,7 @@ function run(args: string[], options: { browse?: boolean } = {}): Promise<Run> {
         PATH: process.env.PATH,
         HOME: home,
         XDG_CONFIG_HOME: config,
-        IMENNYK_PREDOK_MCP: predok.mcp,
+        IMENNYK_PREDOK_MCP: options.envMcp ?? predok.mcp,
       },
     });
     let stdout = "";
@@ -102,6 +109,16 @@ describe("imennyk CLI", () => {
 
     const after = await run(["status", "--json"]);
     expect(json(after.stdout)).toEqual({ logged_in: false, invalid: false, credentials });
+  });
+
+  it("takes the MCP address of the workspace before the environment", async () => {
+    writeFileSync(join(workspace, "imennyk.yaml"), `version: 1\npredok:\n  mcp: ${predok.mcp}\n`);
+    const login = await run(["login", "--no-browser", "--json"], {
+      browse: true,
+      envMcp: "http://127.0.0.1:9/mcp",
+    });
+    expect(login.code).toBe(0);
+    expect(json(login.stdout)).toMatchObject({ logged_in: true, mcp: predok.mcp });
   });
 
   it("prints human text without --json", async () => {

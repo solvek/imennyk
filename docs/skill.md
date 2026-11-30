@@ -7,9 +7,9 @@
 |---|---|---|
 | `skills/imennyk/SKILL.md` | агент | вхід скіла: терміни, автор індексування, що читати, скрипти, правила |
 | `skills/imennyk/references/` | агент | порядок читання (`workflow.md`), типи документів, Гортач, FamilySearch, довідка для читання |
-| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `imennyk`) і спільні chunk-и; міграції банки поруч |
+| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`) і спільні chunk-и; міграції банки поруч |
 | `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Grapa як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
-| `skills/imennyk/assets/` | людина | зразок `operator.yaml` |
+| `skills/imennyk/assets/` | людина | зразки `imennyk.yaml` (робоча тека) і `operator.yaml` |
 | `.claude-plugin/` | Claude Code | `plugin.json` і `marketplace.json`: репозиторій — маркетплейс з одним плугіном `imennyk` |
 | `src/`, `test/`, `openspec/`, `docs/` | розробник | код, тести, специфікації, мета й етапи |
 
@@ -17,10 +17,18 @@
 ```bash
 pnpm build:skill
 ```
-`src/skill/build.ts` збирає esbuild-ом чотири CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
+`src/skill/build.ts` збирає esbuild-ом п'ять CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
+
+## Робоча тека
+Тека з `imennyk.yaml`, з якої запускають Іменник: `version: 1`, `contributor.credit`, `cases` (тека справ, типово `cases`), `raw` (тека сирих сканів, типово `raw`, поза git), необов'язково `predok.mcp` (адреса MCP Предка, `docs/changes/contracts/predok-api.md`). Шляхи — відносні до робочої теки, абсолютні або від `~/`. Невідоме поле — помилка: так у конфіг не потрапить токен (вхід живе в `~/.config/imennyk/`).
+
+- **Пошук:** `--workspace <тека>`, далі `$IMENNYK_WORKSPACE`, далі найближча тека вгору з `imennyk.yaml`; названа тека без файла — помилка.
+- **Справа:** ключ `<архів>-<шифр>` (літери, цифри, `-`, `_`, `.`); банка — `<cases>/<ключ>/case.sqlite`, сирі скани — `<raw>/<ключ>/`. Аргумент справи команд — шлях, коли така тека є, коли в ньому є `/` або коли робочої теки немає; інакше ключ.
+- **Сховище як інтерфейс:** Гортач, `read --from raw` і дерево FamilySearch працюють через `RawStore` і `CaseCatalog` (`src/workspace/store.ts`); дискова реалізація — `src/workspace/fs.ts`, її передає CLI. Банка лишається локальним файлом, бо так її відкриває `node:sqlite`.
+- **Команда** `workspace` (`pnpm workspace`, `workspace.mjs` скіла): `init`, `show`, `case`, `key`; `--help`, `--json`, коди виходу 0/1/2. `init` переносить підпис з `operator.yaml` дослівно, не чіпає сам файл і відмовляє, якщо в ньому є інші поля.
 
 ## Автор індексування
-Кожен прогін пише в банку автора (`run.operator`): рядок Markdown з `operator.yaml` людини, що запускає Іменник. Файл локальний, поза справами: `$IMENNYK_OPERATOR`, інакше `$XDG_CONFIG_HOME/imennyk/operator.yaml`, інакше `~/.config/imennyk/operator.yaml`. Коли його немає, `run-start` і `familysearch-tree ingest` відмовляють з поясненням, а агент питає людину й пише відповідь `indexing operator --set "<підпис>"`. Правила — `src/credits/operator.ts`.
+Кожен прогін пише в банку автора (`run.operator`): у робочій теці — `contributor.credit` з `imennyk.yaml`, інакше рядок Markdown з `operator.yaml` людини, що запускає Іменник. Файл локальний, поза справами: `$IMENNYK_OPERATOR`, інакше `$XDG_CONFIG_HOME/imennyk/operator.yaml`, інакше `~/.config/imennyk/operator.yaml`. Коли підпису немає ніде, `run-start` і `familysearch-tree ingest` відмовляють з поясненням, а агент питає людину й пише відповідь `indexing operator --set "<підпис>"` (у робочій теці — в `imennyk.yaml`). Правила — `src/credits/operator.ts`.
 
 ## Встановлення
 Claude Code:

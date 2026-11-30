@@ -11,6 +11,7 @@ import { PredokError } from "./errors.ts";
 import { fileCredentialStore } from "./file-store.ts";
 import { login } from "./login.ts";
 import { startLoopback } from "./loopback.ts";
+import { localWorkspace } from "../workspace/local.ts";
 
 const USAGE = `usage: imennyk <command> [options]
   login [--mcp URL] [--no-browser]   log in to Predok in the browser (OAuth with PKCE); the token
@@ -20,7 +21,8 @@ const USAGE = `usage: imennyk <command> [options]
 options for every command:
   --json        one JSON object on stdout, the human text on stderr
   -h, --help    this help
-The MCP address is --mcp, else $IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
+The MCP address is --mcp, else predok.mcp of the workspace (imennyk.yaml), else
+$IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
 Exit codes: 0 done, 1 error, 2 wrong arguments, 3 login needed.`;
 
 const HELP: Readonly<Record<string, string>> = {
@@ -120,7 +122,10 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === "login") {
     const envMcp = process.env.IMENNYK_PREDOK_MCP;
-    const mcp = values.mcp ?? (envMcp !== undefined && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
+    const mcp =
+      values.mcp ??
+      localWorkspace()?.config.predok?.mcp ??
+      (envMcp !== undefined && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
     if (!URL.canParse(mcp)) throw new UsageError(`not an address: ${mcp}`);
     const browser = values["no-browser"] !== true;
     const done = await login(mcp, {

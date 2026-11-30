@@ -28,20 +28,27 @@ license: Apache-2.0
 | дерево FamilySearch у банку | [references/familysearch-tree.md](references/familysearch-tree.md) |
 | скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
 
+## Робоча тека
+Іменник запускають із **робочої теки** — теки з `imennyk.yaml` ([зразок](assets/workspace.sample.yaml)): автор внеску, тека справ (`cases/`, у ній `<архів>-<шифр>/case.sqlite`) і тека сирих сканів поза git (`raw/<архів>-<шифр>/`). Інструменти знаходять її самі (найближча тека вгору з `imennyk.yaml`, або `--workspace <тека>`, або `$IMENNYK_WORKSPACE`), і тоді справу задають ключем: `indexing.mjs init ДАЖО-1-74-406`. Шлях до теки справи (`./ДАЖО-1-74-406`) працює, як раніше.
+- Немає робочої теки — запропонувати людині створити: `node <скіл>/scripts/workspace.mjs init [тека]`; підпис автора переноситься з `operator.yaml` дослівно.
+- `workspace.mjs show` — теки, автор і справи; `workspace.mjs case <ключ> --create` — шляхи справи; `workspace.mjs key <архів> <шифр>` — ключ. Усі команди мають `--help` і `--json`.
+- Токенів і паролів у робочій теці немає.
+
 ## Перед першим прогоном: хто індексує
-Кожен прогін записує автора індексування — того, хто запускає Іменник. Він налаштований локально, один раз на людину (`~/.config/imennyk/operator.yaml`, або `$XDG_CONFIG_HOME/imennyk/`, або файл з `$IMENNYK_OPERATOR`).
+Кожен прогін записує автора індексування — того, хто запускає Іменник. У робочій теці це `contributor.credit` з `imennyk.yaml`; без неї — локальний файл, один на людину (`~/.config/imennyk/operator.yaml`, або `$XDG_CONFIG_HOME/imennyk/`, або файл з `$IMENNYK_OPERATOR`).
 1. `node <скіл>/scripts/indexing.mjs operator` — друкує автора; код виходу 3 — ще не налаштовано.
 2. Не налаштовано — **спитати людину**, як її підписати: ім'я і, за бажанням, посилання чи пошту. Не вигадувати й не брати з git чи облікового запису.
-3. Записати відповідь одним рядком Markdown: `node <скіл>/scripts/indexing.mjs operator --set "[Ім'я Прізвище](mailto:пошта)"` (або просто ім'я, або `[Ім'я](https://…)`).
+3. Записати відповідь одним рядком Markdown: `node <скіл>/scripts/indexing.mjs operator --set "[Ім'я Прізвище](mailto:пошта)"` (або просто ім'я, або `[Ім'я](https://…)`). У робочій теці підпис іде в `imennyk.yaml`.
 
 `run-start` і `familysearch-tree.mjs ingest` без автора відмовляють з цим самим поясненням.
 
 ## Скрипти
 | Скрипт | Що |
 |---|---|
-| `node <скіл>/scripts/indexing.mjs <команда> <тека справи> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `sample`, `run-report`, `merge`, `dump` |
-| `node <скіл>/scripts/gortach.mjs --root <корінь справ>` | Гортач |
-| `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <тека>` | дерево FamilySearch у банку |
+| `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека |
+| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `sample`, `run-report`, `merge`, `dump`; `<справа>` — тека справи або ключ справи робочої теки |
+| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач; без `--root` — справи робочої теки |
+| `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку |
 | `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина |
 | `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) |
 | `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick |
@@ -55,4 +62,4 @@ license: Apache-2.0
 - **Словники — лише в банці справи.** Глобальних словників немає; підказки — `indexing.mjs hints`.
 - **З дерев живих не пишемо.** Особа, про яку невідомо, чи вона жива, у банку не потрапляє й називається у звіті.
 - **Банки й скани справжніх справ** містять імена людей: вони лежать у теці справ користувача, а не в публічних репозиторіях.
-- **Автор у кожному прогоні.** Зразок файла автора — [assets/operator.sample.yaml](assets/operator.sample.yaml).
+- **Автор у кожному прогоні.** Зразки — [assets/workspace.sample.yaml](assets/workspace.sample.yaml) (робоча тека) і [assets/operator.sample.yaml](assets/operator.sample.yaml) (файл автора без робочої теки).

@@ -1,8 +1,9 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
-  external_exports
-} from "./chunk-IVKJXUEN.mjs";
+  external_exports,
+  localWorkspace
+} from "./chunk-ZVVRYPIO.mjs";
 
 // src/predok/cli.ts
 import { spawn } from "node:child_process";
@@ -498,7 +499,8 @@ var USAGE = `usage: imennyk <command> [options]
 options for every command:
   --json        one JSON object on stdout, the human text on stderr
   -h, --help    this help
-The MCP address is --mcp, else $IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
+The MCP address is --mcp, else predok.mcp of the workspace (imennyk.yaml), else
+$IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
 Exit codes: 0 done, 1 error, 2 wrong arguments, 3 login needed.`;
 var HELP = {
   login: `usage: imennyk login [--mcp URL] [--no-browser] [--json]
@@ -582,7 +584,7 @@ async function main(argv) {
   const store = fileCredentialStore(credentialsPath(process.env, homedir()));
   if (command === "login") {
     const envMcp = process.env.IMENNYK_PREDOK_MCP;
-    const mcp = values.mcp ?? (envMcp !== void 0 && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
+    const mcp = values.mcp ?? localWorkspace()?.config.predok?.mcp ?? (envMcp !== void 0 && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
     if (!URL.canParse(mcp)) throw new UsageError(`not an address: ${mcp}`);
     const browser = values["no-browser"] !== true;
     const done = await login(mcp, {

@@ -6,7 +6,7 @@
 ## Requirements
 
 ### Requirement: Знаходження адрес
-Клієнт MUST знати лише адресу MCP Предка (типово `https://api.predok.ai/mcp`; її замінюють прапорцем `--mcp` чи змінною `IMENNYK_PREDOK_MCP`) і знаходити решту адрес так, як описує контракт: відповідь `401` з `WWW-Authenticate` → документ захищеного ресурсу (`resource`, `authorization_servers`) → документ сервера авторизації (`authorization_endpoint`, `token_endpoint`, `registration_endpoint`).
+Клієнт MUST знати лише адресу MCP Предка (типово `https://api.predok.ai/mcp`; її замінюють прапорцем `--mcp`, полем `predok.mcp` конфігу робочої теки чи змінною `IMENNYK_PREDOK_MCP`, саме в такому порядку) і знаходити решту адрес так, як описує контракт: відповідь `401` з `WWW-Authenticate` → документ захищеного ресурсу (`resource`, `authorization_servers`) → документ сервера авторизації (`authorization_endpoint`, `token_endpoint`, `registration_endpoint`).
 
 #### Scenario: Адреси з документів сервера
 - **WHEN** підставний сервер віддає документи з власними адресами входу
