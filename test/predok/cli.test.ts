@@ -1,6 +1,8 @@
-// The command line against the fake Predok, run as a separate process the way a person runs it.
-import { spawn } from "node:child_process";
+// The commands of the CLI against the fake Predok, run in the test process: output, environment,
+// home, workspace and clock are passed in. Starting the built script as a process is checked once,
+// in test/skill/skill.test.ts.
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,15 +14,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { runImennyk } from "../../src/predok/command.ts";
+import { startLoopback } from "../../src/predok/loopback.ts";
+import { findWorkspaceRoot } from "../../src/workspace/locate.ts";
+import { loadWorkspace } from "../../src/workspace/fs.ts";
 import { fakeBrowser, type FakePredok, startFakePredok } from "./fake-predok.ts";
-
-const ROOT = join(import.meta.dirname, "../..");
-const CLI = join(ROOT, "src/predok/cli.ts");
-// tsx is resolved from the repository, since the CLI runs in a working folder outside it.
-const TSX = import.meta.resolve("tsx");
+import { counterBytes, T0 } from "./helpers.ts";
 
 interface Run {
-  code: number | null;
+  code: number;
   stdout: string;
   stderr: string;
 }
@@ -41,37 +43,46 @@ afterEach(async () => {
   await predok.close();
 });
 
-/** Runs the CLI; when it prints the authorization address, a fake browser opens it. */
-function run(args: string[], options: { browse?: boolean; envMcp?: string } = {}): Promise<Run> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", TSX, CLI, ...args], {
-      cwd: workspace,
-      env: {
-        PATH: process.env.PATH,
-        HOME: home,
-        XDG_CONFIG_HOME: config,
-        IMENNYK_PREDOK_MCP: options.envMcp ?? predok.mcp,
-      },
-    });
-    let stdout = "";
-    let stderr = "";
-    let browsed = false;
-    child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
+/**
+ * Runs one command line. With `browse`, a fake browser opens the authorization address once the
+ * command prints it (as a person does after --no-browser) or once the command asks to open it.
+ */
+async function run(
+  args: string[],
+  options: { browse?: boolean; envMcp?: string } = {},
+): Promise<Run> {
+  let stdout = "";
+  let stderr = "";
+  const browsing: Promise<void>[] = [];
+  let browsed = false;
+  const browse = (url: string): void => {
+    if (options.browse !== true || browsed) return;
+    browsed = true;
+    browsing.push(fakeBrowser(url));
+  };
+  const code = await runImennyk(args, {
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
       const url = /Відкрийте в браузері: (\S+)/.exec(stderr)?.[1];
-      if (options.browse === true && !browsed && url !== undefined) {
-        browsed = true;
-        fakeBrowser(url).catch(reject);
-      }
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      resolve({ code, stdout, stderr });
-    });
+      if (url !== undefined && args.includes("--no-browser")) browse(url);
+    },
+    env: { HOME: home, XDG_CONFIG_HOME: config, IMENNYK_PREDOK_MCP: options.envMcp ?? predok.mcp },
+    home,
+    workspaceMcp: () => {
+      const root = findWorkspaceRoot({ start: workspace, env: {}, exists: existsSync });
+      return root === undefined ? undefined : loadWorkspace(root, home).config.predok?.mcp;
+    },
+    fetch: (input, init) => fetch(input, init),
+    startLoopback,
+    openBrowser: browse,
+    randomBytes: counterBytes(),
+    now: () => T0,
   });
+  await Promise.all(browsing);
+  return { code, stdout, stderr };
 }
 
 function json(output: string): unknown {
@@ -121,8 +132,8 @@ describe("imennyk CLI", () => {
     expect(json(login.stdout)).toMatchObject({ logged_in: true, mcp: predok.mcp });
   });
 
-  it("prints human text without --json", async () => {
-    const login = await run(["login", "--no-browser"], { browse: true });
+  it("prints human text without --json, opening the browser itself", async () => {
+    const login = await run(["login"], { browse: true });
     expect(login.code).toBe(0);
     expect(login.stdout).toContain("Вхід виконано");
     expect((await run(["status"])).stdout).toContain(`Вхід виконано для ${predok.mcp}`);
