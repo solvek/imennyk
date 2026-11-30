@@ -9,6 +9,8 @@ import {
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
+
+// src/predok/command.ts
 import { parseArgs } from "node:util";
 
 // src/predok/credentials.ts
@@ -445,6 +447,174 @@ function withTimeout(promise, ms) {
   });
 }
 
+// src/predok/command.ts
+var USAGE = `usage: imennyk <command> [options]
+  login [--mcp URL] [--no-browser]   log in to Predok in the browser (OAuth with PKCE); the token
+                                     goes to ~/.config/imennyk/predok.json (mode 0600)
+  logout                             forget the login on this machine (removes the file)
+  status                             say whether there is a login, without going to the network
+options for every command:
+  --json        one JSON object on stdout, the human text on stderr
+  -h, --help    this help
+The MCP address is --mcp, else predok.mcp of the workspace (imennyk.yaml), else
+$IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
+Exit codes: 0 done, 1 error, 2 wrong arguments, 3 login needed.`;
+var HELP = {
+  login: `usage: imennyk login [--mcp URL] [--no-browser] [--json]
+Opens the Predok login page in the browser and waits for it on 127.0.0.1. With --no-browser the
+address is only printed (to stderr): open it on this computer. The token is written to
+$XDG_CONFIG_HOME/imennyk/predok.json (by default ~/.config/imennyk/), mode 0600.`,
+  logout: `usage: imennyk logout [--json]
+Removes the credentials file. Predok has no address to revoke the grant, so it stays valid on the
+server until its refresh token expires.`,
+  status: `usage: imennyk status [--json]
+Says whether there is a login, for which MCP address, and until when the access token is valid.
+Does not go to the network and does not know the account name.`
+};
+var UsageError = class extends Error {
+};
+function output(json, io) {
+  return {
+    json,
+    say: (line) => {
+      (json ? io.stderr : io.stdout)(`${line}
+`);
+    },
+    note: (line) => {
+      io.stderr(`${line}
+`);
+    },
+    result: (value) => {
+      if (json) io.stdout(`${JSON.stringify(value)}
+`);
+    }
+  };
+}
+async function main(argv, io) {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      strict: true,
+      options: {
+        help: { type: "boolean", short: "h" },
+        json: { type: "boolean" },
+        mcp: { type: "string" },
+        "no-browser": { type: "boolean" }
+      }
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
+  }
+  const { positionals, values } = parsed;
+  const [command, ...rest] = positionals;
+  if (command === void 0) {
+    if (values.help === true) {
+      io.stdout(`${USAGE}
+`);
+      return 0;
+    }
+    throw new UsageError("no command");
+  }
+  const help = HELP[command];
+  if (help === void 0) throw new UsageError(`unknown command: ${command}`);
+  if (values.help === true) {
+    io.stdout(`${help}
+`);
+    return 0;
+  }
+  if (rest.length > 0) throw new UsageError(`unexpected argument: ${rest.join(" ")}`);
+  if (command !== "login" && (values.mcp !== void 0 || values["no-browser"] !== void 0)) {
+    throw new UsageError(`${command} takes only --json`);
+  }
+  const out = output(values.json === true, io);
+  const store = fileCredentialStore(credentialsPath(io.env, io.home));
+  if (command === "login") {
+    const envMcp = io.env.IMENNYK_PREDOK_MCP;
+    const mcp = values.mcp ?? io.workspaceMcp() ?? (envMcp !== void 0 && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
+    if (!URL.canParse(mcp)) throw new UsageError(`not an address: ${mcp}`);
+    const browser = values["no-browser"] !== true;
+    const done = await login(mcp, {
+      fetch: io.fetch,
+      store,
+      startLoopback: io.startLoopback,
+      openBrowser: async (url) => {
+        out.note(`\u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0456: ${url}`);
+        if (browser) await io.openBrowser(url);
+      },
+      randomBytes: io.randomBytes,
+      now: io.now
+    });
+    out.say(`\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E. \u0422\u043E\u043A\u0435\u043D \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0432 ${done.location}`);
+    out.result({
+      logged_in: true,
+      mcp: done.mcp,
+      access_expires_at: done.accessExpiresAt,
+      credentials: done.location
+    });
+    return 0;
+  }
+  if (command === "logout") {
+    const removed = await store.withLock(() => store.remove());
+    out.say(
+      removed ? `\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E. \u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u041F\u0440\u0435\u0434\u043A\u0430 \u0434\u0456\u0454 \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0442\u0440\u043E\u043A\u0443 refresh-\u0442\u043E\u043A\u0435\u043D\u0430 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0442\u0438 \u0439\u043E\u0433\u043E \u0437 \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.` : `\u0412\u0445\u043E\u0434\u0443 \u043D\u0435 \u0431\u0443\u043B\u043E: ${store.location} \u043D\u0435\u043C\u0430\u0454.`
+    );
+    out.result({ logged_out: true, removed, credentials: store.location });
+    return 0;
+  }
+  const stored = await store.read();
+  if (stored.kind === "ok") {
+    const { mcp, access_expires_at: expires } = stored.credentials;
+    const fresh = accessFresh(stored.credentials, io.now(), 0);
+    out.say(
+      `\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${mcp}. \u0422\u043E\u043A\u0435\u043D \u0434\u043E\u0441\u0442\u0443\u043F\u0443 ${fresh ? `\u0434\u0456\u0439\u0441\u043D\u0438\u0439 \u0434\u043E ${expires}` : "\u043F\u0440\u043E\u0441\u0442\u0440\u043E\u0447\u0435\u043D\u0438\u0439"} (\u043E\u043D\u043E\u0432\u0438\u0442\u044C\u0441\u044F \u0441\u0430\u043C \u0437\u0430 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F).`
+    );
+    out.result({
+      logged_in: true,
+      mcp,
+      access_expires_at: expires,
+      access_valid: fresh,
+      credentials: store.location
+    });
+  } else {
+    out.say(
+      stored.kind === "invalid" ? `\u0424\u0430\u0439\u043B ${store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E: \u0443\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0437\u043D\u043E\u0432\u0443: \`imennyk login\`` : "\u0412\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E: `imennyk login`"
+    );
+    out.result({
+      logged_in: false,
+      invalid: stored.kind === "invalid",
+      credentials: store.location
+    });
+  }
+  return 0;
+}
+async function runImennyk(argv, io) {
+  const json = argv.includes("--json");
+  try {
+    return await main(argv, io);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      io.stderr(`${error.message}
+${USAGE}
+`);
+      if (json) io.stdout(`${JSON.stringify({ error: "usage", message: error.message })}
+`);
+      return 2;
+    }
+    const known = error instanceof PredokError ? error : new PredokError("failed", error instanceof Error ? error.message : "\u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0430 \u043F\u043E\u043C\u0438\u043B\u043A\u0430");
+    io.stderr(`${known.message}
+`);
+    if (json) {
+      io.stdout(
+        `${JSON.stringify({ error: known.code, message: known.message, ...known.details })}
+`
+      );
+    }
+    return known.exitCode;
+  }
+}
+
 // src/predok/loopback.ts
 import { createServer } from "node:http";
 var PAGE = `<!doctype html><meta charset="utf-8"><title>\u0406\u043C\u0435\u043D\u043D\u0438\u043A</title>
@@ -491,48 +661,6 @@ var startLoopback = () => new Promise((resolveStart, rejectStart) => {
 });
 
 // src/predok/cli.ts
-var USAGE = `usage: imennyk <command> [options]
-  login [--mcp URL] [--no-browser]   log in to Predok in the browser (OAuth with PKCE); the token
-                                     goes to ~/.config/imennyk/predok.json (mode 0600)
-  logout                             forget the login on this machine (removes the file)
-  status                             say whether there is a login, without going to the network
-options for every command:
-  --json        one JSON object on stdout, the human text on stderr
-  -h, --help    this help
-The MCP address is --mcp, else predok.mcp of the workspace (imennyk.yaml), else
-$IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
-Exit codes: 0 done, 1 error, 2 wrong arguments, 3 login needed.`;
-var HELP = {
-  login: `usage: imennyk login [--mcp URL] [--no-browser] [--json]
-Opens the Predok login page in the browser and waits for it on 127.0.0.1. With --no-browser the
-address is only printed (to stderr): open it on this computer. The token is written to
-$XDG_CONFIG_HOME/imennyk/predok.json (by default ~/.config/imennyk/), mode 0600.`,
-  logout: `usage: imennyk logout [--json]
-Removes the credentials file. Predok has no address to revoke the grant, so it stays valid on the
-server until its refresh token expires.`,
-  status: `usage: imennyk status [--json]
-Says whether there is a login, for which MCP address, and until when the access token is valid.
-Does not go to the network and does not know the account name.`
-};
-var UsageError = class extends Error {
-};
-function output(json2) {
-  return {
-    json: json2,
-    say: (line) => {
-      (json2 ? process.stderr : process.stdout).write(`${line}
-`);
-    },
-    note: (line) => {
-      process.stderr.write(`${line}
-`);
-    },
-    result: (value) => {
-      if (json2) process.stdout.write(`${JSON.stringify(value)}
-`);
-    }
-  };
-}
 function openInBrowser(url) {
   const [command, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
   try {
@@ -542,130 +670,22 @@ function openInBrowser(url) {
   } catch {
   }
 }
-async function main(argv) {
-  let parsed;
-  try {
-    parsed = parseArgs({
-      args: argv,
-      allowPositionals: true,
-      strict: true,
-      options: {
-        help: { type: "boolean", short: "h" },
-        json: { type: "boolean" },
-        mcp: { type: "string" },
-        "no-browser": { type: "boolean" }
-      }
-    });
-  } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
-  }
-  const { positionals, values } = parsed;
-  const [command, ...rest] = positionals;
-  if (command === void 0) {
-    if (values.help === true) {
-      process.stdout.write(`${USAGE}
-`);
-      return 0;
-    }
-    throw new UsageError("no command");
-  }
-  const help = HELP[command];
-  if (help === void 0) throw new UsageError(`unknown command: ${command}`);
-  if (values.help === true) {
-    process.stdout.write(`${help}
-`);
-    return 0;
-  }
-  if (rest.length > 0) throw new UsageError(`unexpected argument: ${rest.join(" ")}`);
-  if (command !== "login" && (values.mcp !== void 0 || values["no-browser"] !== void 0)) {
-    throw new UsageError(`${command} takes only --json`);
-  }
-  const out = output(values.json === true);
-  const store = fileCredentialStore(credentialsPath(process.env, homedir()));
-  if (command === "login") {
-    const envMcp = process.env.IMENNYK_PREDOK_MCP;
-    const mcp = values.mcp ?? localWorkspace()?.config.predok?.mcp ?? (envMcp !== void 0 && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
-    if (!URL.canParse(mcp)) throw new UsageError(`not an address: ${mcp}`);
-    const browser = values["no-browser"] !== true;
-    const done = await login(mcp, {
-      fetch: (input, init) => fetch(input, init),
-      store,
-      startLoopback,
-      openBrowser: (url) => {
-        out.note(`\u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0456: ${url}`);
-        if (browser) openInBrowser(url);
-      },
-      randomBytes: (size) => randomBytes(size),
-      now: () => /* @__PURE__ */ new Date()
-    });
-    out.say(`\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E. \u0422\u043E\u043A\u0435\u043D \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0432 ${done.location}`);
-    out.result({
-      logged_in: true,
-      mcp: done.mcp,
-      access_expires_at: done.accessExpiresAt,
-      credentials: done.location
-    });
-    return 0;
-  }
-  if (command === "logout") {
-    const removed = await store.withLock(() => store.remove());
-    out.say(
-      removed ? `\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E. \u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u041F\u0440\u0435\u0434\u043A\u0430 \u0434\u0456\u0454 \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0442\u0440\u043E\u043A\u0443 refresh-\u0442\u043E\u043A\u0435\u043D\u0430 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0442\u0438 \u0439\u043E\u0433\u043E \u0437 \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.` : `\u0412\u0445\u043E\u0434\u0443 \u043D\u0435 \u0431\u0443\u043B\u043E: ${store.location} \u043D\u0435\u043C\u0430\u0454.`
-    );
-    out.result({ logged_out: true, removed, credentials: store.location });
-    return 0;
-  }
-  const stored = await store.read();
-  if (stored.kind === "ok") {
-    const { mcp, access_expires_at: expires } = stored.credentials;
-    const fresh = accessFresh(stored.credentials, /* @__PURE__ */ new Date(), 0);
-    out.say(
-      `\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${mcp}. \u0422\u043E\u043A\u0435\u043D \u0434\u043E\u0441\u0442\u0443\u043F\u0443 ${fresh ? `\u0434\u0456\u0439\u0441\u043D\u0438\u0439 \u0434\u043E ${expires}` : "\u043F\u0440\u043E\u0441\u0442\u0440\u043E\u0447\u0435\u043D\u0438\u0439"} (\u043E\u043D\u043E\u0432\u0438\u0442\u044C\u0441\u044F \u0441\u0430\u043C \u0437\u0430 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F).`
-    );
-    out.result({
-      logged_in: true,
-      mcp,
-      access_expires_at: expires,
-      access_valid: fresh,
-      credentials: store.location
-    });
-  } else {
-    out.say(
-      stored.kind === "invalid" ? `\u0424\u0430\u0439\u043B ${store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E: \u0443\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0437\u043D\u043E\u0432\u0443: \`imennyk login\`` : "\u0412\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E: `imennyk login`"
-    );
-    out.result({
-      logged_in: false,
-      invalid: stored.kind === "invalid",
-      credentials: store.location
-    });
-  }
-  return 0;
-}
-var json = process.argv.includes("--json");
-main(process.argv.slice(2)).then(
+runImennyk(process.argv.slice(2), {
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text),
+  env: process.env,
+  home: homedir(),
+  workspaceMcp: () => localWorkspace()?.config.predok?.mcp,
+  fetch: (input, init) => fetch(input, init),
+  startLoopback,
+  openBrowser: openInBrowser,
+  randomBytes: (size) => randomBytes(size),
+  now: () => /* @__PURE__ */ new Date()
+}).then(
   (code) => {
     process.exitCode = code;
   },
-  (error) => {
-    if (error instanceof UsageError) {
-      process.stderr.write(`${error.message}
-${USAGE}
-`);
-      if (json)
-        process.stdout.write(`${JSON.stringify({ error: "usage", message: error.message })}
-`);
-      process.exitCode = 2;
-      return;
-    }
-    const known = error instanceof PredokError ? error : new PredokError("failed", error instanceof Error ? error.message : "\u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0430 \u043F\u043E\u043C\u0438\u043B\u043A\u0430");
-    process.stderr.write(`${known.message}
-`);
-    if (json) {
-      process.stdout.write(
-        `${JSON.stringify({ error: known.code, message: known.message, ...known.details })}
-`
-      );
-    }
-    process.exitCode = known.exitCode;
+  () => {
+    process.exitCode = 1;
   }
 );
