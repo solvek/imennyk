@@ -148,7 +148,7 @@ describe("listItems and progress", () => {
 
   it("has no box for a doubt without one, but still the scan", () => {
     const { db, run } = fixture();
-    db.exec("update doubt set box_id = null where id = 1");
+    db.exec("update doubt set segment_id = null where id = 1");
     const items = listItems(db, "doubt", run).filter((item) => item.box === null);
     expect(items.map((item) => item.id)).toEqual([1]);
     expect(items[0]?.scanFile).toBe("n_1.jpg");

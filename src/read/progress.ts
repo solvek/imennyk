@@ -17,7 +17,8 @@ export function readScanNames(db: DatabaseSync, runId: number): ReadonlySet<stri
     db,
     nameRow,
     `select distinct s.name as name from scan s
-      where exists (select 1 from text_line t where t.run_id = ? and t.scan_id = s.id)
+      where exists (select 1 from segment g join layout l on l.id = g.layout_id
+                     where g.run_id = ? and l.scan_id = s.id)
          or exists (select 1 from person p where p.run_id = ? and p.scan_id = s.id)
          or exists (select 1 from event e where e.run_id = ? and e.scan_id = s.id)
          or exists (select 1 from place pl where pl.run_id = ? and pl.scan_id = s.id)

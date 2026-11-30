@@ -2,7 +2,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inTransaction, selectRows } from "./db.ts";
-import { type Box, type Reading, readingSchema } from "./reading.ts";
+import { type Reading, readingSchema } from "./reading.ts";
+import { ReadingMarkup, type RectHandle } from "./reading-markup.ts";
 
 /** A word of the reading that the dictionary of the case kept as it was: it has another `canon`. */
 export interface DictionarySkip {
@@ -197,17 +198,8 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     );
   }
 
-  const boxId = (box: Box | undefined): number | null =>
-    box === undefined
-      ? null
-      : insert(db, "insert into box (scan_id, x, y, w, h, origin) values (?, ?, ?, ?, ?, ?)", [
-          scanId,
-          box.x,
-          box.y,
-          box.w,
-          box.h,
-          box.origin,
-        ]);
+  const markup = new ReadingMarkup(db, scanId, runId);
+  const boxId = (box: Parameters<ReadingMarkup["rect"]>[0]): RectHandle | null => markup.rect(box);
 
   const counts = {
     lines: 0,
@@ -224,17 +216,21 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
   const addAttributes = (
     owner: Owner,
     ownerId: number | undefined,
-    attributes: readonly { type: string; value: string; box?: Box | undefined }[],
-    fallbackBox: number | null,
+    attributes: readonly {
+      type: string;
+      value: string;
+      box?: Parameters<ReadingMarkup["rect"]>[0] | undefined;
+    }[],
+    fallbackBox: RectHandle | null,
   ): void => {
     for (const attribute of attributes) {
       insert(
         db,
-        `insert into attribute (run_id, scan_id, box_id, type, ${owner}, value) values (?, ?, ?, ?, ?, ?)`,
+        `insert into attribute (run_id, scan_id, segment_id, type, ${owner}, value) values (?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          boxId(attribute.box) ?? fallbackBox,
+          markup.segment("attribute", boxId(attribute.box) ?? fallbackBox, null),
           attribute.type,
           ownerId ?? 1,
           attribute.value,
@@ -245,22 +241,11 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
   };
   addAttributes("on_scan", undefined, reading.scan_attributes, null);
 
-  const lineIds = new Map<string, number>();
   for (const line of reading.lines) {
-    if (lineIds.has(line.key)) throw new Error(`duplicate line key «${line.key}»`);
-    lineIds.set(
-      line.key,
-      insert(db, "insert into text_line (run_id, scan_id, box_id, text) values (?, ?, ?, ?)", [
-        runId,
-        scanId,
-        boxId(line.box),
-        line.text,
-      ]),
-    );
+    markup.line(line.key, line.text, boxId(line.box));
     counts.lines += 1;
   }
-  const lineOf = (key: string | undefined): number | null =>
-    key === undefined ? null : lookup(lineIds, key, "line");
+  const lineOf = (key: string | undefined): string | null => markup.lineKey(key);
 
   const placeIds = new Map<string, number>();
   for (const place of reading.places) {
@@ -269,15 +254,21 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
       place.key,
       insert(
         db,
-        "insert into place (run_id, scan_id, box_id, line_id, name, type) values (?, ?, ?, ?, ?, ?)",
-        [runId, scanId, boxId(place.box), lineOf(place.line), place.name, place.type ?? null],
+        "insert into place (run_id, scan_id, segment_id, name, type) values (?, ?, ?, ?, ?)",
+        [
+          runId,
+          scanId,
+          markup.segment("place", boxId(place.box), lineOf(place.line)),
+          place.name,
+          place.type ?? null,
+        ],
       ),
     );
     counts.places += 1;
   }
 
   const personIds = new Map<string, number>();
-  const personBoxes = new Map<string, number | null>();
+  const personBoxes = new Map<string, RectHandle | null>();
   const groups = groupsOf(reading);
   for (const group of groups) {
     const mains = group.members.filter((member) => member.main);
@@ -303,14 +294,13 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
       const memberLine = lineOf(member.line) ?? groupLine;
       const id = insert(
         db,
-        `insert into person (run_id, scan_id, box_id, line_id, gender, given, patronymic, surname,
+        `insert into person (run_id, scan_id, segment_id, gender, given, patronymic, surname,
                              age, birth_from, birth_to, birth_qual, place_id)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          memberBox,
-          memberLine,
+          markup.segment("person", memberBox, memberLine),
           member.gender ?? null,
           member.given ?? null,
           member.patronymic ?? null,
@@ -335,9 +325,16 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
         if (text === undefined) continue;
         insert(
           db,
-          `insert into name_mention (run_id, scan_id, box_id, line_id, person_id, kind, text)
-           values (?, ?, ?, ?, ?, ?, ?)`,
-          [runId, scanId, boxId(partBox) ?? memberBox, memberLine, id, kind, text],
+          `insert into name_mention (run_id, scan_id, segment_id, person_id, kind, text)
+           values (?, ?, ?, ?, ?, ?)`,
+          [
+            runId,
+            scanId,
+            markup.segment("name_mention", boxId(partBox) ?? memberBox, memberLine),
+            id,
+            kind,
+            text,
+          ],
         );
         counts.nameMentions += 1;
       }
@@ -351,14 +348,13 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
       const date = group.date === undefined ? undefined : datesOf(group.date);
       eventId = insert(
         db,
-        `insert into event (run_id, scan_id, box_id, line_id, type, main_person_id, year, place_id,
+        `insert into event (run_id, scan_id, segment_id, type, main_person_id, year, place_id,
                             number, key, source_id, date_from, date_to, date_qual, reg_date)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          groupBox,
-          groupLine,
+          markup.segment("event", groupBox, groupLine),
           group.type,
           lookup(memberIds, main.member.key, "person"),
           eventYear,
@@ -390,14 +386,13 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     for (const tie of group.ties) {
       insert(
         db,
-        `insert into tie (run_id, scan_id, box_id, line_id, person_id, other_id, type, relation, up,
+        `insert into tie (run_id, scan_id, segment_id, person_id, other_id, type, relation, up,
                           down, event_id)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           runId,
           scanId,
-          boxId(tie.box) ?? groupBox,
-          lineOf(tie.line) ?? groupLine,
+          markup.segment("tie", boxId(tie.box) ?? groupBox, lineOf(tie.line) ?? groupLine),
           tieEnd(tie.person),
           tieEnd(tie.other),
           tie.type,
@@ -428,14 +423,18 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     }
     insert(
       db,
-      `insert into doubt (run_id, scan_id, box_id, element, person_id, place_id, read_text, variants,
-                          unreadable, note)
+      `insert into doubt (run_id, scan_id, segment_id, element, person_id, place_id, read_text,
+                          variants, unreadable, note)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         runId,
         scanId,
-        boxId(doubt.box) ??
-          (doubt.person === undefined ? null : (personBoxes.get(doubt.person) ?? null)),
+        markup.segment(
+          "doubt",
+          boxId(doubt.box) ??
+            (doubt.person === undefined ? null : (personBoxes.get(doubt.person) ?? null)),
+          null,
+        ),
         doubt.element,
         doubt.person === undefined ? null : lookup(personIds, doubt.person, "person"),
         doubt.place === undefined ? null : lookup(placeIds, doubt.place, "place"),
@@ -447,6 +446,8 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     );
     counts.doubts += 1;
   }
+
+  markup.finish();
 
   // The dictionary belongs to the case and every run adds to it: a new word is added, a word that
   // is there stays as it is, and one offered with another `canon` is named in the result.
