@@ -12,6 +12,7 @@ const ENTRIES = {
   indexing: "src/indexing/cli.ts",
   gortach: "src/gortach/cli.ts",
   "familysearch-tree": "src/familysearch/tree/cli.ts",
+  workspace: "src/workspace/cli.ts",
 } as const;
 
 const MIGRATIONS = "src/indexing/migrations";

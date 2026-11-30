@@ -137,3 +137,23 @@ describe("Claude Code plugin", () => {
     ]);
   });
 });
+
+describe("workspace in the skill scripts", () => {
+  it("creates a workspace and a bank by case key with only Node.js", () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-ws-"));
+    const env = { PATH: process.env.PATH ?? "", HOME: dir, IMENNYK_OPERATOR: join(dir, "op.yaml") };
+    const run = (script: string, cwd: string, ...args: string[]) =>
+      spawnSync(process.execPath, [join(ROOT, SKILL_SCRIPTS_DIR, script), ...args], {
+        cwd,
+        env,
+        encoding: "utf8",
+      });
+    expect(run("workspace.mjs", dir, "init", "ws", "--credit", "Jane Doe").status).toBe(0);
+    expect(run("indexing.mjs", join(dir, "ws"), "init", "ДАЖО-1-74-406").status).toBe(0);
+    const show = run("workspace.mjs", join(dir, "ws"), "show", "--json");
+    expect(show.status).toBe(0);
+    expect(JSON.parse(show.stdout)).toMatchObject({
+      case_list: [{ key: "ДАЖО-1-74-406", bank: true, raw: 0 }],
+    });
+  });
+});

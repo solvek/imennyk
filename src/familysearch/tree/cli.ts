@@ -1,10 +1,8 @@
-// pnpm familysearch:tree <command> <case dir> …
+// pnpm familysearch:tree <command> <case> …   (a case folder, or the key of a case of the workspace)
 //   fetch  --root ID [--root ID …] [--allow ID …]   ancestors of the roots → raw/tree-<ID>.json
 //   ingest --model M                                 every raw/tree-*.json not yet read → case.sqlite
 // Loading the case into a database is the job of that database's own tools (Grapa: `familysearch:tree enter`).
 // Thin: parses arguments, reads and writes files, prints. The logic is in the modules beside.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { requireOperator } from "../../credits/local.ts";
@@ -14,8 +12,10 @@ import { withFamilySearch } from "./browser.ts";
 import { crawlTrees } from "./crawl.ts";
 import { ingestTree } from "./ingest.ts";
 import { treeBundleSchema } from "./model.ts";
+import { folderRawStore } from "../../workspace/fs.ts";
+import { localCase, localWorkspace } from "../../workspace/local.ts";
 
-const USAGE = `usage: pnpm familysearch:tree <fetch|ingest> <case dir> [options]
+const USAGE = `usage: pnpm familysearch:tree <fetch|ingest> <case> [--workspace DIR] [options]
   fetch  --root ID [--root ID …] [--allow ID …]
   ingest --model M`;
 
@@ -25,6 +25,7 @@ const { positionals, values } = parseArgs({
     root: { type: "string", multiple: true, default: [] },
     allow: { type: "string", multiple: true, default: [] },
     model: { type: "string" },
+    workspace: { type: "string" },
   },
 });
 const [command, caseDir] = positionals;
@@ -32,6 +33,9 @@ if (command === undefined || caseDir === undefined) {
   console.error(USAGE);
   process.exit(2);
 }
+const workspace = localWorkspace(values.workspace);
+const location = localCase(caseDir, workspace);
+const raw = folderRawStore(location.raw);
 
 switch (command) {
   case "fetch": {
@@ -45,12 +49,8 @@ switch (command) {
         allow: new Set(values.allow),
       }),
     );
-    mkdirSync(join(caseDir, "raw"), { recursive: true });
     for (const bundle of bundles) {
-      writeFileSync(
-        join(caseDir, "raw", `tree-${bundle.root}.json`),
-        JSON.stringify(bundle, null, 1),
-      );
+      raw.write(`tree-${bundle.root}.json`, JSON.stringify(bundle, null, 1));
       const reasons = Object.groupBy(bundle.excluded, (e) => e.reason);
       console.log(
         `${bundle.root}: ${String(bundle.persons.length)} persons, kept out: ` +
@@ -61,8 +61,8 @@ switch (command) {
   }
   case "ingest": {
     if (values.model === undefined) throw new Error("--model is required");
-    const operator = requireOperator();
-    const db = openCaseDb(join(caseDir, "case.sqlite"));
+    const operator = requireOperator(workspace);
+    const db = openCaseDb(location.bank);
     db.prepare(
       "insert or ignore into meta (key, value) values ('kind', 'familysearch-tree')",
     ).run();
@@ -73,13 +73,9 @@ switch (command) {
         "select note from run where note is not null",
       ).map((r) => r.note),
     );
-    const files = readdirSync(join(caseDir, "raw"))
-      .filter((f) => /^tree-.+\.json$/.test(f))
-      .toSorted();
+    const files = raw.list().filter((f) => /^tree-.+\.json$/.test(f));
     for (const file of files) {
-      const bundle = treeBundleSchema.parse(
-        JSON.parse(readFileSync(join(caseDir, "raw", file), "utf8")),
-      );
+      const bundle = treeBundleSchema.parse(JSON.parse(new TextDecoder().decode(raw.read(file))));
       const note = `FamilySearch tree of ${bundle.root}, fetched ${bundle.fetchedAt}`;
       if (done.has(note)) {
         console.log(`${file}: already read`);

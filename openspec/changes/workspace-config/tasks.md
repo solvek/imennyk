@@ -12,10 +12,10 @@
 
 ## 3. Команди
 
-- [ ] 3.1 `src/workspace/local.ts` і `src/credits/local.ts`: робоча тека для CLI, автор із робочої теки; тест на перевагу підпису робочої теки
-- [ ] 3.2 `src/workspace/cli.ts` (`init`, `show`, `case`, `key`, `--help`, `--json`, коди 0/1/2), скрипт `pnpm workspace`; тест CLI через дочірній процес проходить
-- [ ] 3.3 `indexing`, `read` (`--from raw`), `familysearch:tree` приймають шлях або ключ і `--workspace`; тест CLI `indexing init` за шляхом і за ключем проходить
-- [ ] 3.4 Скіл: точка входу `workspace` у `src/skill/build.ts`, `pnpm build:skill`; тест скіла проходить
+- [x] 3.1 `src/workspace/local.ts` і `src/credits/local.ts`: робоча тека для CLI, автор із робочої теки; тест на перевагу підпису робочої теки
+- [x] 3.2 `src/workspace/cli.ts` (`init`, `show`, `case`, `key`, `--help`, `--json`, коди 0/1/2), скрипт `pnpm workspace`; тест CLI через дочірній процес проходить
+- [x] 3.3 `indexing`, `read` (`--from raw`), `familysearch:tree` приймають шлях або ключ і `--workspace`; тест CLI `indexing init` за шляхом і за ключем проходить
+- [x] 3.4 Скіл: точка входу `workspace` у `src/skill/build.ts`, `pnpm build:skill`; тест скіла проходить
 
 ## 4. Документація
 

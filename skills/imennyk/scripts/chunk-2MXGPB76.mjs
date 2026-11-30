@@ -6,7 +6,7 @@ import {
   external_exports,
   require_dist,
   setWorkspaceCredit
-} from "./chunk-66J427U3.mjs";
+} from "./chunk-ZVVRYPIO.mjs";
 
 // src/credits/local.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -74,6 +74,7 @@ function writeOperator(credit, workspace) {
 
 export {
   localOperatorPath,
+  creditPath,
   readOperator,
   requireOperator,
   writeOperator

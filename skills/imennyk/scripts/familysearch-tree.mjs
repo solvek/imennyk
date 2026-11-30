@@ -1,21 +1,24 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
-  requireOperator
-} from "./chunk-MGQY5LNW.mjs";
-import {
   DATE_QUALS,
   GENDERS,
-  external_exports,
   inTransaction,
   openCaseDb,
   selectRows,
   startRun
-} from "./chunk-66J427U3.mjs";
+} from "./chunk-BN3YFQ7F.mjs";
+import {
+  requireOperator
+} from "./chunk-2MXGPB76.mjs";
+import {
+  external_exports,
+  folderRawStore,
+  localCase,
+  localWorkspace
+} from "./chunk-ZVVRYPIO.mjs";
 
 // src/familysearch/tree/cli.ts
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/familysearch/tree/browser.ts
@@ -716,7 +719,7 @@ var treeBundleSchema = external_exports.strictObject({
 });
 
 // src/familysearch/tree/cli.ts
-var USAGE = `usage: pnpm familysearch:tree <fetch|ingest> <case dir> [options]
+var USAGE = `usage: pnpm familysearch:tree <fetch|ingest> <case> [--workspace DIR] [options]
   fetch  --root ID [--root ID \u2026] [--allow ID \u2026]
   ingest --model M`;
 var { positionals, values } = parseArgs({
@@ -724,7 +727,8 @@ var { positionals, values } = parseArgs({
   options: {
     root: { type: "string", multiple: true, default: [] },
     allow: { type: "string", multiple: true, default: [] },
-    model: { type: "string" }
+    model: { type: "string" },
+    workspace: { type: "string" }
   }
 });
 var [command, caseDir] = positionals;
@@ -732,6 +736,9 @@ if (command === void 0 || caseDir === void 0) {
   console.error(USAGE);
   process.exit(2);
 }
+var workspace = localWorkspace(values.workspace);
+var location = localCase(caseDir, workspace);
+var raw = folderRawStore(location.raw);
 switch (command) {
   case "fetch": {
     const [first] = values.root;
@@ -745,12 +752,8 @@ switch (command) {
         allow: new Set(values.allow)
       })
     );
-    mkdirSync(join(caseDir, "raw"), { recursive: true });
     for (const bundle of bundles) {
-      writeFileSync(
-        join(caseDir, "raw", `tree-${bundle.root}.json`),
-        JSON.stringify(bundle, null, 1)
-      );
+      raw.write(`tree-${bundle.root}.json`, JSON.stringify(bundle, null, 1));
       const reasons = Object.groupBy(bundle.excluded, (e) => e.reason);
       console.log(
         `${bundle.root}: ${String(bundle.persons.length)} persons, kept out: ${String(reasons.living?.length ?? 0)} living, ${String(reasons.unknown?.length ?? 0)} unknown`
@@ -760,8 +763,8 @@ switch (command) {
   }
   case "ingest": {
     if (values.model === void 0) throw new Error("--model is required");
-    const operator = requireOperator();
-    const db = openCaseDb(join(caseDir, "case.sqlite"));
+    const operator = requireOperator(workspace);
+    const db = openCaseDb(location.bank);
     db.prepare(
       "insert or ignore into meta (key, value) values ('kind', 'familysearch-tree')"
     ).run();
@@ -772,11 +775,9 @@ switch (command) {
         "select note from run where note is not null"
       ).map((r) => r.note)
     );
-    const files = readdirSync(join(caseDir, "raw")).filter((f) => /^tree-.+\.json$/.test(f)).toSorted();
+    const files = raw.list().filter((f) => /^tree-.+\.json$/.test(f));
     for (const file of files) {
-      const bundle = treeBundleSchema.parse(
-        JSON.parse(readFileSync(join(caseDir, "raw", file), "utf8"))
-      );
+      const bundle = treeBundleSchema.parse(JSON.parse(new TextDecoder().decode(raw.read(file))));
       const note = `FamilySearch tree of ${bundle.root}, fetched ${bundle.fetchedAt}`;
       if (done.has(note)) {
         console.log(`${file}: already read`);

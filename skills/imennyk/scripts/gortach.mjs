@@ -2,152 +2,27 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-2DKKS2XE.mjs";
+} from "./chunk-27273GJL.mjs";
 import {
   REVIEW_STATUSES,
-  WORKSPACE_FILE,
-  external_exports,
   inTransaction,
   openCaseDb,
-  parseWorkspaceConfig,
   readRunErrorRate,
   selectRows,
   writeRunErrorRate
-} from "./chunk-66J427U3.mjs";
+} from "./chunk-BN3YFQ7F.mjs";
+import {
+  external_exports,
+  folderCatalog,
+  isRawName,
+  localWorkspace,
+  wipeRaw,
+  workspaceCatalog
+} from "./chunk-ZVVRYPIO.mjs";
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
 import { parseArgs } from "node:util";
-
-// src/workspace/fs.ts
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join as join2 } from "node:path";
-
-// src/workspace/locate.ts
-import { dirname, isAbsolute, join, resolve } from "node:path";
-var BANK_FILE = "case.sqlite";
-var WorkspaceNotFound = class extends Error {
-};
-function findWorkspaceRoot(options) {
-  const named = options.explicit ?? nonEmpty(options.env.IMENNYK_WORKSPACE);
-  if (named !== void 0) {
-    const root = resolve(options.start, named);
-    if (!options.exists(join(root, WORKSPACE_FILE)))
-      throw new WorkspaceNotFound(`${root} is not a workspace: it has no ${WORKSPACE_FILE}`);
-    return root;
-  }
-  let dir = resolve(options.start);
-  for (; ; ) {
-    if (options.exists(join(dir, WORKSPACE_FILE))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) return void 0;
-    dir = parent;
-  }
-}
-function nonEmpty(value) {
-  return value === void 0 || value === "" ? void 0 : value;
-}
-function resolveFolder(root, folder, home) {
-  if (folder === "~") return home;
-  if (folder.startsWith("~/")) return join(home, folder.slice(2));
-  return isAbsolute(folder) ? folder : resolve(root, folder);
-}
-function workspaceAt(root, config, home) {
-  return {
-    root,
-    config,
-    cases: resolveFolder(root, config.cases, home),
-    raw: resolveFolder(root, config.raw, home)
-  };
-}
-var KEY = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]*$/u;
-function isCaseKey(name) {
-  return KEY.test(name) && !name.includes("..");
-}
-
-// src/workspace/store.ts
-var FILE_NAME = /^[^/\\.][^/\\]*$/u;
-function isRawName(name) {
-  return FILE_NAME.test(name) && !name.includes("..");
-}
-function requireRawName(name) {
-  if (!isRawName(name)) throw new Error(`not a raw file name: \xAB${name}\xBB`);
-  return name;
-}
-function wipeRaw(store) {
-  const names = store.list();
-  for (const name of names) store.remove(name);
-  return names.length;
-}
-
-// src/workspace/fs.ts
-function folderRawStore(dir) {
-  const path = (name) => join2(dir, requireRawName(name));
-  return {
-    list() {
-      if (!existsSync(dir)) return [];
-      return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).toSorted();
-    },
-    has(name) {
-      return existsSync(path(name));
-    },
-    read(name) {
-      return new Uint8Array(readFileSync(path(name)));
-    },
-    write(name, bytes) {
-      const file = path(name);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(file, bytes);
-    },
-    remove(name) {
-      rmSync(path(name));
-    }
-  };
-}
-function subfolders(root) {
-  if (!existsSync(root)) return [];
-  return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
-}
-function catalog(root, rawDir, accepts) {
-  const known = (key) => {
-    if (!subfolders(root).includes(key) || !accepts(key)) throw new Error(`no case \xAB${key}\xBB`);
-    return key;
-  };
-  return {
-    list: () => subfolders(root).filter(accepts),
-    hasBank: (key) => existsSync(join2(root, known(key), BANK_FILE)),
-    bankPath: (key) => join2(root, known(key), BANK_FILE),
-    raw: (key) => folderRawStore(rawDir(known(key)))
-  };
-}
-function folderCatalog(root) {
-  return catalog(
-    root,
-    (key) => join2(root, key, "raw"),
-    () => true
-  );
-}
-function workspaceCatalog(workspace2) {
-  return catalog(workspace2.cases, (key) => join2(workspace2.raw, key), isCaseKey);
-}
-function loadWorkspace(root, home = homedir()) {
-  const config = parseWorkspaceConfig(readFileSync(join2(root, WORKSPACE_FILE), "utf8"));
-  return workspaceAt(root, config, home);
-}
-
-// src/workspace/local.ts
-import { existsSync as existsSync2, statSync } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-function localWorkspace(explicit) {
-  const root = findWorkspaceRoot({
-    start: process.cwd(),
-    env: process.env,
-    explicit,
-    exists: existsSync2
-  });
-  return root === void 0 ? void 0 : loadWorkspace(root, homedir2());
-}
 
 // src/gortach/server.ts
 import { createServer } from "node:http";
@@ -922,19 +797,19 @@ async function startGortach(options) {
       }
     });
   });
-  await new Promise((resolve2) => {
+  await new Promise((resolve) => {
     server.listen(options.port, options.host, () => {
-      resolve2();
+      resolve();
     });
   });
   const address = server.address();
   const port2 = typeof address === "object" && address !== null ? address.port : options.port;
   return {
     port: port2,
-    close: () => new Promise((resolve2, reject) => {
+    close: () => new Promise((resolve, reject) => {
       server.close((error) => {
         if (error) reject(error);
-        else resolve2();
+        else resolve();
       });
     })
   };
@@ -1075,8 +950,8 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error(`--port must be an integer from 0 to 65535, got ${values.port}`);
 }
 var workspace = values.root === void 0 ? localWorkspace(values.workspace) : void 0;
-var catalog2 = workspace === void 0 ? folderCatalog(values.root ?? ".") : workspaceCatalog(workspace);
-var gortach = await startGortach({ catalog: catalog2, port, host: "127.0.0.1" });
+var catalog = workspace === void 0 ? folderCatalog(values.root ?? ".") : workspaceCatalog(workspace);
+var gortach = await startGortach({ catalog, port, host: "127.0.0.1" });
 console.log(
   startupMessage({
     port: gortach.port,

@@ -4003,10 +4003,10 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start, key, sep, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const keyProps = resolveProps.resolveProps(start, {
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: bm.indent,
@@ -4020,7 +4020,7 @@ var require_resolve_block_map = __commonJS({
             else if ("indent" in key && key.indent !== bm.indent)
               onError(offset, "BAD_INDENT", startColMsg);
           }
-          if (!keyProps.anchor && !keyProps.tag && !sep) {
+          if (!keyProps.anchor && !keyProps.tag && !sep2) {
             commentEnd = keyProps.end;
             if (keyProps.comment) {
               if (map2.comment)
@@ -4044,7 +4044,7 @@ var require_resolve_block_map = __commonJS({
         ctx.atKey = false;
         if (utilMapIncludes.mapIncludes(ctx, map2.items, keyNode))
           onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-        const valueProps = resolveProps.resolveProps(sep ?? [], {
+        const valueProps = resolveProps.resolveProps(sep2 ?? [], {
           indicator: "map-value-ind",
           next: value,
           offset: keyNode.range[2],
@@ -4060,7 +4060,7 @@ var require_resolve_block_map = __commonJS({
             if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
               onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep, null, valueProps, onError);
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : composeEmptyNode(ctx, offset, sep2, null, valueProps, onError);
           if (ctx.schema.compat)
             utilFlowIndentCheck.flowIndentCheck(bm.indent, value, onError);
           offset = valueNode.range[2];
@@ -4151,7 +4151,7 @@ var require_resolve_end = __commonJS({
       let comment = "";
       if (end) {
         let hasSpace = false;
-        let sep = "";
+        let sep2 = "";
         for (const token of end) {
           const { source, type } = token;
           switch (type) {
@@ -4165,13 +4165,13 @@ var require_resolve_end = __commonJS({
               if (!comment)
                 comment = cb;
               else
-                comment += sep + cb;
-              sep = "";
+                comment += sep2 + cb;
+              sep2 = "";
               break;
             }
             case "newline":
               if (comment)
-                sep += source;
+                sep2 += source;
               hasSpace = true;
               break;
             default:
@@ -4214,18 +4214,18 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start, key, sep, value } = collItem;
+        const { start, key, sep: sep2, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
           indicator: "explicit-key-ind",
-          next: key ?? sep?.[0],
+          next: key ?? sep2?.[0],
           offset,
           onError,
           parentIndent: fc.indent,
           startOnNewline: false
         });
         if (!props.found) {
-          if (!props.anchor && !props.tag && !sep && !value) {
+          if (!props.anchor && !props.tag && !sep2 && !value) {
             if (i === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
             else if (i < fc.items.length - 1)
@@ -4279,8 +4279,8 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap2 && !sep && !props.found) {
-          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
+        if (!isMap2 && !sep2 && !props.found) {
+          const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
           if (isBlock(value))
@@ -4292,7 +4292,7 @@ var require_resolve_flow_collection = __commonJS({
           if (isBlock(key))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
-          const valueProps = resolveProps.resolveProps(sep ?? [], {
+          const valueProps = resolveProps.resolveProps(sep2 ?? [], {
             flow: fcName,
             indicator: "map-value-ind",
             next: value,
@@ -4303,8 +4303,8 @@ var require_resolve_flow_collection = __commonJS({
           });
           if (valueProps.found) {
             if (!isMap2 && !props.found && ctx.options.strict) {
-              if (sep)
-                for (const st of sep) {
+              if (sep2)
+                for (const st of sep2) {
                   if (st === valueProps.found)
                     break;
                   if (st.type === "newline") {
@@ -4321,7 +4321,7 @@ var require_resolve_flow_collection = __commonJS({
             else
               onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
           }
-          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep, null, valueProps, onError) : null;
+          const valueNode = value ? composeNode(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode(ctx, valueProps.end, sep2, null, valueProps, onError) : null;
           if (valueNode) {
             if (isBlock(value))
               onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -4501,7 +4501,7 @@ var require_resolve_block_scalar = __commonJS({
           chompStart = i + 1;
       }
       let value = "";
-      let sep = "";
+      let sep2 = "";
       let prevMoreIndented = false;
       for (let i = 0; i < contentStart; ++i)
         value += lines[i][0].slice(trimIndent) + "\n";
@@ -4518,24 +4518,24 @@ var require_resolve_block_scalar = __commonJS({
           indent = "";
         }
         if (type === Scalar.Scalar.BLOCK_LITERAL) {
-          value += sep + indent.slice(trimIndent) + content;
-          sep = "\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
         } else if (indent.length > trimIndent || content[0] === "	") {
-          if (sep === " ")
-            sep = "\n";
-          else if (!prevMoreIndented && sep === "\n")
-            sep = "\n\n";
-          value += sep + indent.slice(trimIndent) + content;
-          sep = "\n";
+          if (sep2 === " ")
+            sep2 = "\n";
+          else if (!prevMoreIndented && sep2 === "\n")
+            sep2 = "\n\n";
+          value += sep2 + indent.slice(trimIndent) + content;
+          sep2 = "\n";
           prevMoreIndented = true;
         } else if (content === "") {
-          if (sep === "\n")
+          if (sep2 === "\n")
             value += "\n";
           else
-            sep = "\n";
+            sep2 = "\n";
         } else {
-          value += sep + content;
-          sep = " ";
+          value += sep2 + content;
+          sep2 = " ";
           prevMoreIndented = false;
         }
       }
@@ -4718,25 +4718,25 @@ var require_resolve_flow_scalar = __commonJS({
         trimBoth = /^[ \t]+|[ \t]+$/g;
       }
       let res = match[1].replace(trimEnd, "");
-      let sep = " ";
+      let sep2 = " ";
       let pos = line.lastIndex;
       while (match = line.exec(source)) {
         const lm = match[1].replace(trimBoth, "");
         if (lm === "") {
-          if (sep === "\n")
-            res += sep;
+          if (sep2 === "\n")
+            res += sep2;
           else
-            sep = "\n";
+            sep2 = "\n";
         } else {
-          res += sep + lm;
-          sep = " ";
+          res += sep2 + lm;
+          sep2 = " ";
         }
         pos = line.lastIndex;
       }
       const last = /[ \t]*(.*)/sy;
       last.lastIndex = pos;
       match = last.exec(source);
-      return res + sep + (match?.[1] ?? "");
+      return res + sep2 + (match?.[1] ?? "");
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
@@ -5546,14 +5546,14 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start, key, sep, value }) {
+    function stringifyItem({ start, key, sep: sep2, value }) {
       let res = "";
       for (const st of start)
         res += st.source;
       if (key)
         res += stringifyToken(key);
-      if (sep)
-        for (const st of sep)
+      if (sep2)
+        for (const st of sep2)
           res += st.source;
       if (value)
         res += stringifyToken(value);
@@ -6720,18 +6720,18 @@ var require_parser = __commonJS({
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
           const start = getFirstKeyStartProps(prev);
-          let sep;
+          let sep2;
           if (scalar.end) {
-            sep = scalar.end;
-            sep.push(this.sourceToken);
+            sep2 = scalar.end;
+            sep2.push(this.sourceToken);
             delete scalar.end;
           } else
-            sep = [this.sourceToken];
+            sep2 = [this.sourceToken];
           const map2 = {
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start, key: scalar, sep }]
+            items: [{ start, key: scalar, sep: sep2 }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map2;
@@ -6884,15 +6884,15 @@ var require_parser = __commonJS({
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
                   const start2 = getFirstKeyStartProps(it.start);
                   const key = it.key;
-                  const sep = it.sep;
-                  sep.push(this.sourceToken);
+                  const sep2 = it.sep;
+                  sep2.push(this.sourceToken);
                   delete it.key;
                   delete it.sep;
                   this.stack.push({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key, sep }]
+                    items: [{ start: start2, key, sep: sep2 }]
                   });
                 } else if (start.length > 0) {
                   it.sep = it.sep.concat(start, this.sourceToken);
@@ -7086,13 +7086,13 @@ var require_parser = __commonJS({
             const prev = getPrevProps(parent);
             const start = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
-            const sep = fc.end.splice(1, fc.end.length);
-            sep.push(this.sourceToken);
+            const sep2 = fc.end.splice(1, fc.end.length);
+            sep2.push(this.sourceToken);
             const map2 = {
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start, key: fc, sep }]
+              items: [{ start, key: fc, sep: sep2 }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map2;
@@ -12437,7 +12437,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve) {
+function isRecursive(inst, stack, resolve2) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -12447,7 +12447,7 @@ function isRecursive(inst, stack, resolve) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve);
+      const answer = isRecursive(child, stack, resolve2);
       if (answer > result)
         result = answer;
     }
@@ -12458,7 +12458,7 @@ function isRecursive(inst, stack, resolve) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -12522,7 +12522,7 @@ function isRecursive(inst, stack, resolve) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -27087,151 +27087,8 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
-// src/indexing/db.ts
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-var MIGRATIONS_DIR = join(import.meta.dirname, "migrations");
-function migrationFiles(dir) {
-  const files = readdirSync(dir).filter((name) => /^\d{4}_.+\.sql$/.test(name)).toSorted();
-  files.forEach((file2, i) => {
-    if (Number(file2.slice(0, 4)) !== i + 1) {
-      throw new Error(
-        `migrations must be numbered 1, 2, 3 \u2026 without gaps or duplicates: ${file2} is the ${String(i + 1)}th`
-      );
-    }
-  });
-  return files;
-}
-var SCHEMA_VERSION = migrationFiles(MIGRATIONS_DIR).length;
-function selectRows(db, schema, sql, params = []) {
-  return db.prepare(sql).all(...params).map((row) => schema.parse({ ...row }));
-}
-function migrate(db, dir = MIGRATIONS_DIR) {
-  const { user_version: current } = external_exports.object({ user_version: external_exports.number() }).parse({ ...db.prepare("pragma user_version").get() });
-  const files = migrationFiles(dir);
-  if (current > files.length) {
-    throw new Error(
-      `database has schema version ${String(current)}, newer than the code (${String(files.length)})`
-    );
-  }
-  const keys = external_exports.object({ foreign_keys: external_exports.number() }).parse({ ...db.prepare("pragma foreign_keys").get() }).foreign_keys;
-  try {
-    db.exec("pragma foreign_keys = off");
-    files.slice(current).forEach((file2, i) => {
-      db.exec("begin");
-      try {
-        db.exec(readFileSync(join(dir, file2), "utf8"));
-        const broken = db.prepare("pragma foreign_key_check").all();
-        if (broken.length > 0) {
-          throw new Error(`${file2} left ${String(broken.length)} broken references`);
-        }
-        db.exec(`pragma user_version = ${String(current + i + 1)}`);
-        db.exec("commit");
-      } catch (error62) {
-        db.exec("rollback");
-        throw error62;
-      }
-    });
-  } finally {
-    db.exec(`pragma foreign_keys = ${keys === 0 ? "off" : "on"}`);
-  }
-}
-function openCaseDb(path) {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  db.exec("pragma foreign_keys = on");
-  migrate(db);
-  return db;
-}
-function inTransaction(db, fn) {
-  db.exec("begin");
-  try {
-    const result = fn();
-    db.exec("commit");
-    return result;
-  } catch (error62) {
-    db.exec("rollback");
-    throw error62;
-  }
-}
-
-// src/indexing/run.ts
-function startRun(db, info) {
-  const { lastInsertRowid } = db.prepare(
-    "insert into run (started_at, model, session, effort, procedure_sha, note, operator) values (?, ?, ?, ?, ?, ?, ?)"
-  ).run(
-    info.startedAt,
-    info.model,
-    info.session ?? null,
-    info.effort ?? null,
-    info.procedureSha ?? null,
-    info.note ?? null,
-    info.operator ?? null
-  );
-  return Number(lastInsertRowid);
-}
-var runRow = external_exports.object({
-  started_at: external_exports.string(),
-  model: external_exports.string(),
-  session: external_exports.string().nullable(),
-  effort: external_exports.string().nullable(),
-  procedure_sha: external_exports.string().nullable(),
-  note: external_exports.string().nullable(),
-  operator: external_exports.string().nullable(),
-  sample_size: external_exports.number().nullable(),
-  sample_errors: external_exports.number().nullable(),
-  wer: external_exports.number().nullable()
-});
-var countRow = external_exports.object({ n: external_exports.number() });
-function errorRateOf(row) {
-  if (row.wer === null || row.sample_errors === null || row.sample_size === null) return null;
-  return { size: row.sample_size, errors: row.sample_errors, percent: row.wer };
-}
-function loadRun(db, runId) {
-  const run = selectRows(db, runRow, "select * from run where id = ?", [runId])[0];
-  if (run === void 0) throw new Error(`unknown run ${String(runId)}`);
-  return run;
-}
-function runSummary(db, runId) {
-  const run = loadRun(db, runId);
-  const scans = selectRows(
-    db,
-    countRow,
-    `select count(*) as n from (
-       select scan_id from text_line where run_id = ?1 union select scan_id from person where run_id = ?1
-       union select scan_id from event where run_id = ?1 union select scan_id from place where run_id = ?1
-       union select scan_id from doubt where run_id = ?1)`,
-    [runId]
-  )[0]?.n;
-  const doubts = selectRows(db, countRow, "select count(*) as n from doubt where run_id = ?", [
-    runId
-  ])[0]?.n;
-  return {
-    model: run.model,
-    session: run.session,
-    effort: run.effort,
-    procedureSha: run.procedure_sha,
-    startedAt: run.started_at,
-    note: run.note,
-    operator: run.operator,
-    scansProcessed: scans ?? 0,
-    doubts: doubts ?? 0,
-    errorRate: errorRateOf(run)
-  };
-}
-function writeRunErrorRate(db, runId, rate) {
-  loadRun(db, runId);
-  db.prepare("update run set wer = ?, sample_errors = ?, sample_size = ? where id = ?").run(
-    rate.percent,
-    rate.errors,
-    rate.size,
-    runId
-  );
-}
-function readRunErrorRate(db, runId) {
-  return errorRateOf(loadRun(db, runId));
-}
+// src/workspace/locate.ts
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 // src/workspace/config.ts
 var import_yaml = __toESM(require_dist(), 1);
@@ -27269,6 +27126,18 @@ function parseWorkspaceConfig(text) {
     throw new WorkspaceConfigError(`${WORKSPACE_FILE}: ${describe3(result.error)}`);
   return result.data;
 }
+function formatWorkspaceConfig(input2) {
+  const config2 = WorkspaceConfigSchema.parse({
+    version: 1,
+    ...input2.credit === void 0 ? {} : { contributor: { credit: input2.credit } },
+    cases: input2.cases ?? DEFAULT_CASES,
+    raw: input2.raw ?? DEFAULT_RAW,
+    ...input2.mcp === void 0 ? {} : { predok: { mcp: input2.mcp } }
+  });
+  const doc = new import_yaml.Document(config2);
+  doc.commentBefore = " The workspace of Imennyk: the tools run from this folder or below it.\n contributor.credit: one line of Markdown that goes into the credits of every run.\n cases: the folder of cases, one sub-folder <archive>-<call number> per case.\n raw: the folder of raw scans, one sub-folder per case; keep it out of git.\n No tokens or passwords here: the sign-in lives in ~/.config/imennyk/.";
+  return doc.toString();
+}
 function setWorkspaceCredit(text, credit) {
   const value = Credit.parse(credit);
   parseWorkspaceConfig(text);
@@ -27279,78 +27148,255 @@ function setWorkspaceCredit(text, credit) {
   parseWorkspaceConfig(updated);
   return updated;
 }
+var OperatorMigrationError = class extends Error {
+};
+function creditFromOperator(text) {
+  const value = (0, import_yaml.parse)(text);
+  const shape = external_exports.record(external_exports.string(), external_exports.unknown()).safeParse(value);
+  if (!shape.success) throw new OperatorMigrationError("operator.yaml is not a map of fields");
+  const extra = Object.keys(shape.data).filter((key) => key !== "credit");
+  if (extra.length > 0)
+    throw new OperatorMigrationError(
+      `operator.yaml has fields a workspace does not keep: ${extra.join(", ")}; move them by hand or remove them, then run init again`
+    );
+  const credit = Credit.safeParse(shape.data.credit);
+  if (!credit.success) throw new OperatorMigrationError("operator.yaml has no credit");
+  return credit.data;
+}
 
-// src/indexing/enums.ts
-var EVENT_TYPES = [
-  "birth",
-  "baptism",
-  "marriage",
-  "banns",
-  "divorce",
-  "death",
-  "burial",
-  "census",
-  "confession",
-  "residence",
-  "occupation",
-  "military",
-  "emigration",
-  "education",
-  "property"
-];
-var TIE_TYPES = [
-  "child",
-  "spouse",
-  "godparent",
-  "friend",
-  "witness",
-  "officiant",
-  "midwife",
-  "informant",
-  "mentioned",
-  "kin",
-  "relative"
-];
-var DATE_QUALS = ["exact", "calculated", "estimated", "about"];
-var GENDERS = ["male", "female"];
-var PLACE_TYPES = [
-  "country",
-  "region",
-  "district",
-  "volost",
-  "parish",
-  "settlement",
-  "colony",
-  "hamlet",
-  "church",
-  "cemetery",
-  "street",
-  "building"
-];
-var BOX_ORIGINS = ["crop", "htr_line", "manual"];
-var DOUBT_ELEMENTS = ["surname", "given", "patronymic", "place"];
-var REVIEW_STATUSES = ["open", "confirmed", "fixed", "unknown"];
+// src/workspace/locate.ts
+var BANK_FILE = "case.sqlite";
+var WorkspaceNotFound = class extends Error {
+};
+function findWorkspaceRoot(options) {
+  const named = options.explicit ?? nonEmpty(options.env.IMENNYK_WORKSPACE);
+  if (named !== void 0) {
+    const root = resolve(options.start, named);
+    if (!options.exists(join(root, WORKSPACE_FILE)))
+      throw new WorkspaceNotFound(`${root} is not a workspace: it has no ${WORKSPACE_FILE}`);
+    return root;
+  }
+  let dir = resolve(options.start);
+  for (; ; ) {
+    if (options.exists(join(dir, WORKSPACE_FILE))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return void 0;
+    dir = parent;
+  }
+}
+function nonEmpty(value) {
+  return value === void 0 || value === "" ? void 0 : value;
+}
+function resolveFolder(root, folder, home) {
+  if (folder === "~") return home;
+  if (folder.startsWith("~/")) return join(home, folder.slice(2));
+  return isAbsolute(folder) ? folder : resolve(root, folder);
+}
+function workspaceAt(root, config2, home) {
+  return {
+    root,
+    config: config2,
+    cases: resolveFolder(root, config2.cases, home),
+    raw: resolveFolder(root, config2.raw, home)
+  };
+}
+var KEY = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]*$/u;
+function isCaseKey(name) {
+  return KEY.test(name) && !name.includes("..");
+}
+function requireCaseKey(name) {
+  if (!isCaseKey(name))
+    throw new Error(
+      `not a case key: \xAB${name}\xBB (letters, digits, - _ . only; no leading dot or dash, no ..)`
+    );
+  return name;
+}
+function caseKey(archive, callno) {
+  const part = (text) => text.trim().replace(/[\s/\\]+/gu, "-").replace(/-+/gu, "-").replace(/^-|-$/gu, "");
+  return requireCaseKey(`${part(archive)}-${part(callno)}`);
+}
+function folderCase(dir) {
+  const abs = resolve(dir);
+  return {
+    key: abs.split(/[/\\]/u).at(-1) ?? abs,
+    dir: abs,
+    bank: join(abs, BANK_FILE),
+    raw: join(abs, "raw"),
+    layout: "folder"
+  };
+}
+function workspaceCase(workspace, key) {
+  requireCaseKey(key);
+  const dir = join(workspace.cases, key);
+  return {
+    key,
+    dir,
+    bank: join(dir, BANK_FILE),
+    raw: join(workspace.raw, key),
+    layout: "workspace"
+  };
+}
+function resolveCaseArg(options) {
+  const { arg, workspace } = options;
+  const path = resolve(options.cwd, arg);
+  if (workspace === void 0 || /[/\\]/u.test(arg) || options.isDir(path)) return folderCase(path);
+  return workspaceCase(workspace, arg);
+}
+
+// src/workspace/fs.ts
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute as isAbsolute2, join as join2, relative, sep } from "node:path";
+
+// src/workspace/store.ts
+var FILE_NAME = /^[^/\\.][^/\\]*$/u;
+function isRawName(name) {
+  return FILE_NAME.test(name) && !name.includes("..");
+}
+function requireRawName(name) {
+  if (!isRawName(name)) throw new Error(`not a raw file name: \xAB${name}\xBB`);
+  return name;
+}
+function wipeRaw(store) {
+  const names = store.list();
+  for (const name of names) store.remove(name);
+  return names.length;
+}
+
+// src/workspace/fs.ts
+function folderRawStore(dir) {
+  const path = (name) => join2(dir, requireRawName(name));
+  return {
+    list() {
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).toSorted();
+    },
+    has(name) {
+      return existsSync(path(name));
+    },
+    read(name) {
+      return new Uint8Array(readFileSync(path(name)));
+    },
+    write(name, bytes) {
+      const file2 = path(name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file2, bytes);
+    },
+    remove(name) {
+      rmSync(path(name));
+    }
+  };
+}
+function subfolders(root) {
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
+}
+function catalog(root, rawDir, accepts) {
+  const known = (key) => {
+    if (!subfolders(root).includes(key) || !accepts(key)) throw new Error(`no case \xAB${key}\xBB`);
+    return key;
+  };
+  return {
+    list: () => subfolders(root).filter(accepts),
+    hasBank: (key) => existsSync(join2(root, known(key), BANK_FILE)),
+    bankPath: (key) => join2(root, known(key), BANK_FILE),
+    raw: (key) => folderRawStore(rawDir(known(key)))
+  };
+}
+function folderCatalog(root) {
+  return catalog(
+    root,
+    (key) => join2(root, key, "raw"),
+    () => true
+  );
+}
+function workspaceCatalog(workspace) {
+  return catalog(workspace.cases, (key) => join2(workspace.raw, key), isCaseKey);
+}
+function loadWorkspace(root, home = homedir()) {
+  const config2 = parseWorkspaceConfig(readFileSync(join2(root, WORKSPACE_FILE), "utf8"));
+  return workspaceAt(root, config2, home);
+}
+var WorkspaceExists = class extends Error {
+};
+function createWorkspace(root, options, home = homedir()) {
+  const file2 = join2(root, WORKSPACE_FILE);
+  if (existsSync(file2)) throw new WorkspaceExists(`${file2} already exists`);
+  const moved = options.credit === void 0 && options.operatorText !== void 0 ? creditFromOperator(options.operatorText) : void 0;
+  const credit = options.credit ?? moved;
+  const text = formatWorkspaceConfig({
+    ...credit === void 0 ? {} : { credit },
+    ...options.cases === void 0 ? {} : { cases: options.cases },
+    ...options.raw === void 0 ? {} : { raw: options.raw },
+    ...options.mcp === void 0 ? {} : { mcp: options.mcp }
+  });
+  const workspace = workspaceAt(root, parseWorkspaceConfig(text), home);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(file2, text);
+  mkdirSync(workspace.cases, { recursive: true });
+  mkdirSync(workspace.raw, { recursive: true });
+  const inside = relative(root, workspace.raw);
+  let gitignored = false;
+  if (inside !== "" && !inside.startsWith("..") && !isAbsolute2(inside)) {
+    const ignore = join2(root, ".gitignore");
+    const line = `/${inside.split(sep).join("/")}/`;
+    const old = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+    if (!old.split("\n").includes(line)) {
+      const head = old === "" || old.endsWith("\n") ? old : `${old}
+`;
+      writeFileSync(
+        ignore,
+        `${head}# Raw scans of the cases: large, and they hold names of people.
+${line}
+`
+      );
+      gitignored = true;
+    }
+  }
+  return {
+    workspace,
+    creditFrom: options.credit !== void 0 ? "flag" : moved !== void 0 ? "operator" : null,
+    gitignored
+  };
+}
+
+// src/workspace/local.ts
+import { existsSync as existsSync2, statSync } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+function isDir(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function localWorkspace(explicit) {
+  const root = findWorkspaceRoot({
+    start: process.cwd(),
+    env: process.env,
+    explicit,
+    exists: existsSync2
+  });
+  return root === void 0 ? void 0 : loadWorkspace(root, homedir2());
+}
+function localCase(arg, workspace) {
+  return resolveCaseArg({ arg, cwd: process.cwd(), workspace, isDir });
+}
 
 export {
   __toESM,
   require_dist,
   external_exports,
   WORKSPACE_FILE,
-  parseWorkspaceConfig,
   setWorkspaceCredit,
-  selectRows,
-  openCaseDb,
-  inTransaction,
-  EVENT_TYPES,
-  TIE_TYPES,
-  DATE_QUALS,
-  GENDERS,
-  PLACE_TYPES,
-  BOX_ORIGINS,
-  DOUBT_ELEMENTS,
-  REVIEW_STATUSES,
-  startRun,
-  runSummary,
-  writeRunErrorRate,
-  readRunErrorRate
+  caseKey,
+  workspaceCase,
+  isRawName,
+  wipeRaw,
+  folderRawStore,
+  folderCatalog,
+  workspaceCatalog,
+  createWorkspace,
+  localWorkspace,
+  localCase
 };

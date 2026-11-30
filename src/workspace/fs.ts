@@ -2,8 +2,13 @@
 // core gets a RawStore or a CaseCatalog.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { parseWorkspaceConfig, WORKSPACE_FILE } from "./config.ts";
+import { isAbsolute, join, relative, sep } from "node:path";
+import {
+  creditFromOperator,
+  formatWorkspaceConfig,
+  parseWorkspaceConfig,
+  WORKSPACE_FILE,
+} from "./config.ts";
 import { BANK_FILE, isCaseKey, workspaceAt, type Workspace } from "./locate.ts";
 import { requireRawName, type CaseCatalog, type RawStore } from "./store.ts";
 
@@ -79,4 +84,75 @@ export function workspaceCatalog(workspace: Workspace): CaseCatalog {
 export function loadWorkspace(root: string, home: string = homedir()): Workspace {
   const config = parseWorkspaceConfig(readFileSync(join(root, WORKSPACE_FILE), "utf8"));
   return workspaceAt(root, config, home);
+}
+
+export interface CreateWorkspace {
+  /** The credit; when missing, it is moved from the operator file (`operatorText`). */
+  readonly credit?: string | undefined;
+  /** The text of the operator file of this machine, when it exists. */
+  readonly operatorText?: string | undefined;
+  readonly cases?: string | undefined;
+  readonly raw?: string | undefined;
+  readonly mcp?: string | undefined;
+}
+
+export interface CreatedWorkspace {
+  readonly workspace: Workspace;
+  /** Where the credit came from. */
+  readonly creditFrom: "flag" | "operator" | null;
+  /** Whether a line for the raw folder was added to `.gitignore`. */
+  readonly gitignored: boolean;
+}
+
+/** A workspace is already there. */
+export class WorkspaceExists extends Error {}
+
+/**
+ * Creates a workspace at `root`: `imennyk.yaml`, the folder of cases and the folder of raw scans,
+ * and a `.gitignore` line for the raw folder when it is inside the workspace. The operator credit
+ * is moved word for word; the operator file is not touched. An existing `imennyk.yaml` stays.
+ */
+export function createWorkspace(
+  root: string,
+  options: CreateWorkspace,
+  home: string = homedir(),
+): CreatedWorkspace {
+  const file = join(root, WORKSPACE_FILE);
+  if (existsSync(file)) throw new WorkspaceExists(`${file} already exists`);
+  const moved =
+    options.credit === undefined && options.operatorText !== undefined
+      ? creditFromOperator(options.operatorText)
+      : undefined;
+  const credit = options.credit ?? moved;
+  const text = formatWorkspaceConfig({
+    ...(credit === undefined ? {} : { credit }),
+    ...(options.cases === undefined ? {} : { cases: options.cases }),
+    ...(options.raw === undefined ? {} : { raw: options.raw }),
+    ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
+  });
+  const workspace = workspaceAt(root, parseWorkspaceConfig(text), home);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(file, text);
+  mkdirSync(workspace.cases, { recursive: true });
+  mkdirSync(workspace.raw, { recursive: true });
+  const inside = relative(root, workspace.raw);
+  let gitignored = false;
+  if (inside !== "" && !inside.startsWith("..") && !isAbsolute(inside)) {
+    const ignore = join(root, ".gitignore");
+    const line = `/${inside.split(sep).join("/")}/`;
+    const old = existsSync(ignore) ? readFileSync(ignore, "utf8") : "";
+    if (!old.split("\n").includes(line)) {
+      const head = old === "" || old.endsWith("\n") ? old : `${old}\n`;
+      writeFileSync(
+        ignore,
+        `${head}# Raw scans of the cases: large, and they hold names of people.\n${line}\n`,
+      );
+      gitignored = true;
+    }
+  }
+  return {
+    workspace,
+    creditFrom: options.credit !== undefined ? "flag" : moved !== undefined ? "operator" : null,
+    gitignored,
+  };
 }
