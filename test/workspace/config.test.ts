@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseOperator } from "../../src/credits/operator.ts";
 import {
@@ -133,5 +134,20 @@ describe("creditFromOperator", () => {
   it("refuses a file without a credit", () => {
     expect(() => creditFromOperator("credit: ''\n")).toThrow(/no credit/);
     expect(() => creditFromOperator("- a\n")).toThrow(OperatorMigrationError);
+  });
+});
+
+describe("the sample workspace of the skill", () => {
+  it("reads", () => {
+    const text = readFileSync(
+      new URL("../../skills/imennyk/assets/workspace.sample.yaml", import.meta.url),
+      "utf8",
+    );
+    expect(parseWorkspaceConfig(text)).toEqual({
+      version: 1,
+      contributor: { credit: "[Jane Doe](mailto:jane@example.org)" },
+      cases: "cases",
+      raw: "raw",
+    });
   });
 });

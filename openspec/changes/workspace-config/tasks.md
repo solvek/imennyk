@@ -19,11 +19,11 @@
 
 ## 4. Документація
 
-- [ ] 4.1 `docs/overview.md`, `docs/skill.md`, `skills/imennyk/SKILL.md`, `references/workflow.md`, зразок `assets/workspace.sample.yaml`; тест, що зразок розбирається
+- [x] 4.1 `docs/overview.md`, `docs/skill.md`, `skills/imennyk/SKILL.md`, `references/workflow.md`, зразок `assets/workspace.sample.yaml`; тест, що зразок розбирається
 
 ## 5. Перевірка
 
-- [ ] 5.1 `pnpm typecheck`, `pnpm lint`, `pnpm test` проходять
+- [x] 5.1 `pnpm typecheck`, `pnpm lint`, `pnpm test` проходять
 
 ## Workflow follow-up
 
