@@ -2,42 +2,157 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-HJ46F4V7.mjs";
+} from "./chunk-2DKKS2XE.mjs";
 import {
   REVIEW_STATUSES,
+  WORKSPACE_FILE,
   external_exports,
   inTransaction,
   openCaseDb,
+  parseWorkspaceConfig,
   readRunErrorRate,
   selectRows,
   writeRunErrorRate
-} from "./chunk-JKXNLTKN.mjs";
+} from "./chunk-66J427U3.mjs";
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
-// src/gortach/server.ts
-import { existsSync as existsSync2, readFileSync } from "node:fs";
-import { createServer } from "node:http";
+// src/workspace/fs.ts
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join as join2 } from "node:path";
 
-// src/indexing/raw.ts
-import { existsSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
-function rawFiles(caseDir) {
-  const dir = join(caseDir, "raw");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).toSorted();
+// src/workspace/locate.ts
+import { dirname, isAbsolute, join, resolve } from "node:path";
+var BANK_FILE = "case.sqlite";
+var WorkspaceNotFound = class extends Error {
+};
+function findWorkspaceRoot(options) {
+  const named = options.explicit ?? nonEmpty(options.env.IMENNYK_WORKSPACE);
+  if (named !== void 0) {
+    const root = resolve(options.start, named);
+    if (!options.exists(join(root, WORKSPACE_FILE)))
+      throw new WorkspaceNotFound(`${root} is not a workspace: it has no ${WORKSPACE_FILE}`);
+    return root;
+  }
+  let dir = resolve(options.start);
+  for (; ; ) {
+    if (options.exists(join(dir, WORKSPACE_FILE))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return void 0;
+    dir = parent;
+  }
 }
-function wipeRaw(caseDir) {
-  const files = rawFiles(caseDir);
-  for (const name of files) rmSync(join(caseDir, "raw", name));
-  return files.length;
+function nonEmpty(value) {
+  return value === void 0 || value === "" ? void 0 : value;
+}
+function resolveFolder(root, folder, home) {
+  if (folder === "~") return home;
+  if (folder.startsWith("~/")) return join(home, folder.slice(2));
+  return isAbsolute(folder) ? folder : resolve(root, folder);
+}
+function workspaceAt(root, config, home) {
+  return {
+    root,
+    config,
+    cases: resolveFolder(root, config.cases, home),
+    raw: resolveFolder(root, config.raw, home)
+  };
+}
+var KEY = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]*$/u;
+function isCaseKey(name) {
+  return KEY.test(name) && !name.includes("..");
 }
 
+// src/workspace/store.ts
+var FILE_NAME = /^[^/\\.][^/\\]*$/u;
+function isRawName(name) {
+  return FILE_NAME.test(name) && !name.includes("..");
+}
+function requireRawName(name) {
+  if (!isRawName(name)) throw new Error(`not a raw file name: \xAB${name}\xBB`);
+  return name;
+}
+function wipeRaw(store) {
+  const names = store.list();
+  for (const name of names) store.remove(name);
+  return names.length;
+}
+
+// src/workspace/fs.ts
+function folderRawStore(dir) {
+  const path = (name) => join2(dir, requireRawName(name));
+  return {
+    list() {
+      if (!existsSync(dir)) return [];
+      return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).toSorted();
+    },
+    has(name) {
+      return existsSync(path(name));
+    },
+    read(name) {
+      return new Uint8Array(readFileSync(path(name)));
+    },
+    write(name, bytes) {
+      const file = path(name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file, bytes);
+    },
+    remove(name) {
+      rmSync(path(name));
+    }
+  };
+}
+function subfolders(root) {
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
+}
+function catalog(root, rawDir, accepts) {
+  const known = (key) => {
+    if (!subfolders(root).includes(key) || !accepts(key)) throw new Error(`no case \xAB${key}\xBB`);
+    return key;
+  };
+  return {
+    list: () => subfolders(root).filter(accepts),
+    hasBank: (key) => existsSync(join2(root, known(key), BANK_FILE)),
+    bankPath: (key) => join2(root, known(key), BANK_FILE),
+    raw: (key) => folderRawStore(rawDir(known(key)))
+  };
+}
+function folderCatalog(root) {
+  return catalog(
+    root,
+    (key) => join2(root, key, "raw"),
+    () => true
+  );
+}
+function workspaceCatalog(workspace2) {
+  return catalog(workspace2.cases, (key) => join2(workspace2.raw, key), isCaseKey);
+}
+function loadWorkspace(root, home = homedir()) {
+  const config = parseWorkspaceConfig(readFileSync(join2(root, WORKSPACE_FILE), "utf8"));
+  return workspaceAt(root, config, home);
+}
+
+// src/workspace/local.ts
+import { existsSync as existsSync2, statSync } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+function localWorkspace(explicit) {
+  const root = findWorkspaceRoot({
+    start: process.cwd(),
+    env: process.env,
+    explicit,
+    exists: existsSync2
+  });
+  return root === void 0 ? void 0 : loadWorkspace(root, homedir2());
+}
+
+// src/gortach/server.ts
+import { createServer } from "node:http";
+
 // src/indexing/review.ts
-import { readdirSync as readdirSync2 } from "node:fs";
 var NAME_COLUMNS = ["given", "patronymic", "surname"];
 function isNameColumn(value) {
   return NAME_COLUMNS.some((column) => column === value);
@@ -46,9 +161,6 @@ function reviewTone(status) {
   if (status === "confirmed") return "ok";
   if (status === "open") return null;
   return "error";
-}
-function listCases(root) {
-  return readdirSync2(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
 }
 var itemRow = external_exports.object({
   id: external_exports.number(),
@@ -737,7 +849,6 @@ function casePage(data) {
 }
 
 // src/gortach/server.ts
-var DATABASE_FILE = "case.sqlite";
 var SCAN_NAME = /^[\w.-]+\.jpg$/;
 var WHOLE_NUMBER = /^\d+$/;
 var TEXT = "text/html; charset=utf-8";
@@ -811,19 +922,19 @@ async function startGortach(options) {
       }
     });
   });
-  await new Promise((resolve) => {
+  await new Promise((resolve2) => {
     server.listen(options.port, options.host, () => {
-      resolve();
+      resolve2();
     });
   });
   const address = server.address();
   const port2 = typeof address === "object" && address !== null ? address.port : options.port;
   return {
     port: port2,
-    close: () => new Promise((resolve, reject) => {
+    close: () => new Promise((resolve2, reject) => {
       server.close((error) => {
         if (error) reject(error);
-        else resolve();
+        else resolve2();
       });
     })
   };
@@ -838,41 +949,40 @@ async function handle(options, req, res) {
   }
   const method = req.method ?? "GET";
   if (path.length === 0 && method === "GET") {
-    send(res, 200, TEXT, casesPage(listCases(options.root)));
+    send(res, 200, TEXT, casesPage([...options.catalog.list()]));
     return;
   }
   const [prefix, caseName, section, ...rest] = path;
   if (prefix !== "c" || caseName === void 0 || section === void 0) throw new NotFound();
-  if (!listCases(options.root).includes(caseName)) throw new NotFound();
-  const caseDir = join2(options.root, caseName);
+  if (!options.catalog.list().includes(caseName)) throw new NotFound();
+  const raw = options.catalog.raw(caseName);
   if (section === "raw" && method === "GET") {
     const file = rest[0];
-    if (file === void 0 || rest.length !== 1 || !SCAN_NAME.test(file)) throw new NotFound();
-    const path2 = join2(caseDir, "raw", file);
-    if (!existsSync2(path2)) throw new NotFound();
-    send(res, 200, "image/jpeg", readFileSync(path2));
+    if (file === void 0 || rest.length !== 1 || !SCAN_NAME.test(file) || !isRawName(file))
+      throw new NotFound();
+    if (!raw.has(file)) throw new NotFound();
+    send(res, 200, "image/jpeg", Buffer.from(raw.read(file)));
     return;
   }
   if (section === "raw" && method === "POST" && rest.length === 1 && rest[0] === "wipe") {
-    wipeRaw(caseDir);
+    wipeRaw(raw);
     redirect(res, caseHref(caseName, "doubt"));
     return;
   }
   const set = setOf(section);
   if (set === null) throw new NotFound();
-  const databasePath = join2(caseDir, DATABASE_FILE);
-  if (!existsSync2(databasePath)) {
+  if (!options.catalog.hasBank(caseName)) {
     if (method !== "GET" || rest.length > 0) throw new NotFound();
     send(res, 200, TEXT, noDatabasePage(caseName));
     return;
   }
-  const db = openCaseDb(databasePath);
+  const db = openCaseDb(options.catalog.bankPath(caseName));
   try {
     if (method === "GET" && rest.length === 0) {
-      send(res, 200, TEXT, showCase(db, options, caseName, set, url.searchParams));
+      send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
     } else if (method === "POST") {
       const form = await readForm(req);
-      const back = act(db, caseDir, caseName, set, rest, form);
+      const back = act(db, caseName, set, rest, form);
       redirect(res, back);
     } else {
       throw new NotFound();
@@ -881,7 +991,7 @@ async function handle(options, req, res) {
     db.close();
   }
 }
-function showCase(db, options, caseName, set, params) {
+function showCase(db, raw, caseName, set, params) {
   const filter = set === "doubt" ? filterOf(params, "") : {};
   const runs = listRuns(db);
   const run = chooseRun(runs, params.get("run"));
@@ -895,17 +1005,17 @@ function showCase(db, options, caseName, set, params) {
     doubts: progress(db, "doubt", runId),
     sample: progress(db, "sample", runId),
     filter,
-    rawCount: rawFiles(join2(options.root, caseName)).length,
+    rawCount: raw.list().length,
     recorded: recordedErrorRate(db, runId),
     context: {
       caseName,
       filter,
       run: shownRun(runs, run),
-      hasScan: (file) => existsSync2(join2(options.root, caseName, "raw", file))
+      hasScan: (file) => raw.has(file)
     }
   });
 }
-function act(db, caseDir, caseName, set, rest, form) {
+function act(db, caseName, set, rest, form) {
   const filter = filterOf(form, "f_");
   const runs = listRuns(db);
   const run = chooseRun(runs, form.get("run"));
@@ -954,7 +1064,8 @@ function startupMessage(info) {
 // src/gortach/cli.ts
 var { values } = parseArgs({
   options: {
-    root: { type: "string", default: "." },
+    root: { type: "string" },
+    workspace: { type: "string" },
     port: { type: "string", default: "8090" },
     ssh: { type: "string" }
   }
@@ -963,7 +1074,9 @@ var port = Number(values.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error(`--port must be an integer from 0 to 65535, got ${values.port}`);
 }
-var gortach = await startGortach({ root: values.root, port, host: "127.0.0.1" });
+var workspace = values.root === void 0 ? localWorkspace(values.workspace) : void 0;
+var catalog2 = workspace === void 0 ? folderCatalog(values.root ?? ".") : workspaceCatalog(workspace);
+var gortach = await startGortach({ catalog: catalog2, port, host: "127.0.0.1" });
 console.log(
   startupMessage({
     port: gortach.port,
