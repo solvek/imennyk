@@ -2,17 +2,18 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   localOperatorPath
-} from "./chunk-2MXGPB76.mjs";
+} from "./chunk-TV2ZJPA2.mjs";
 import {
   WORKSPACE_FILE,
   caseKey,
   createWorkspace,
   localWorkspace,
+  processPlace,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-ZVVRYPIO.mjs";
+} from "./chunk-J6KHK53Q.mjs";
 
-// src/workspace/cli.ts
+// src/workspace/command.ts
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -57,7 +58,7 @@ raw:  ${location.raw}
 `;
 }
 
-// src/workspace/cli.ts
+// src/workspace/command.ts
 var HELP = {
   "": `usage: workspace <command> [options]
   init [dir]          create a workspace (imennyk.yaml, cases/, raw/) in dir or here
@@ -85,22 +86,21 @@ var HELP = {
 };
 var UsageError = class extends Error {
 };
-function print(output, text, data) {
-  if (output.json) process.stdout.write(`${JSON.stringify(data)}
-`);
-  else process.stdout.write(text);
-}
-function requireWorkspace(explicit) {
-  const workspace = localWorkspace(explicit);
+function requireWorkspace(explicit, place) {
+  const workspace = localWorkspace(explicit, place);
   if (workspace === void 0)
     throw new Error("no workspace here: run `workspace init` or pass --workspace <dir>");
   return workspace;
 }
-function main(argv2) {
+function main(argv, io) {
+  const print = (output2, text, data) => {
+    io.stdout(output2.json ? `${JSON.stringify(data)}
+` : text);
+  };
   let parsed;
   try {
     parsed = parseArgs({
-      args: argv2,
+      args: [...argv],
       allowPositionals: true,
       strict: true,
       options: {
@@ -122,29 +122,33 @@ function main(argv2) {
   const output = { json: values.json === true };
   if (command === void 0 || !(command in HELP) || command === "") {
     if (values.help === true && command === void 0) {
-      process.stdout.write(`${HELP[""] ?? ""}
+      io.stdout(`${HELP[""] ?? ""}
 `);
       return;
     }
     throw new UsageError(command === void 0 ? "no command" : `unknown command \xAB${command}\xBB`);
   }
   if (values.help === true) {
-    process.stdout.write(`${HELP[command] ?? ""}
+    io.stdout(`${HELP[command] ?? ""}
 `);
     return;
   }
   switch (command) {
     case "init": {
       if (args.length > 1) throw new UsageError("init takes one folder");
-      const root = resolve(args[0] ?? values.workspace ?? ".");
-      const operator = localOperatorPath();
-      const created = createWorkspace(root, {
-        credit: values.credit,
-        operatorText: existsSync(operator) ? readFileSync(operator, "utf8") : void 0,
-        cases: values.cases,
-        raw: values.raw,
-        mcp: values.mcp
-      });
+      const root = resolve(io.cwd, args[0] ?? values.workspace ?? ".");
+      const operator = localOperatorPath(io);
+      const created = createWorkspace(
+        root,
+        {
+          credit: values.credit,
+          operatorText: existsSync(operator) ? readFileSync(operator, "utf8") : void 0,
+          cases: values.cases,
+          raw: values.raw,
+          mcp: values.mcp
+        },
+        io.home
+      );
       const from = created.creditFrom === "operator" ? `contributor moved from ${operator} (the file stays)` : created.creditFrom === "flag" ? "contributor set from --credit" : "no contributor yet: run `indexing operator --set \u2026` inside the workspace";
       print(
         output,
@@ -166,7 +170,7 @@ ${from}
     }
     case "show": {
       if (args.length > 0) throw new UsageError("show takes no arguments");
-      const workspace = requireWorkspace(values.workspace);
+      const workspace = requireWorkspace(values.workspace, io);
       const summary = summarizeWorkspace(workspace, workspaceCatalog(workspace));
       print(output, formatWorkspaceSummary(summary), summary);
       return;
@@ -174,7 +178,7 @@ ${from}
     case "case": {
       const [key, ...extra] = args;
       if (key === void 0 || extra.length > 0) throw new UsageError("case takes one key");
-      const location = workspaceCase(requireWorkspace(values.workspace), key);
+      const location = workspaceCase(requireWorkspace(values.workspace, io), key);
       if (values.create === true) {
         mkdirSync(location.dir, { recursive: true });
         mkdirSync(location.raw, { recursive: true });
@@ -195,23 +199,27 @@ ${from}
       throw new UsageError(`unknown command \xAB${command}\xBB`);
   }
 }
-var argv = process.argv.slice(2);
-try {
-  main(argv);
-} catch (error) {
-  const message = error instanceof Error ? error.message : "failed";
-  const usage = error instanceof UsageError;
-  if (argv.includes("--json"))
-    process.stdout.write(`${JSON.stringify({ error: usage ? "usage" : "failed", message })}
+function runWorkspace(argv, io) {
+  try {
+    main(argv, io);
+    return 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "failed";
+    const usage = error instanceof UsageError;
+    if (argv.includes("--json"))
+      io.stdout(`${JSON.stringify({ error: usage ? "usage" : "failed", message })}
 `);
-  if (usage) {
-    process.stderr.write(`${message}
+    io.stderr(usage ? `${message}
 ${HELP[""] ?? ""}
+` : `${message}
 `);
-    process.exitCode = 2;
-  } else {
-    process.stderr.write(`${message}
-`);
-    process.exitCode = 1;
+    return usage ? 2 : 1;
   }
 }
+
+// src/workspace/cli.ts
+process.exitCode = runWorkspace(process.argv.slice(2), {
+  ...processPlace(),
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text)
+});

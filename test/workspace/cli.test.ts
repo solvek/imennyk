@@ -4,7 +4,27 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { parseWorkspaceConfig } from "../../src/workspace/config.ts";
-import { runCli } from "./run-cli.ts";
+import { runWorkspace } from "../../src/workspace/command.ts";
+
+interface Result {
+  readonly status: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Runs the command in this process, in `cwd`, with an environment of its own. */
+function run(cwd: string, args: readonly string[]): Result {
+  let stdout = "";
+  let stderr = "";
+  const status = runWorkspace(args, {
+    cwd,
+    env,
+    home: join(dir, "home"),
+    stdout: (text) => (stdout += text),
+    stderr: (text) => (stderr += text),
+  });
+  return { status, stdout, stderr };
+}
 
 let dir: string;
 let env: Record<string, string>;
@@ -16,7 +36,7 @@ beforeEach(() => {
   env = { HOME: join(dir, "home"), IMENNYK_OPERATOR: operatorFile() };
 });
 
-const workspace = (...args: string[]) => runCli("workspace/cli.ts", args, dir, env);
+const workspace = (...args: string[]): Result => run(dir, args);
 
 describe("workspace --help", () => {
   it.each(["", "init", "show", "case", "key"])("prints the help of «%s» and exits 0", (cmd) => {
@@ -82,7 +102,7 @@ describe("workspace show, case and key", () => {
   it("shows the workspace found above the current folder", () => {
     workspace("init", "ws", "--credit", "Jane Doe");
     mkdirSync(join(dir, "ws", "cases", "ДАЖО-1-74-406"), { recursive: true });
-    const result = runCli("workspace/cli.ts", ["show", "--json"], join(dir, "ws", "cases"), env);
+    const result = run(join(dir, "ws", "cases"), ["show", "--json"]);
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       root: join(dir, "ws"),
