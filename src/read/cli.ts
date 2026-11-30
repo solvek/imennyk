@@ -31,13 +31,19 @@ import {
   driveSource,
   folderSource,
   listSource,
+  storeSource,
   type ScanSource,
 } from "./sources.ts";
+import { folderRawStore } from "../workspace/fs.ts";
+import { localCase, localWorkspace } from "../workspace/local.ts";
+import type { CaseLocation } from "../workspace/locate.ts";
 import { EMPTY_STATE, formatStateFile, parseStateFile, type ReadState } from "./state.ts";
 
-const USAGE = `usage: pnpm read --case <dir> --from <source> [options]
+const USAGE = `usage: pnpm read --case <case> --from <source> [options]
+  <case> is a case folder, or the key of a case of the workspace (--workspace <dir>).
   Run this on its own, for example inside tmux. It does not need a model session.
 
+  --from raw              the images among the raw scans of the case
   --from folder:<dir>     images in a directory
   --from list:<file.tsv>  lines of "name<tab>url" (a Drive file link is a url)
   --from drive:<folder>   a Google Drive folder id or a folders/ URL
@@ -113,10 +119,20 @@ function browserBinary(env: Readonly<Record<string, string | undefined>>): strin
 
 async function openSource(
   from: string,
-  caseDir: string,
+  location: CaseLocation,
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<{ readonly source: ScanSource; readonly stop: () => void }> {
   const nothing = (): void => undefined;
+  if (from === "raw") {
+    return {
+      source: storeSource(
+        folderRawStore(location.raw),
+        (file) => join(location.raw, file),
+        measure,
+      ),
+      stop: nothing,
+    };
+  }
   if (from.startsWith("folder:")) {
     return { source: folderSource(from.slice("folder:".length), measure), stop: nothing };
   }
@@ -145,7 +161,7 @@ async function openSource(
       const port = Number(new URL(endpoint).port || "9222");
       child = launchChromium({
         port,
-        profileDir: chromiumProfile(caseDir),
+        profileDir: chromiumProfile(location.dir),
         binary: browserBinary(env),
       });
       for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -202,6 +218,7 @@ async function main(argv: string[]): Promise<void> {
       limit: { type: "string" },
       new: { type: "boolean" },
       "dry-run": { type: "boolean" },
+      workspace: { type: "string" },
     },
   });
   if (values.case === undefined || values.from === undefined) {
@@ -213,23 +230,25 @@ async function main(argv: string[]): Promise<void> {
   const limit = limitOf(values.limit);
   const spec = values.model ?? DEFAULT_MODEL;
   parseModelSpec(spec);
-  const db = openCaseDb(join(values.case, "case.sqlite"));
+  const workspace = localWorkspace(values.workspace);
+  const location = localCase(values.case, workspace);
+  const db = openCaseDb(location.bank);
   const runId = values.new === true ? undefined : latestRun(db, spec, values.note);
   const id =
     runId ??
     startRun(db, {
       startedAt: new Date().toISOString(),
       model: spec,
-      operator: requireOperator(),
+      operator: requireOperator(workspace),
       effort,
       ...(values.note !== undefined ? { note: values.note } : {}),
     });
-  const opened = await openSource(values.from, values.case, process.env);
+  const opened = await openSource(values.from, location, process.env);
   try {
     await readListed(opened.source, {
       db,
       runId: id,
-      caseDir: values.case,
+      caseDir: location.dir,
       spec,
       effort,
       surnamesFile: values.surnames,

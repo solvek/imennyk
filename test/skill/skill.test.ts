@@ -56,29 +56,56 @@ describe("skill scripts", () => {
   });
 });
 
-describe("operator in the skill scripts", () => {
-  it("is asked for before the first run and then kept in the run", () => {
-    const dir = mkdtempSync(join(tmpdir(), "imennyk-operator-"));
-    const script = join(ROOT, SKILL_SCRIPTS_DIR, "indexing.mjs");
-    const env = { ...process.env, IMENNYK_OPERATOR: join(dir, "config/operator.yaml") };
-    const run = (...args: string[]) =>
-      spawnSync(process.execPath, [script, ...args], { cwd: dir, env, encoding: "utf8" });
-    const caseDir = join(dir, "case");
-    expect(run("init", caseDir).status).toBe(0);
-
-    expect(run("operator").status).toBe(3);
-    const refused = run("run-start", caseDir, "--model", "m");
-    expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain("Ask the person");
-
-    expect(run("operator", "--set", "[Jane Doe](mailto:jane@example.org)").status).toBe(0);
-    expect(run("operator").stdout.trim()).toBe("[Jane Doe](mailto:jane@example.org)");
-    const started = run("run-start", caseDir, "--model", "m");
-    expect(started.status).toBe(0);
-    expect(run("run-report", caseDir, started.stdout.trim()).stdout).toContain(
-      'operator: "[Jane Doe](mailto:jane@example.org)"',
+describe("login in the skill scripts", () => {
+  it("prints its help with only Node.js, outside the repository", () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-login-"));
+    cpSync(join(ROOT, SKILL_SCRIPTS_DIR), join(dir, "scripts"), { recursive: true });
+    const help = spawnSync(
+      process.execPath,
+      [join(dir, "scripts/imennyk.mjs"), "login", "--help"],
+      {
+        cwd: dir,
+        encoding: "utf8",
+      },
     );
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("usage: imennyk login");
   });
+});
+
+// These tests check the built scripts themselves, so they start them as processes: one `node` per
+// command, about 0.15 s each on an idle machine (8 for the operator test). When the whole suite
+// runs on a loaded machine, that can pass vitest's default 5 s; the logic itself is tested in the
+// test process (test/workspace/, test/credits/).
+const PROCESS_TIMEOUT_MS = 20_000;
+
+describe("operator in the skill scripts", () => {
+  it(
+    "is asked for before the first run and then kept in the run",
+    { timeout: PROCESS_TIMEOUT_MS },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "imennyk-operator-"));
+      const script = join(ROOT, SKILL_SCRIPTS_DIR, "indexing.mjs");
+      const env = { ...process.env, IMENNYK_OPERATOR: join(dir, "config/operator.yaml") };
+      const run = (...args: string[]) =>
+        spawnSync(process.execPath, [script, ...args], { cwd: dir, env, encoding: "utf8" });
+      const caseDir = join(dir, "case");
+      expect(run("init", caseDir).status).toBe(0);
+
+      expect(run("operator").status).toBe(3);
+      const refused = run("run-start", caseDir, "--model", "m");
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain("Ask the person");
+
+      expect(run("operator", "--set", "[Jane Doe](mailto:jane@example.org)").status).toBe(0);
+      expect(run("operator").stdout.trim()).toBe("[Jane Doe](mailto:jane@example.org)");
+      const started = run("run-start", caseDir, "--model", "m");
+      expect(started.status).toBe(0);
+      expect(run("run-report", caseDir, started.stdout.trim()).stdout).toContain(
+        'operator: "[Jane Doe](mailto:jane@example.org)"',
+      );
+    },
+  );
 });
 
 describe("skill folder", () => {
@@ -136,4 +163,32 @@ describe("Claude Code plugin", () => {
       { name: "imennyk", source: "./" },
     ]);
   });
+});
+
+describe("workspace in the skill scripts", () => {
+  it(
+    "creates a workspace and a bank by case key with only Node.js",
+    { timeout: PROCESS_TIMEOUT_MS },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-ws-"));
+      const env = {
+        PATH: process.env.PATH ?? "",
+        HOME: dir,
+        IMENNYK_OPERATOR: join(dir, "op.yaml"),
+      };
+      const run = (script: string, cwd: string, ...args: string[]) =>
+        spawnSync(process.execPath, [join(ROOT, SKILL_SCRIPTS_DIR, script), ...args], {
+          cwd,
+          env,
+          encoding: "utf8",
+        });
+      expect(run("workspace.mjs", dir, "init", "ws", "--credit", "Jane Doe").status).toBe(0);
+      expect(run("indexing.mjs", join(dir, "ws"), "init", "ДАЖО-1-74-406").status).toBe(0);
+      const show = run("workspace.mjs", join(dir, "ws"), "show", "--json");
+      expect(show.status).toBe(0);
+      expect(JSON.parse(show.stdout)).toMatchObject({
+        case_list: [{ key: "ДАЖО-1-74-406", bank: true, raw: 0 }],
+      });
+    },
+  );
 });

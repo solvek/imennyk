@@ -1,0 +1,19 @@
+# The workspace of Imennyk: `imennyk.yaml` at the top of the folder the tools run from.
+# `node <skill>/scripts/workspace.mjs init` writes it (and moves the credit from operator.yaml).
+# No tokens or passwords here: the sign-in to Predok lives in ~/.config/imennyk/.
+version: 1
+
+# One line of Markdown that goes into the credits of every run and of every contribution.
+contributor:
+  credit: "[Jane Doe](mailto:jane@example.org)"
+
+# The folder of cases: one sub-folder <archive>-<call number> per case, with its case.sqlite.
+cases: cases
+
+# The folder of raw scans: one sub-folder per case. Large files with names of people: keep it
+# out of git (init adds it to .gitignore when it is inside the workspace).
+raw: raw
+
+# Optional: another Predok, for tests or a local server.
+# predok:
+#   mcp: http://127.0.0.1:8080/mcp
