@@ -202,6 +202,39 @@ describe("workspace in the skill scripts", () => {
   );
 });
 
+describe("search in the skill scripts", () => {
+  it(
+    "prints its help and searches the cases of a workspace with only Node.js",
+    { timeout: PROCESS_TIMEOUT_MS },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "imennyk-skill-search-"));
+      const env = {
+        PATH: process.env.PATH ?? "",
+        HOME: dir,
+        IMENNYK_OPERATOR: join(dir, "op.yaml"),
+      };
+      const run = (script: string, cwd: string, ...args: string[]) =>
+        spawnSync(process.execPath, [join(ROOT, SKILL_SCRIPTS_DIR, script), ...args], {
+          cwd,
+          env,
+          encoding: "utf8",
+        });
+      const help = run("search.mjs", dir, "find", "--help");
+      expect(help.status).toBe(0);
+      expect(help.stdout).toContain("usage: search find");
+      expect(run("workspace.mjs", dir, "init", "ws", "--credit", "Jane Doe").status).toBe(0);
+      expect(run("indexing.mjs", join(dir, "ws"), "init", "ДАЖО-1-74-406").status).toBe(0);
+      const found = run("search.mjs", join(dir, "ws"), "find", "Ковальчук", "--json");
+      expect(found.status).toBe(0);
+      expect(JSON.parse(found.stdout)).toMatchObject({
+        built: ["ДАЖО-1-74-406"],
+        skipped: [],
+        hits: [],
+      });
+    },
+  );
+});
+
 describe("markup in the skill scripts", () => {
   it(
     "prints its help, finds the model of the skill and asks for its runtime packages, with only Node.js, outside the repository",

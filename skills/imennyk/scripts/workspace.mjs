@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   localOperatorPath
-} from "./chunk-TV2ZJPA2.mjs";
+} from "./chunk-O56SWXWH.mjs";
 import {
   WORKSPACE_FILE,
   caseKey,
@@ -11,7 +11,7 @@ import {
   processPlace,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-J6KHK53Q.mjs";
+} from "./chunk-CRSMNZ72.mjs";
 
 // src/workspace/command.ts
 import { existsSync, mkdirSync, readFileSync } from "node:fs";

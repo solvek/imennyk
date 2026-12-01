@@ -50,6 +50,7 @@ license: Apache-2.0
 | `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач; без `--root` — справи робочої теки |
 | `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку |
 | `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина |
+| `node <скіл>/scripts/search.mjs <build\|status\|find\|remove> …` | пошук у справах: люди (і за варіантом написання кирилицею чи латинкою), місця, події, рядки транскрипції; `find <слова…>` без справ шукає в усіх справах робочої теки й спершу добудовує застарілі індекси; індекс лежить у `<тека справи>/.index/` і відбудовується з банки |
 | `node <скіл>/scripts/markup.mjs <run\|crop> <справа> …` | розмітка моделлю: рядки сканів справи в банку (`run`), вирізка сегмента в JPEG (`crop`); модель іде зі скілом (`assets/blla.onnx`); потрібні ще `onnxruntime-node` і `sharp` у теці середовища — без них скрипт друкує, яку команду виконати |
 | `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) |
 | `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick |

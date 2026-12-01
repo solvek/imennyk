@@ -3,7 +3,7 @@ import { createRequire as __createRequire } from "node:module"; const require = 
 import {
   external_exports,
   localWorkspace
-} from "./chunk-J6KHK53Q.mjs";
+} from "./chunk-CRSMNZ72.mjs";
 
 // src/predok/cli.ts
 import { spawn } from "node:child_process";

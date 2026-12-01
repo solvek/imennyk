@@ -27392,6 +27392,7 @@ export {
   setWorkspaceCredit,
   caseKey,
   workspaceCase,
+  resolveCaseArg,
   isRawName,
   wipeRaw,
   folderRawStore,
