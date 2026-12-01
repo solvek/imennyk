@@ -413,6 +413,19 @@ describe("reading with markup", () => {
         lines: [{ key: "a", segment: 9999 }],
       }),
     ).toThrow(/no segment 9999/u);
+    // A line of text alone, without a place on the scan.
+    const textOnly = Number(
+      db
+        .prepare("insert into segment (layout_id, kind, ord, text) values (2, 'line', 99, 'Іванъ')")
+        .run().lastInsertRowid,
+    );
+    expect(() =>
+      ingestReading(db, run, {
+        scan: "p1",
+        year: 1885,
+        lines: [{ key: "a", segment: textOnly }],
+      }),
+    ).toThrow(/has no place on the scan/u);
   });
 
   it.each([
