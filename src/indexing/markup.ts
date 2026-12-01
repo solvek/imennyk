@@ -71,20 +71,39 @@ export interface PixelRect {
 
 /** The segment shape of a pixel rectangle on a scan of `width × height`; it must lie within it. */
 export function rectShape(rect: PixelRect, width: number, height: number): SegmentShape {
+  return frameShape(rectMillionths(rect, width, height));
+}
+
+/** A frame in whole millionths of the scan's width and height. */
+export interface MillionthsFrame {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/** A pixel rectangle on a scan of `width × height` in millionths; it must lie within the scan. */
+export function rectMillionths(rect: PixelRect, width: number, height: number): MillionthsFrame {
   if (rect.x + rect.w > width || rect.y + rect.h > height) {
     throw new Error("box is outside of the scan");
   }
-  const mx0 = toMillionths(rect.x, width);
-  const my0 = toMillionths(rect.y, height);
-  const mx1 = toMillionths(rect.x + rect.w, width);
-  const my1 = toMillionths(rect.y + rect.h, height);
-  const [fx0, fy0, fx1, fy1] = [mx0, my0, mx1, my1].map(fractionText);
+  return {
+    x0: toMillionths(rect.x, width),
+    y0: toMillionths(rect.y, height),
+    x1: toMillionths(rect.x + rect.w, width),
+    y1: toMillionths(rect.y + rect.h, height),
+  };
+}
+
+/** The segment shape of a rectangle given in millionths: four corners clockwise from top left. */
+export function frameShape(frame: MillionthsFrame): SegmentShape {
+  const [fx0, fy0, fx1, fy1] = [frame.x0, frame.y0, frame.x1, frame.y1].map(fractionText);
   return {
     polygon: `[[${String(fx0)},${String(fy0)}],[${String(fx1)},${String(fy0)}],[${String(fx1)},${String(fy1)}],[${String(fx0)},${String(fy1)}]]`,
-    x0: mx0 / MILLION,
-    y0: my0 / MILLION,
-    x1: mx1 / MILLION,
-    y1: my1 / MILLION,
+    x0: frame.x0 / MILLION,
+    y0: frame.y0 / MILLION,
+    x1: frame.x1 / MILLION,
+    y1: frame.y1 / MILLION,
   };
 }
 

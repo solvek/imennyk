@@ -24,10 +24,17 @@
 // household instead of the head, the row that begins at that y: W@1200 the wife of that man, S@1200 a
 // child of that person and of the spouse, s@1200 a child of that person only. Gender is m or f. `serial` is empty (counted) or the printed number. A serial of `-` means the person has no number in the counters (not counted). The last field: `occ:<occupation>`, `rel:<religion>` and/or notes, separated by «|».
 import { type Reading, readingSchema } from "./reading.ts";
+import type { MarkupLine } from "./reading-segments.ts";
 
 export interface CompactOptions {
   /** Counters of men and women printed before the first row (the last of the previous scan). */
   readonly start: { readonly m: number; readonly f: number };
+  /**
+   * The lines of the model's markup of a scan (empty when it has none). With lines, the row of
+   * every person is bound to the line of the model it lies on, and a household is a record of
+   * its lines (docs/markup.md, «Читання з розміткою»).
+   */
+  readonly markup?: (scan: string) => readonly MarkupLine[];
 }
 
 export interface CompactSummary {
@@ -49,7 +56,8 @@ interface Member {
   surname?: string;
   gender: Gender;
   age?: number | string;
-  box: { x: number; y: number; w: number; h: number; origin: "crop" };
+  box?: Rect;
+  line?: string;
   attributes: { type: string; value: string }[];
 }
 interface Tie {
@@ -68,7 +76,80 @@ interface Household {
   members: Member[];
   ties: Tie[];
   continues?: { scan: string; household: string };
-  box?: { x: number; y: number; w: number; h: number; origin: "crop" };
+  box?: Rect;
+  lines?: string[];
+}
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  origin: "crop";
+}
+interface ReadLine {
+  key: string;
+  segment?: number;
+  box?: Rect;
+}
+
+/** A row is on a line of the model when they share at least half of the smaller of the two. */
+const ON_LINE = 0.5;
+
+function overlap(a: Omit<Rect, "origin">, b: Omit<Rect, "origin">): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/**
+ * Binds the rows of the households to the lines of the model: every person gets the line its row
+ * lies on (the one with the largest overlap, a line of another household is not taken), or its row
+ * as a line of the reading; a household gets its lines. Boxes of persons, households and doubts
+ * go: the place of each is its line.
+ */
+function bindToMarkup(
+  households: Household[],
+  doubts: Record<string, unknown>[],
+  model: readonly MarkupLine[],
+): ReadLine[] {
+  const lines: ReadLine[] = [];
+  const taken = new Map<number, string>();
+  for (const household of households) {
+    const own: string[] = [];
+    for (const member of household.members) {
+      const row = member.box;
+      if (row === undefined) continue;
+      let best: MarkupLine | undefined;
+      let bestArea = 0;
+      for (const line of model) {
+        const owner = taken.get(line.id);
+        if (owner !== undefined && owner !== household.key) continue;
+        const area = overlap(row, line);
+        if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
+          best = line;
+          bestArea = area;
+        }
+      }
+      let key: string;
+      if (best === undefined) {
+        key = `r-${member.key}`;
+        lines.push({ key, box: row });
+      } else {
+        key = `m${String(best.id)}`;
+        if (!taken.has(best.id)) {
+          taken.set(best.id, household.key);
+          lines.push({ key, segment: best.id });
+        }
+      }
+      if (!own.includes(key)) own.push(key);
+      member.line = key;
+      delete member.box;
+    }
+    if (own.length > 0) household.lines = own;
+    delete household.box;
+  }
+  for (const doubt of doubts) delete doubt.box;
+  return lines;
 }
 
 const ROW_HEIGHT = 92;
@@ -377,9 +458,12 @@ export function compactToReading(
   });
 
   if (scan === undefined || year === undefined) throw new Error("`scan` and `year` are required");
+  const model = options.markup?.(scan) ?? [];
+  const lines = model.length === 0 ? [] : bindToMarkup(households, doubts, model);
   const reading: Record<string, unknown> = {
     scan,
     year,
+    ...(lines.length === 0 ? {} : { lines }),
     places,
     households,
     doubts,

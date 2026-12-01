@@ -3,7 +3,9 @@ import { z } from "zod";
 import { compactToReading } from "../../src/indexing/compact.ts";
 import { openCaseDb, selectRows } from "../../src/indexing/db.ts";
 import { ingestReading } from "../../src/indexing/ingest.ts";
+import { modelLines } from "../../src/indexing/reading-segments.ts";
 import { startRun } from "../../src/indexing/run.ts";
+import { writeModelLayout } from "../../src/markup/bank.ts";
 
 const TEXT = `
 scan s1
@@ -184,5 +186,106 @@ describe("compactToReading summary", () => {
       compactToReading(`${text}\n1300;W;f;Марія;;;50`, { start: { m: 0, f: 0 } }).summary
         .lastHeadHasSpouse,
     ).toBe(true);
+  });
+});
+
+describe("compactToReading on the markup of a model", () => {
+  /** A bank with scan s1 2000 × 2000 and a model layout of lines given in pixels (x 100–880). */
+  function marked(rows: readonly (readonly [number, number])[]) {
+    const db = openCaseDb(":memory:");
+    db.prepare("insert into scan (name, url, width, height) values ('s1', 'u', 2000, 2000)").run();
+    writeModelLayout(db, {
+      scanId: 1,
+      md5: "0123456789abcdef0123456789abcdef",
+      width: 2000,
+      height: 2000,
+      createdAt: "2026-12-01T00:00:00Z",
+      result: {
+        tool: "test-seg 1",
+        segments: rows.map(([y0, y1], i) => ({
+          key: `s${String(i)}`,
+          kind: "line" as const,
+          parentKey: null,
+          ord: i + 1,
+          polygon: [
+            { x: 0.05, y: y0 / 2000 },
+            { x: 0.44, y: y0 / 2000 },
+            { x: 0.44, y: y1 / 2000 },
+            { x: 0.05, y: y1 / 2000 },
+          ],
+        })),
+      },
+    });
+    const run = startRun(db, { startedAt: "2026-12-01T10:00:00Z", model: "m" });
+    return { db, run };
+  }
+
+  const bound = (db: ReturnType<typeof openCaseDb>) =>
+    selectRows(
+      db,
+      z.object({ given: z.string(), kind: z.string(), parent: z.string().nullable() }),
+      `select p.given, s.kind, r.kind as parent from person p
+         join segment s on s.id = p.segment_id left join segment r on r.id = s.parent_id
+        order by p.id`,
+    );
+
+  it("puts every person on the line of the model its row lies on, and a household into a record", () => {
+    // Lines for every row but the one at 1300–1400.
+    const { db, run } = marked([
+      [980, 1030],
+      [1080, 1130],
+      [1180, 1230],
+      [1480, 1530],
+      [1580, 1630],
+    ]);
+    const { reading } = compactToReading(TEXT, {
+      start: { m: 0, f: 0 },
+      markup: (scan) => modelLines(db, scan),
+    });
+    expect(reading.lines.map((line) => line.segment ?? "box")).toEqual([1, 2, 3, "box", 4, 5]);
+    ingestReading(db, run, reading);
+    expect(bound(db)).toEqual([
+      { given: "Иванъ", kind: "line", parent: "record" },
+      { given: "Марія", kind: "line", parent: "record" },
+      { given: "Петръ", kind: "line", parent: "record" },
+      { given: "Анна", kind: "line", parent: "record" },
+      { given: "Ганна", kind: "line", parent: "record" },
+      { given: "Олена", kind: "line", parent: "record" },
+    ]);
+    const events = selectRows(
+      db,
+      z.object({ kind: z.string() }),
+      "select s.kind from event e join segment s on s.id = e.segment_id",
+    );
+    expect(events).toEqual([{ kind: "record" }, { kind: "record" }]);
+    // The doubt about the given name of Петръ is on his line.
+    const doubt = selectRows(
+      db,
+      z.object({ kind: z.string() }),
+      "select s.kind from doubt d join segment s on s.id = d.segment_id",
+    );
+    expect(doubt).toEqual([{ kind: "line" }]);
+  });
+
+  it("does not give one line of the model to two households", () => {
+    // One tall line over the last row of the first household and the head of the second.
+    const { db, run } = marked([[1290, 1550]]);
+    const { reading } = compactToReading(TEXT, {
+      start: { m: 0, f: 0 },
+      markup: (scan) => modelLines(db, scan),
+    });
+    const second = reading.households[1];
+    expect(reading.households[0]?.lines).toContain("m1");
+    expect(second?.lines).not.toContain("m1");
+    ingestReading(db, run, reading);
+    expect(bound(db).every((p) => p.kind === "line")).toBe(true);
+  });
+
+  it("gives the same reading as before when the scan has no model layout", () => {
+    const plain = compactToReading(TEXT, { start: { m: 0, f: 0 } });
+    const none = compactToReading(TEXT, { start: { m: 0, f: 0 }, markup: () => [] });
+    expect(none).toEqual(plain);
+    expect(plain.reading.lines).toEqual([]);
+    expect(plain.reading.households[0]?.members[0]?.box).toBeDefined();
   });
 });
