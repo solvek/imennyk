@@ -178,6 +178,7 @@ var provenance = {
   /** Key of a text line of this reading. */
   line: key.optional()
 };
+var recordLines = external_exports.array(key).min(1).optional();
 var memberSchema = external_exports.strictObject({
   key,
   /** The head of the household: the main person of the confession event. */
@@ -218,6 +219,8 @@ var householdSchema = external_exports.strictObject({
    * new event). Ties may name its head and spouse as `@head` and `@spouse`.
    */
   continues: external_exports.strictObject({ scan: external_exports.string().min(1), household: key }).optional(),
+  /** Keys of the lines of the household: with them the household is a record of the markup. */
+  lines: recordLines,
   ...provenance
 });
 var eventMemberSchema = memberSchema.omit({ head: true }).extend({
@@ -242,6 +245,8 @@ var eventSchema = external_exports.strictObject({
   attributes: external_exports.array(attributeSchema).default([]),
   members: external_exports.array(eventMemberSchema).min(1),
   ties: external_exports.array(tieSchema).default([]),
+  /** Keys of the lines of the record: with them the record is a record of the markup. */
+  lines: recordLines,
   ...provenance
 });
 var doubtSchema = external_exports.strictObject({
@@ -264,7 +269,20 @@ var readingSchema = external_exports.strictObject({
   source: external_exports.int().positive().optional(),
   /** Attributes of the scan itself (an empty page, a title, a repeat): `note` and the like. */
   scan_attributes: external_exports.array(attributeSchema).default([]),
-  lines: external_exports.array(external_exports.strictObject({ key, text: external_exports.string().min(1), box: boxSchema.optional() })).default([]),
+  /**
+   * Lines of text. A line is a line of the markup of the scan (`segment`, its id), a rectangle
+   * (`box`) or text alone; a line with `segment` may have no text.
+   */
+  lines: external_exports.array(
+    external_exports.strictObject({
+      key,
+      text: external_exports.string().min(1).optional(),
+      box: boxSchema.optional(),
+      segment: external_exports.int().positive().optional()
+    }).refine((line) => line.box === void 0 || line.segment === void 0, {
+      message: "a line is either a segment of the markup or a box, not both"
+    })
+  ).default([]),
   places: external_exports.array(
     external_exports.strictObject({
       key,

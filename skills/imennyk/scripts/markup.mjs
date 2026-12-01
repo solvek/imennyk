@@ -1,9 +1,12 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
+  modelLines
+} from "./chunk-EVJ4TCZL.mjs";
+import {
   fractionText,
   framePixels
-} from "./chunk-OGVJ2L2Z.mjs";
+} from "./chunk-4S4YYO2U.mjs";
 import {
   openCaseDb,
   selectRows
@@ -425,9 +428,9 @@ function maximumFilter(src, size) {
     const { width, height, data } = p;
     const out = new Float32Array(width * height);
     const n = axis === 1 ? width : height;
-    const lines = axis === 1 ? height : width;
+    const lines2 = axis === 1 ? height : width;
     const step = axis === 1 ? 1 : width;
-    for (let l = 0; l < lines; l++) {
+    for (let l = 0; l < lines2; l++) {
       const base = axis === 1 ? l * width : l;
       for (let i = 0; i < n; i++) {
         let m = -Infinity;
@@ -581,7 +584,7 @@ var MAX_COLUMNS = 600;
 var MASK = 99999;
 var SLACK = 2;
 function obstacleMap(baselines, regionLabels, width, height) {
-  const lines = new Int32Array(width * height);
+  const lines2 = new Int32Array(width * height);
   baselines.forEach((line, index) => {
     for (let i = 1; i < line.length; i++) {
       const p = line[i - 1];
@@ -595,13 +598,13 @@ function obstacleMap(baselines, regionLabels, width, height) {
           for (let dx = -1; dx <= 1; dx++) {
             const xx = x + dx;
             const yy = y + dy;
-            if (xx >= 0 && yy >= 0 && xx < width && yy < height) lines[yy * width + xx] = index + 1;
+            if (xx >= 0 && yy >= 0 && xx < width && yy < height) lines2[yy * width + xx] = index + 1;
           }
         }
       }
     }
   });
-  return { width, height, lines, regions: regionLabels };
+  return { width, height, lines: lines2, regions: regionLabels };
 }
 function direction(line) {
   let dx = 0;
@@ -1069,12 +1072,12 @@ function readingOrder(baselines, regions) {
   });
   const intra = /* @__PURE__ */ new Map();
   for (const frame of regions.frames) {
-    const lines = inRegion.get(frame.id);
-    if (lines === void 0 || lines.length === 0) continue;
-    const order = partialOrder(lines.map((l) => l.span));
+    const lines2 = inRegion.get(frame.id);
+    if (lines2 === void 0 || lines2.length === 0) continue;
+    const order = partialOrder(lines2.map((l) => l.span));
     intra.set(
       frame.id,
-      topsort(order, lines.length).map((i) => lines[i]?.index ?? -1)
+      topsort(order, lines2.length).map((i) => lines2[i]?.index ?? -1)
     );
     blocks.push({ y0: frame.y0, y1: frame.y1, x0: frame.x0, x1: frame.x1 });
     blockOf.push({ kind: "region", id: frame.id });
@@ -1176,7 +1179,7 @@ function createBllaSegmenter(run, modelFingerprint, options = {}) {
       const regions = vectorizeRegions(heatmap(out, REGION, W, H));
       const feats = gaussianFilter(sobel(luma(p.rgb, W, H), W, H), 0.5, [0, 0], "reflect");
       const obstacles = obstacleMap(baselines, regions.labels, W, H);
-      const lines = baselines.flatMap((baseline, index) => {
+      const lines2 = baselines.flatMap((baseline, index) => {
         const polygon = linePolygon(
           baselines,
           index,
@@ -1187,7 +1190,7 @@ function createBllaSegmenter(run, modelFingerprint, options = {}) {
         return polygon === void 0 ? [] : [{ baseline, polygon }];
       });
       const order = readingOrder(
-        lines.map((l) => l.baseline),
+        lines2.map((l) => l.baseline),
         regions
       );
       const norm = (q) => ({
@@ -1195,7 +1198,7 @@ function createBllaSegmenter(run, modelFingerprint, options = {}) {
         y: q.y / H
       });
       const raw = order.flatMap((i, n) => {
-        const l = lines[i];
+        const l = lines2[i];
         return l === void 0 ? [] : [
           {
             key: `s${String(n + 1)}`,
@@ -1326,6 +1329,7 @@ var HELP = {
   "": `usage: markup <command> [options]
   run <case> [scan\u2026]              mark up the scans of a case with the line segmenter
   crop <case> <segment> <file>    cut the frame of a segment out of its scan into a JPEG
+  lines <case> <scan>             the lines of the model's markup of a scan, for a reading
 
   <case> is a case folder or the key of a case of the workspace. Every command takes --help
   and --json. Exit codes: 0 done, 1 error, 2 wrong arguments.`,
@@ -1340,7 +1344,11 @@ var HELP = {
   onnxruntime-node and sharp come from node_modules, or else from the runtime folder: --runtime,
   then $IMENNYK_RUNTIME, then $XDG_CACHE_HOME/imennyk/runtime (~/.cache/imennyk/runtime).`,
   crop: `usage: markup crop <case> <segment id> <file> [--runtime DIR] [--workspace DIR] [--json]
-  Writes the rectangle of the segment's frame on its scan to <file> as a JPEG.`
+  Writes the rectangle of the segment's frame on its scan to <file> as a JPEG.`,
+  lines: `usage: markup lines <case> <scan> [--workspace DIR] [--json]
+  Prints the lines of the latest layout of the model of the scan in reading order: the segment
+  id a reading names in \`lines[].segment\`, the order and the frame in pixels of the scan
+  (x y w\xD7h). Needs neither the model nor the runtime folder.`
 };
 var UsageError = class extends Error {
 };
@@ -1481,6 +1489,27 @@ async function crop(caseArg, id, file, values, io) {
     db.close();
   }
 }
+function lines(caseArg, scan, values, io) {
+  const { bank } = openCase(caseArg, values, io);
+  const db = openCaseDb(bank);
+  try {
+    const found = modelLines(db, scan);
+    if (found.length === 0)
+      throw new Error(
+        `scan ${scan} has no lines of the model: run \`markup run ${caseArg} ${scan}\` first`
+      );
+    io.stdout(
+      values.json ? `${JSON.stringify(found)}
+` : found.map(
+        (l) => `${String(l.id)}	${String(l.ord)}	${String(l.x)} ${String(l.y)} ${String(l.w)}\xD7${String(l.h)}
+`
+      ).join("")
+    );
+    return 0;
+  } finally {
+    db.close();
+  }
+}
 async function main(argv, io) {
   let parsed;
   try {
@@ -1525,6 +1554,12 @@ async function main(argv, io) {
     const [caseArg2, ...scans] = args;
     if (caseArg2 === void 0) throw new UsageError("run takes a case");
     return runScans(caseArg2, scans, values, io);
+  }
+  if (command === "lines") {
+    const [caseArg2, scan, ...extra2] = args;
+    if (caseArg2 === void 0 || scan === void 0 || extra2.length > 0)
+      throw new UsageError("lines takes a case and a scan");
+    return lines(caseArg2, scan, values, io);
   }
   const [caseArg, id, file, ...extra] = args;
   if (caseArg === void 0 || id === void 0 || file === void 0 || extra.length > 0)

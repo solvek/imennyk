@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-LMNEPLHI.mjs";
+} from "./chunk-GCXSFZSZ.mjs";
 import {
   runSummary,
   startRun
@@ -14,9 +14,13 @@ import {
   writeOperator
 } from "./chunk-TV2ZJPA2.mjs";
 import {
+  markupPlacer,
+  modelLines
+} from "./chunk-EVJ4TCZL.mjs";
+import {
   layoutOriginOf,
   rectShape
-} from "./chunk-OGVJ2L2Z.mjs";
+} from "./chunk-4S4YYO2U.mjs";
 import {
   inTransaction,
   openCaseDb,
@@ -120,6 +124,52 @@ function formatHints(hints) {
 }
 
 // src/indexing/compact.ts
+var ON_LINE = 0.5;
+function overlap(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+function bindToMarkup(households, doubts, model) {
+  const lines = [];
+  const taken = /* @__PURE__ */ new Map();
+  for (const household of households) {
+    const own = [];
+    for (const member of household.members) {
+      const row = member.box;
+      if (row === void 0) continue;
+      let best;
+      let bestArea = 0;
+      for (const line of model) {
+        const owner = taken.get(line.id);
+        if (owner !== void 0 && owner !== household.key) continue;
+        const area = overlap(row, line);
+        if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
+          best = line;
+          bestArea = area;
+        }
+      }
+      let key;
+      if (best === void 0) {
+        key = `r-${member.key}`;
+        lines.push({ key, box: row });
+      } else {
+        key = `m${String(best.id)}`;
+        if (!taken.has(best.id)) {
+          taken.set(best.id, household.key);
+          lines.push({ key, segment: best.id });
+        }
+      }
+      if (!own.includes(key)) own.push(key);
+      member.line = key;
+      delete member.box;
+    }
+    if (own.length > 0) household.lines = own;
+    delete household.box;
+  }
+  for (const doubt of doubts) delete doubt.box;
+  return lines;
+}
 var ROW_HEIGHT = 92;
 function fail(line, message) {
   throw new Error(`line ${String(line)}: ${message}`);
@@ -385,9 +435,12 @@ function compactToReading(text, options) {
     }
   });
   if (scan === void 0 || year === void 0) throw new Error("`scan` and `year` are required");
+  const model = options.markup?.(scan) ?? [];
+  const lines = model.length === 0 ? [] : bindToMarkup(households, doubts, model);
   const reading = {
     scan,
     year,
+    ...lines.length === 0 ? {} : { lines },
     places,
     households,
     doubts,
@@ -613,6 +666,57 @@ function readingOrder(a, b) {
   return a.shape.y0 - b.shape.y0 || a.shape.x0 - b.shape.x0 || a.id - b.id;
 }
 
+// src/indexing/placement.ts
+function readsMarkup(reading) {
+  return reading.lines.some((line) => line.segment !== void 0) || reading.households.some((household) => household.lines !== void 0) || reading.events.some((event) => event.lines !== void 0);
+}
+function legacyPlacer(db, scanId, runId) {
+  const markup = new ReadingMarkup(db, scanId, runId);
+  const rect = (box) => markup.rect(box);
+  const lineOf = (key) => markup.lineKey(key);
+  const personBoxes = /* @__PURE__ */ new Map();
+  return {
+    scanAttribute: (box) => markup.segment("attribute", rect(box), null),
+    line(line) {
+      if (line.segment !== void 0) throw new Error("unreachable: a line of the markup");
+      if (line.text === void 0) {
+        throw new Error(
+          `line \xAB${line.key}\xBB has no text: only a line of the markup (\`segment\`) may have none`
+        );
+      }
+      markup.line(line.key, line.text, rect(line.box));
+    },
+    place: (place) => markup.segment("place", rect(place.box), lineOf(place.line)),
+    group(group) {
+      const groupBox = rect(group.box);
+      const groupLine = lineOf(group.line);
+      return {
+        member(member) {
+          const memberBox = rect(member.box) ?? groupBox;
+          const memberLine = lineOf(member.line) ?? groupLine;
+          personBoxes.set(member.key, memberBox);
+          return {
+            person: () => markup.segment("person", memberBox, memberLine),
+            attribute: (box) => markup.segment("attribute", rect(box) ?? memberBox, null),
+            namePart: (_kind, box) => markup.segment("name_mention", rect(box) ?? memberBox, memberLine)
+          };
+        },
+        event: () => markup.segment("event", groupBox, groupLine),
+        eventAttribute: (box) => markup.segment("attribute", rect(box) ?? groupBox, null),
+        tie: (tie) => markup.segment("tie", rect(tie.box) ?? groupBox, lineOf(tie.line) ?? groupLine)
+      };
+    },
+    doubt: (doubt) => markup.segment(
+      "doubt",
+      rect(doubt.box) ?? (doubt.person === void 0 ? null : personBoxes.get(doubt.person) ?? null),
+      null
+    ),
+    finish: () => {
+      markup.finish();
+    }
+  };
+}
+
 // src/indexing/ingest.ts
 function birthRange(year, age) {
   return { from: year - age - 1, to: year - age };
@@ -641,7 +745,8 @@ function groupsOf(reading) {
     ties: household.ties,
     continues: household.continues,
     box: household.box,
-    line: household.line
+    line: household.line,
+    lines: household.lines
   }));
   const events = reading.events.map((event) => ({
     kind: "event",
@@ -657,7 +762,8 @@ function groupsOf(reading) {
     ties: event.ties,
     continues: void 0,
     box: event.box,
-    line: event.line
+    line: event.line,
+    lines: event.lines
   }));
   return [...households, ...events];
 }
@@ -724,8 +830,7 @@ function writeReading(db, runId, reading) {
       scanId
     );
   }
-  const markup = new ReadingMarkup(db, scanId, runId);
-  const boxId = (box) => markup.rect(box);
+  const placer = readsMarkup(reading) ? markupPlacer(db, scanId, runId, reading) : legacyPlacer(db, scanId, runId);
   const counts = {
     lines: 0,
     places: 0,
@@ -737,29 +842,21 @@ function writeReading(db, runId, reading) {
     dictionary: 0,
     attributes: 0
   };
-  const addAttributes = (owner, ownerId, attributes, fallbackBox) => {
+  const addAttributes = (owner, ownerId, attributes, segmentOf) => {
     for (const attribute of attributes) {
       insert(
         db,
         `insert into attribute (run_id, scan_id, segment_id, type, ${owner}, value) values (?, ?, ?, ?, ?, ?)`,
-        [
-          runId,
-          scanId,
-          markup.segment("attribute", boxId(attribute.box) ?? fallbackBox, null),
-          attribute.type,
-          ownerId ?? 1,
-          attribute.value
-        ]
+        [runId, scanId, segmentOf(attribute.box), attribute.type, ownerId ?? 1, attribute.value]
       );
       counts.attributes += 1;
     }
   };
-  addAttributes("on_scan", void 0, reading.scan_attributes, null);
+  addAttributes("on_scan", void 0, reading.scan_attributes, (box) => placer.scanAttribute(box));
   for (const line of reading.lines) {
-    markup.line(line.key, line.text, boxId(line.box));
+    placer.line(line);
     counts.lines += 1;
   }
-  const lineOf = (key) => markup.lineKey(key);
   const placeIds = /* @__PURE__ */ new Map();
   for (const place of reading.places) {
     if (placeIds.has(place.key)) throw new Error(`duplicate place key \xAB${place.key}\xBB`);
@@ -768,19 +865,12 @@ function writeReading(db, runId, reading) {
       insert(
         db,
         "insert into place (run_id, scan_id, segment_id, name, type) values (?, ?, ?, ?, ?)",
-        [
-          runId,
-          scanId,
-          markup.segment("place", boxId(place.box), lineOf(place.line)),
-          place.name,
-          place.type ?? null
-        ]
+        [runId, scanId, placer.place(place), place.name, place.type ?? null]
       )
     );
     counts.places += 1;
   }
   const personIds = /* @__PURE__ */ new Map();
-  const personBoxes = /* @__PURE__ */ new Map();
   const groups = groupsOf(reading);
   for (const group of groups) {
     const mains = group.members.filter((member) => member.main);
@@ -792,15 +882,20 @@ function writeReading(db, runId, reading) {
         continued === void 0 ? `${what} \xAB${group.key}\xBB must have exactly one ${who}, has ${String(mains.length)}` : `${what} \xAB${group.key}\xBB continues another one and must have no ${who}`
       );
     }
-    const groupBox = boxId(group.box);
-    const groupLine = lineOf(group.line);
+    const at = placer.group({
+      kind: group.kind,
+      key: group.key,
+      box: group.box,
+      line: group.line,
+      lines: group.lines,
+      continues: continued !== void 0
+    });
     const eventYear = group.date === void 0 ? reading.year : Number(group.date.slice(0, 4));
     const memberIds = /* @__PURE__ */ new Map();
     for (const { member, place } of group.members) {
       if (personIds.has(member.key)) throw new Error(`duplicate person key \xAB${member.key}\xBB`);
       const birth = typeof member.age === "number" ? birthRange(eventYear, member.age) : void 0;
-      const memberBox = boxId(member.box) ?? groupBox;
-      const memberLine = lineOf(member.line) ?? groupLine;
+      const memberAt = at.member(member);
       const id = insert(
         db,
         `insert into person (run_id, scan_id, segment_id, gender, given, patronymic, surname,
@@ -809,7 +904,7 @@ function writeReading(db, runId, reading) {
         [
           runId,
           scanId,
-          markup.segment("person", memberBox, memberLine),
+          memberAt.person(),
           member.gender ?? null,
           member.given ?? null,
           member.patronymic ?? null,
@@ -821,9 +916,8 @@ function writeReading(db, runId, reading) {
           place === void 0 ? null : lookup(placeIds, place, "place")
         ]
       );
-      addAttributes("person_id", id, member.attributes, memberBox);
+      addAttributes("person_id", id, member.attributes, (box) => memberAt.attribute(box));
       personIds.set(member.key, id);
-      personBoxes.set(member.key, memberBox);
       memberIds.set(member.key, id);
       counts.persons += 1;
       for (const [kind, text, partBox] of [
@@ -836,14 +930,7 @@ function writeReading(db, runId, reading) {
           db,
           `insert into name_mention (run_id, scan_id, segment_id, person_id, kind, text)
            values (?, ?, ?, ?, ?, ?)`,
-          [
-            runId,
-            scanId,
-            markup.segment("name_mention", boxId(partBox) ?? memberBox, memberLine),
-            id,
-            kind,
-            text
-          ]
+          [runId, scanId, memberAt.namePart(kind, partBox), id, kind, text]
         );
         counts.nameMentions += 1;
       }
@@ -863,7 +950,7 @@ function writeReading(db, runId, reading) {
         [
           runId,
           scanId,
-          markup.segment("event", groupBox, groupLine),
+          at.event(),
           group.type,
           lookup(memberIds, main2.member.key, "person"),
           eventYear,
@@ -882,7 +969,7 @@ function writeReading(db, runId, reading) {
     for (const id of memberIds.values()) {
       db.prepare("update person set event_id = ? where id = ?").run(eventId, id);
     }
-    addAttributes("event_id", eventId, group.attributes, groupBox);
+    addAttributes("event_id", eventId, group.attributes, (box) => at.eventAttribute(box));
     const tieEnd = (ref) => {
       if (ref === "@head" || ref === "@spouse") {
         if (continued === void 0) throw new Error(`\xAB${ref}\xBB is only for a continued household`);
@@ -901,7 +988,7 @@ function writeReading(db, runId, reading) {
         [
           runId,
           scanId,
-          markup.segment("tie", boxId(tie.box) ?? groupBox, lineOf(tie.line) ?? groupLine),
+          at.tie(tie),
           tieEnd(tie.person),
           tieEnd(tie.other),
           tie.type,
@@ -934,11 +1021,7 @@ function writeReading(db, runId, reading) {
       [
         runId,
         scanId,
-        markup.segment(
-          "doubt",
-          boxId(doubt.box) ?? (doubt.person === void 0 ? null : personBoxes.get(doubt.person) ?? null),
-          null
-        ),
+        placer.doubt(doubt),
         doubt.element,
         doubt.person === void 0 ? null : lookup(personIds, doubt.person, "person"),
         doubt.place === void 0 ? null : lookup(placeIds, doubt.place, "place"),
@@ -950,7 +1033,7 @@ function writeReading(db, runId, reading) {
     );
     counts.doubts += 1;
   }
-  markup.finish();
+  placer.finish();
   const dictionarySkipped = [];
   for (const entry of reading.dictionary) {
     const existing = selectRows(
@@ -1361,7 +1444,9 @@ function main(argv) {
         [runId, gender]
       )[0]?.n ?? 0;
       const { reading, summary } = compactToReading(readFileSync(file, "utf8"), {
-        start: { m: counter("male"), f: counter("female") }
+        start: { m: counter("male"), f: counter("female") },
+        // A scan marked up by the model: the rows of the persons go onto its lines.
+        markup: (scan) => modelLines(db, scan)
       });
       const result = ingestReading(db, runId, reading);
       console.log(JSON.stringify({ summary, result }));

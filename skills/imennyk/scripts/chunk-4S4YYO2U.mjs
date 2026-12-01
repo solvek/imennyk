@@ -32,20 +32,27 @@ function fractionText(millionths) {
   return `0.${String(millionths).padStart(6, "0").replace(/0+$/, "")}`;
 }
 function rectShape(rect, width, height) {
+  return frameShape(rectMillionths(rect, width, height));
+}
+function rectMillionths(rect, width, height) {
   if (rect.x + rect.w > width || rect.y + rect.h > height) {
     throw new Error("box is outside of the scan");
   }
-  const mx0 = toMillionths(rect.x, width);
-  const my0 = toMillionths(rect.y, height);
-  const mx1 = toMillionths(rect.x + rect.w, width);
-  const my1 = toMillionths(rect.y + rect.h, height);
-  const [fx0, fy0, fx1, fy1] = [mx0, my0, mx1, my1].map(fractionText);
+  return {
+    x0: toMillionths(rect.x, width),
+    y0: toMillionths(rect.y, height),
+    x1: toMillionths(rect.x + rect.w, width),
+    y1: toMillionths(rect.y + rect.h, height)
+  };
+}
+function frameShape(frame) {
+  const [fx0, fy0, fx1, fy1] = [frame.x0, frame.y0, frame.x1, frame.y1].map(fractionText);
   return {
     polygon: `[[${String(fx0)},${String(fy0)}],[${String(fx1)},${String(fy0)}],[${String(fx1)},${String(fy1)}],[${String(fx0)},${String(fy1)}]]`,
-    x0: mx0 / MILLION,
-    y0: my0 / MILLION,
-    x1: mx1 / MILLION,
-    y1: my1 / MILLION
+    x0: frame.x0 / MILLION,
+    y0: frame.y0 / MILLION,
+    x1: frame.x1 / MILLION,
+    y1: frame.y1 / MILLION
   };
 }
 function framePixels(frame, width, height) {
@@ -58,5 +65,7 @@ export {
   layoutOriginOf,
   fractionText,
   rectShape,
+  rectMillionths,
+  frameShape,
   framePixels
 };
