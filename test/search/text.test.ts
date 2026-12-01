@@ -27,6 +27,7 @@ describe("skeleton", () => {
     ["Гнат", "Hnat", "Gnat"],
     ["Ілля", "Илья", "Ilja", "Ilya"],
     ["Федоръ", "Ѳедор", "Fedor"],
+    ["Семен", "Сѣменъ", "Semen"],
     ["Андрієвич", "Андреевич"],
   ])("folds %s and its spellings into one skeleton", (...spellings) => {
     expect(new Set(spellings.map(skel)).size).toBe(1);
