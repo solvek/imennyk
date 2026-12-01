@@ -10,6 +10,7 @@ import { credentialsPath } from "./credentials.ts";
 import { PredokError } from "./errors.ts";
 import { fileCredentialStore } from "./file-store.ts";
 import { DEFAULT_MCP_URL } from "./discovery.ts";
+import { dictionaryCommand } from "./commands/dictionary.ts";
 import { packCommand } from "./commands/pack.ts";
 import { loginCommand, logoutCommand, statusCommand } from "./commands/session.ts";
 import { submitCommand } from "./commands/submit.ts";
@@ -33,6 +34,7 @@ const COMMANDS: Readonly<Record<string, CommandSpec>> = {
   pack: packCommand,
   submit: submitCommand,
   units: unitsCommand,
+  dictionary: dictionaryCommand,
 };
 
 const USAGE = `usage: imennyk <command> [options]
@@ -43,6 +45,8 @@ const USAGE = `usage: imennyk <command> [options]
   pack <case>                        check a bank at home and build the package for Predok
   submit <package>                   send a package: the terms, the file, the confirmation
   units                              the state of units, the chart rows, your submissions
+  dictionary pull <case> <place>     take the dictionary snapshots of a place of Predok for a case
+  dictionary list <case>             the dictionary snapshots of a case
 options for every command:
   --json        one JSON object on stdout, the human text on stderr
   -h, --help    this help

@@ -101,11 +101,20 @@ function alignMember(member: Member, surnames: readonly string[], doubts: Doubt[
   return { ...member, surname: corrected };
 }
 
-/** Surnames already in the bank: the dictionary of the case and the surnames read so far. */
+/**
+ * Surnames already known: the dictionary of the case, the forms of the base dictionary under it,
+ * and the surnames read so far.
+ */
 export function surnamesOf(hints: CaseHints): string[] {
   const found: string[] = [];
   for (const entry of hints.dictionary) {
     if (entry.kind !== "surname") continue;
+    // From a snapshot of Predok only the form: its spellings are close to it and to each other, so
+    // they would make every correction ambiguous; a spelling read is corrected to the form.
+    if (entry.origin === "predok") {
+      found.push(entry.canon ?? entry.word);
+      continue;
+    }
     found.push(entry.word);
     if (entry.canon !== null) found.push(entry.canon);
   }

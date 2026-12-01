@@ -1,6 +1,8 @@
 // Writes the reading of one scan into the case database, in one transaction.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import type { BaseDictionary } from "../dictionary/base.ts";
+import { mapPlaces } from "../dictionary/bank.ts";
 import { inTransaction, selectRows } from "./db.ts";
 import { type Reading, readingSchema } from "./reading.ts";
 import { ReadingMarkup, type RectHandle } from "./reading-markup.ts";
@@ -27,6 +29,13 @@ export interface IngestResult {
   /** Words offered with a `canon` that differs from the one already in the dictionary. */
   readonly dictionarySkipped: readonly DictionarySkip[];
   readonly attributes: number;
+  /** Places that got the id of Predok from the base dictionary; only when a base was given. */
+  readonly placesMapped?: number;
+}
+
+export interface IngestOptions {
+  /** The base dictionary of the case (the snapshots of Predok): places matched in it get its id. */
+  readonly base?: BaseDictionary;
 }
 
 /** Birth range of a person who is `age` full years old in the document of `year`. */
@@ -166,9 +175,28 @@ function insert(db: DatabaseSync, sql: string, params: (string | number | null)[
  * Validates `input` and writes it as the reading of run `runId`. Nothing is written when the
  * input is invalid or refers to something that does not exist.
  */
-export function ingestReading(db: DatabaseSync, runId: number, input: unknown): IngestResult {
+export function ingestReading(
+  db: DatabaseSync,
+  runId: number,
+  input: unknown,
+  options: IngestOptions = {},
+): IngestResult {
   const reading: Reading = readingSchema.parse(input);
-  return inTransaction(db, () => writeReading(db, runId, reading));
+  const base = options.base;
+  return inTransaction(db, () => {
+    const result = writeReading(db, runId, reading);
+    if (base === undefined) return result;
+    const scan = selectRows(
+      db,
+      z.object({ id: z.number() }),
+      "select id from scan where name = ?",
+      [reading.scan],
+    )[0];
+    return {
+      ...result,
+      placesMapped: scan === undefined ? 0 : mapPlaces(db, base, runId, scan.id),
+    };
+  });
 }
 
 function writeReading(db: DatabaseSync, runId: number, reading: Reading): IngestResult {

@@ -8,6 +8,12 @@ import {
   startRun
 } from "./chunk-PZUTCRRC.mjs";
 import {
+  caseSnapshotStore,
+  ddbNumber,
+  parseSnapshot,
+  pullIndex
+} from "./chunk-I24WJNKJ.mjs";
+import {
   creditPath,
   readOperator,
   requireOperator,
@@ -35,6 +41,158 @@ var import_yaml = __toESM(require_dist(), 1);
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+
+// src/read/dictionary.ts
+function foldName(value) {
+  return value.normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").replace(/['’ʼ`\- ]/gu, "").toLowerCase();
+}
+
+// src/dictionary/bank.ts
+var placeRow = external_exports.object({ id: external_exports.number(), name: external_exports.string(), type: external_exports.string().nullable() });
+var canonRow = external_exports.object({ canon: external_exports.string() });
+function matchPlace(base, name, type, canon) {
+  const keys = /* @__PURE__ */ new Set([foldName(name)]);
+  if (canon !== null) keys.add(foldName(canon));
+  const hits = base.places.filter(
+    (place) => (type === null || place.type === null || place.type === type) && [place.form, ...place.variants].some((word) => keys.has(foldName(word)))
+  );
+  return hits.length === 1 ? hits[0] : void 0;
+}
+function mapPlaces(db, base, runId, scanId) {
+  if (base.places.length === 0) return 0;
+  const places = selectRows(
+    db,
+    placeRow,
+    `select id, name, type from place p
+      where run_id = ? and scan_id = ?
+        and not exists (select 1 from ddb_map m where m.kind = 'place' and m.local_id = p.id)
+      order by id`,
+    [runId, scanId]
+  );
+  let mapped = 0;
+  for (const place of places) {
+    const canon = selectRows(
+      db,
+      canonRow,
+      "select canon from dict_entry where kind = 'place' and word = ? and canon is not null",
+      [place.name]
+    )[0]?.canon ?? null;
+    const hit = matchPlace(base, place.name, place.type, canon);
+    const number = hit === void 0 ? void 0 : ddbNumber(hit.id);
+    if (number === void 0) continue;
+    db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('place', ?, ?)").run(
+      place.id,
+      number
+    );
+    mapped += 1;
+  }
+  return mapped;
+}
+function localByNumber(db, kind, number) {
+  return selectRows(
+    db,
+    external_exports.object({ local_id: external_exports.number() }),
+    "select local_id from ddb_map where kind = ? and ddb_id = ? order by local_id",
+    [kind, number]
+  )[0]?.local_id;
+}
+function adoptSource(db, base, id) {
+  const source = base.sources.find((candidate) => candidate.id === id);
+  if (source === void 0)
+    throw new Error(`no source ${id} in the dictionary snapshots of the case`);
+  const sourceNumber = ddbNumber(source.id);
+  if (sourceNumber === void 0) throw new Error(`not a public id of a source: ${id}`);
+  const known = localByNumber(db, "source", sourceNumber);
+  if (known !== void 0) {
+    const repo = selectRows(
+      db,
+      external_exports.object({ repo_id: external_exports.number().nullable() }),
+      "select repo_id from source where id = ?",
+      [known]
+    )[0];
+    return { source: known, repository: repo?.repo_id ?? null, added: false };
+  }
+  let repositoryId = null;
+  const repository = source.repository === null ? void 0 : base.repositories.find((candidate) => candidate.id === source.repository);
+  const repositoryNumber = repository === void 0 ? void 0 : ddbNumber(repository.id);
+  if (repository !== void 0 && repositoryNumber !== void 0) {
+    repositoryId = localByNumber(db, "repository", repositoryNumber) ?? null;
+    if (repositoryId === null) {
+      repositoryId = Number(
+        db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(repository.type ?? "other", repository.form, repository.abbr, repository.url).lastInsertRowid
+      );
+      db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
+        repositoryId,
+        repositoryNumber
+      );
+    }
+  }
+  const sourceId = Number(
+    db.prepare(
+      `insert into source (repo_id, type, period_from, period_to, title, callno, url)
+         values (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      repositoryId,
+      source.type ?? "other",
+      source.period?.[0] ?? null,
+      source.period?.[1] ?? null,
+      source.form,
+      source.callno,
+      source.url
+    ).lastInsertRowid
+  );
+  db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('source', ?, ?)").run(
+    sourceId,
+    sourceNumber
+  );
+  return { source: sourceId, repository: repositoryId, added: true };
+}
+
+// src/dictionary/base.ts
+function storedSnapshots(store) {
+  const index = pullIndex(store);
+  return Object.keys(index.pulls).toSorted().flatMap((key) => {
+    const entry = index.pulls[key];
+    if (entry === void 0 || !store.has(entry.file)) return [];
+    return [parseSnapshot(store.read(entry.file))];
+  });
+}
+function baseOf(snapshots) {
+  const surnames = /* @__PURE__ */ new Map();
+  const places = /* @__PURE__ */ new Map();
+  const repositories = /* @__PURE__ */ new Map();
+  const sources = /* @__PURE__ */ new Map();
+  for (const snapshot of snapshots) {
+    for (const surname of snapshot.surnames) {
+      const known = surnames.get(surname.form);
+      surnames.set(
+        surname.form,
+        known === void 0 ? surname : {
+          form: surname.form,
+          variants: [.../* @__PURE__ */ new Set([...known.variants, ...surname.variants])],
+          n: known.n + surname.n,
+          places: [.../* @__PURE__ */ new Set([...known.places, ...surname.places])]
+        }
+      );
+    }
+    for (const place of snapshot.places) if (!places.has(place.id)) places.set(place.id, place);
+    for (const repository of snapshot.repositories) {
+      if (!repositories.has(repository.id)) repositories.set(repository.id, repository);
+    }
+    for (const source of snapshot.sources) {
+      if (!sources.has(source.id)) sources.set(source.id, source);
+    }
+  }
+  return {
+    surnames: [...surnames.values()],
+    places: [...places.values()],
+    repositories: [...repositories.values()],
+    sources: [...sources.values()]
+  };
+}
+function loadBase(store) {
+  return baseOf(storedSnapshots(store));
+}
 
 // src/indexing/dump.ts
 import { DatabaseSync } from "node:sqlite";
@@ -77,9 +235,29 @@ var dictionaryRow = external_exports.object({
   note: external_exports.string().nullable()
 });
 var nameRow = external_exports.object({ text: external_exports.string(), count: external_exports.number() });
+function baseHints(base, kind) {
+  const hints = [];
+  const add = (hintKind, form, variants, note) => {
+    hints.push({ kind: hintKind, word: form, canon: null, note, origin: "predok" });
+    for (const variant of variants) {
+      if (variant !== form) {
+        hints.push({ kind: hintKind, word: variant, canon: form, note, origin: "predok" });
+      }
+    }
+  };
+  if (kind === void 0 || kind === "surname") {
+    for (const surname of base.surnames) add("surname", surname.form, surname.variants, "\u041F\u0440\u0435\u0434\u043E\u043A");
+  }
+  if (kind === void 0) {
+    for (const place of base.places) {
+      add("place", place.form, place.variants, `\u041F\u0440\u0435\u0434\u043E\u043A ${place.id} ${place.type ?? ""}`.trim());
+    }
+  }
+  return hints;
+}
 function caseHints(db, options = {}) {
   const kinds = options.kind === void 0 ? NAME_KINDS : [options.kind];
-  const dictionary = selectRows(
+  const own = selectRows(
     db,
     dictionaryRow,
     `select kind, word, canon, note from dict_entry
@@ -97,6 +275,16 @@ function caseHints(db, options = {}) {
       ).map((row) => ({ kind, text: row.text, count: row.count }))
     )
   );
+  const taken = new Set(own.map((entry) => `${entry.kind}	${entry.word}`));
+  const below = options.base === void 0 ? [] : baseHints(options.base, options.kind);
+  const seen = /* @__PURE__ */ new Set();
+  const dictionary = [...own];
+  for (const entry of below) {
+    const key = `${entry.kind}	${entry.word}`;
+    if (taken.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    dictionary.push(entry);
+  }
   return { dictionary, names };
 }
 var KIND_TITLES = {
@@ -700,9 +888,23 @@ function findHousehold(db, from) {
 function insert(db, sql, params) {
   return Number(db.prepare(sql).run(...params).lastInsertRowid);
 }
-function ingestReading(db, runId, input) {
+function ingestReading(db, runId, input, options = {}) {
   const reading = readingSchema.parse(input);
-  return inTransaction(db, () => writeReading(db, runId, reading));
+  const base = options.base;
+  return inTransaction(db, () => {
+    const result = writeReading(db, runId, reading);
+    if (base === void 0) return result;
+    const scan = selectRows(
+      db,
+      external_exports.object({ id: external_exports.number() }),
+      "select id from scan where name = ?",
+      [reading.scan]
+    )[0];
+    return {
+      ...result,
+      placesMapped: scan === void 0 ? 0 : mapPlaces(db, base, runId, scan.id)
+    };
+  });
 }
 function writeReading(db, runId, reading) {
   const scan = selectRows(db, external_exports.object({ id: external_exports.number() }), "select id from scan where name = ?", [
@@ -1237,6 +1439,9 @@ var USAGE = `usage: indexing <command> <case> [options]
   ingest <run id> <reading.json>      write the reading of one scan
   sample <run id>                     build (once per run) and print the sample of its surname places
   hints [--kind given|patronymic|surname]   print the dictionary and the names already read in this case
+                                      (under it the snapshots of Predok in <case>/dictionaries/, if any)
+  source <S\u2026>                         add a source of the dictionary snapshots of the case (and its
+                                      repository) to the bank with its id of Predok; print its local id
   run-report <run id>                 print what the bank says about the run (counts, error rate)
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
@@ -1302,6 +1507,7 @@ function main(argv) {
   const location = localCase(caseDir, here);
   const db = openCaseDb(location.bank);
   const seed = location.key;
+  const base = () => loadBase(caseSnapshotStore(location.dir));
   switch (command) {
     case "init":
       db.prepare("insert or ignore into meta (key, value) values ('sample_seed', ?)").run(seed);
@@ -1333,7 +1539,8 @@ function main(argv) {
           ingestReading(
             db,
             Number(requireArg(arg, "run id")),
-            readJson(requireArg(file, "reading.json"))
+            readJson(requireArg(file, "reading.json")),
+            { base: base() }
           )
         )
       );
@@ -1363,7 +1570,7 @@ function main(argv) {
       const { reading, summary } = compactToReading(readFileSync(file, "utf8"), {
         start: { m: counter("male"), f: counter("female") }
       });
-      const result = ingestReading(db, runId, reading);
+      const result = ingestReading(db, runId, reading, { base: base() });
       console.log(JSON.stringify({ summary, result }));
       return;
     }
@@ -1376,7 +1583,14 @@ function main(argv) {
     }
     case "hints": {
       const kind = parseNameKind(values.kind);
-      process.stdout.write(formatHints(caseHints(db, kind === void 0 ? {} : { kind })));
+      process.stdout.write(
+        formatHints(caseHints(db, kind === void 0 ? { base: base() } : { kind, base: base() }))
+      );
+      return;
+    }
+    case "source": {
+      const adopted = adoptSource(db, base(), requireArg(arg, "source id (S\u2026)"));
+      console.log(JSON.stringify(adopted));
       return;
     }
     case "households":
