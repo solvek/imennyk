@@ -125,6 +125,34 @@ export function refreshTokens(
   });
 }
 
+/**
+ * Revokes a refresh token (RFC 7009): the server then ends the whole grant. An answer other than
+ * 200 is an error; the token never goes into the message.
+ */
+export async function revokeRefreshToken(
+  fetchFn: Fetch,
+  revocationEndpoint: string,
+  refreshToken: string,
+  clientId: string,
+): Promise<void> {
+  const response = await send(fetchFn, revocationEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({
+      token: refreshToken,
+      token_type_hint: "refresh_token",
+      client_id: clientId,
+    }).toString(),
+  });
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new PredokError(
+      "failed",
+      `сервер входу не відкликав дозвіл (HTTP ${String(response.status)})`,
+    );
+  }
+}
+
 async function tokenRequest(
   fetchFn: Fetch,
   tokenEndpoint: string,

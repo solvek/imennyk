@@ -71,6 +71,13 @@ async function run(
     },
     env: { HOME: home, XDG_CONFIG_HOME: config, IMENNYK_PREDOK_MCP: options.envMcp ?? predok.mcp },
     home,
+    cwd: workspace,
+    interactive: false,
+    ask: () => Promise.reject(new Error("no terminal in this test")),
+    workspace: (explicit) => {
+      const root = findWorkspaceRoot({ start: workspace, env: {}, explicit, exists: existsSync });
+      return root === undefined ? undefined : loadWorkspace(root, home);
+    },
     workspaceMcp: () => {
       const root = findWorkspaceRoot({ start: workspace, env: {}, exists: existsSync });
       return root === undefined ? undefined : loadWorkspace(root, home).config.predok?.mcp;
@@ -115,7 +122,14 @@ describe("imennyk CLI", () => {
     });
 
     const logout = await run(["logout", "--json"]);
-    expect(json(logout.stdout)).toEqual({ logged_out: true, removed: true, credentials });
+    // This fake server has no revocation address, so the grant is not revoked and the person is told.
+    expect(json(logout.stdout)).toEqual({
+      logged_out: true,
+      removed: true,
+      revoked: false,
+      revoke_failed: "Предок не має адреси для відкликання",
+      credentials,
+    });
     expect(logout.stderr).toContain("refresh-токена");
 
     const after = await run(["status", "--json"]);

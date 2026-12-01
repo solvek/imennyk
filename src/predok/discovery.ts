@@ -18,6 +18,8 @@ export interface PredokEndpoints {
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
   readonly registrationEndpoint: string;
+  /** Where a refresh token is revoked (RFC 7009), when the server says. */
+  readonly revocationEndpoint?: string;
 }
 
 const ResourceDocument = z.object({
@@ -30,6 +32,7 @@ const ServerDocument = z.object({
   authorization_endpoint: z.url(),
   token_endpoint: z.url(),
   registration_endpoint: z.url().optional(),
+  revocation_endpoint: z.url().optional(),
   code_challenge_methods_supported: z.array(z.string()).optional(),
 });
 
@@ -75,6 +78,9 @@ export async function discover(mcp: string, fetchFn: Fetch): Promise<PredokEndpo
     authorizationEndpoint: server.authorization_endpoint,
     tokenEndpoint: server.token_endpoint,
     registrationEndpoint: server.registration_endpoint,
+    ...(server.revocation_endpoint === undefined
+      ? {}
+      : { revocationEndpoint: server.revocation_endpoint }),
   };
 }
 

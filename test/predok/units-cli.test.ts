@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { freshSubmissions } from "./fake-predok.ts";
+import { jsonOf, type Machine, startMachine } from "./harness.ts";
+
+let m: Machine;
+beforeEach(async () => {
+  m = await startMachine();
+  m.predok.submissions = freshSubmissions();
+});
+afterEach(async () => {
+  await m.close();
+});
+
+const POINTS = {
+  limit: 1000,
+  limit_left: 660,
+  saved: 1180,
+  period_started_at: "2026-11-14T08:12:40Z",
+  renews_at: "2026-12-14T08:12:40Z",
+  warning: false,
+  awards_enabled: false,
+  page: "https://example.org/uk/account",
+};
+const UNITS = {
+  points: POINTS,
+  days: [
+    {
+      date: "2026-11-29",
+      spent_limit: 40,
+      spent_saved: 0,
+      available: 1840,
+      events: [{ kind: "gift", amount: 100, label: "Подаровано" }],
+    },
+  ],
+  submissions: [
+    {
+      id: 12,
+      kind: "bank",
+      state: "accepted",
+      sent_at: "2026-11-27T10:00:00Z",
+      title: "ВОА 1-77-1234",
+      units: 1604,
+    },
+    {
+      id: 13,
+      kind: "bank",
+      state: "received",
+      sent_at: "2026-11-28T10:00:00Z",
+      title: "ВОА 1-77-1235",
+    },
+  ],
+};
+
+describe("imennyk units", () => {
+  it("prints the text of Predok and the submissions, and gives the three parts with --json", async () => {
+    await m.login();
+    m.predok.tool = (name) => ({
+      content: [{ type: "text", text: "Місячний ліміт: лишилось 660 з 1 000 юнітів." }],
+      structuredContent: name === "units" ? UNITS : {},
+    });
+    const human = await m.run(["units", "--days"]);
+    expect(human.code).toBe(0);
+    expect(human.stdout).toContain("Місячний ліміт: лишилось 660 з 1 000 юнітів.");
+    expect(human.stdout).toContain("№12 bank accepted 2026-11-27 ВОА 1-77-1234");
+    expect(human.stdout).toContain("нараховано юнітів: 1604");
+    expect(human.stdout).toContain("№13 bank received");
+    expect(human.stdout).toContain("2026-11-29");
+
+    const json = await m.run(["units", "--json"]);
+    expect(json.code).toBe(0);
+    expect(jsonOf(json.stdout)).toEqual(UNITS);
+    expect(json.stderr).toContain("Місячний ліміт");
+  });
+
+  it("says nothing about earning units of its own: only what the text of Predok says", async () => {
+    await m.login();
+    m.predok.tool = () => ({
+      content: [{ type: "text", text: "Накопичено: 1 180 юнітів." }],
+      structuredContent: UNITS,
+    });
+    const result = await m.run(["units", "--days"]);
+    expect(result.stdout).not.toMatch(/заробити|нарахуван.*за внес/u);
+  });
+
+  it("prints the refusal of Predok as it is, with the exit code 4", async () => {
+    await m.login();
+    const refusal = { reason: "points", tool: "units", cost: 5, retry: false };
+    m.predok.tool = () => ({
+      content: [{ type: "text", text: "Запит не виконано: бракує юнітів." }],
+      structuredContent: { refusal, points: POINTS },
+      isError: true,
+    });
+    const result = await m.run(["units", "--json"]);
+    expect(result.code).toBe(4);
+    expect(jsonOf(result.stdout)).toEqual({
+      error: "points_refused",
+      message: "Запит не виконано: бракує юнітів.",
+      refusal,
+      points: POINTS,
+    });
+    expect(result.stderr).toContain("Запит не виконано: бракує юнітів.");
+    expect(m.predok.counts.toolCalls).toBe(1);
+  });
+
+  it("asks to log in when there is no login (exit code 3)", async () => {
+    const result = await m.run(["units", "--json"]);
+    expect(result.code).toBe(3);
+    expect(jsonOf(result.stdout)).toMatchObject({ error: "login_required" });
+  });
+
+  it("fails with 1 when the answer is not what the tool should give", async () => {
+    await m.login();
+    m.predok.tool = () => ({ content: [], structuredContent: { points: {} } });
+    expect((await m.run(["units"])).code).toBe(1);
+  });
+});
