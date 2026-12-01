@@ -1,6 +1,16 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
+  DICTIONARY_KINDS,
+  PLACE_ID,
+  caseSnapshotStore,
+  isDictionaryKind,
+  pairKey,
+  parseSnapshot,
+  pullIndex,
+  snapshotFile
+} from "./chunk-I24WJNKJ.mjs";
+import {
   readOperator
 } from "./chunk-TV2ZJPA2.mjs";
 import {
@@ -287,13 +297,589 @@ function trimSlash(text) {
   return text.endsWith("/") ? text.slice(0, -1) : text;
 }
 
+// src/predok/commands/dictionary.ts
+import { existsSync } from "node:fs";
+
+// src/dictionary/pull.ts
+import { createHash } from "node:crypto";
+var SnapshotMismatch = class extends Error {
+  name = "SnapshotMismatch";
+};
+var DictionaryLink = external_exports.object({
+  dictionary: external_exports.looseObject({
+    kind: external_exports.string(),
+    place: external_exports.string(),
+    version: external_exports.string().regex(/^[0-9A-Za-z]+$/u),
+    created_at: external_exports.string(),
+    count: external_exports.number().int().nonnegative(),
+    size: external_exports.number().int().nonnegative(),
+    sha256: external_exports.string().transform((value) => value.toLowerCase()).pipe(external_exports.string().regex(/^[0-9a-f]{64}$/u)),
+    url: external_exports.url(),
+    expires_at: external_exports.string().optional()
+  })
+});
+var KYIV_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Kyiv",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit"
+});
+function kyivDay(moment) {
+  return KYIV_DAY.format(moment);
+}
+async function pullSnapshot(input) {
+  const { store, place, kind } = input;
+  const key = pairKey(place, kind);
+  const today = kyivDay(input.now);
+  const before = pullIndex(store).pulls[key];
+  if (input.force !== true && before?.pulled_on === today && store.has(before.file)) {
+    return { status: "today", entry: before };
+  }
+  const { data } = await input.tool.callTool("dictionary", { place, kind }, DictionaryLink);
+  const link = data.dictionary;
+  if (link.kind !== kind || link.place.toUpperCase() !== place) {
+    throw new SnapshotMismatch(
+      `\u041F\u0440\u0435\u0434\u043E\u043A \u0434\u0430\u0432 \u0437\u043D\u0456\u043C\u043E\u043A ${link.place} ${link.kind} \u0437\u0430\u043C\u0456\u0441\u0442\u044C ${place} ${kind}`
+    );
+  }
+  const file = snapshotFile(place, kind, link.version);
+  let status2 = "kept";
+  if (!store.has(file)) {
+    const bytes = await input.download(link.url);
+    if (bytes.byteLength !== link.size) {
+      throw new SnapshotMismatch(
+        `\u0440\u043E\u0437\u043C\u0456\u0440 \u0437\u043D\u0456\u043C\u043A\u0430 ${String(bytes.byteLength)} \u0437\u0430\u043C\u0456\u0441\u0442\u044C ${String(link.size)}: \u0444\u0430\u0439\u043B \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E`
+      );
+    }
+    const sum = createHash("sha256").update(bytes).digest("hex");
+    if (sum !== link.sha256) {
+      throw new SnapshotMismatch("\u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C\u043D\u0430 \u0441\u0443\u043C\u0430 \u0437\u043D\u0456\u043C\u043A\u0430 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F: \u0444\u0430\u0439\u043B \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E");
+    }
+    const snapshot2 = parseSnapshot(bytes);
+    if (snapshot2.kind !== kind || snapshot2.place !== place || snapshot2.version !== link.version) {
+      throw new SnapshotMismatch("\u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A \u0437\u043D\u0456\u043C\u043A\u0430 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454 \u0437\u0430\u043F\u0438\u0442\u0443: \u0444\u0430\u0439\u043B \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E");
+    }
+    store.write(file, bytes);
+    status2 = "fetched";
+  }
+  const entry = {
+    place,
+    kind,
+    version: link.version,
+    created_at: link.created_at,
+    count: link.count,
+    size: link.size,
+    sha256: link.sha256,
+    file,
+    pulled_on: today
+  };
+  const index = pullIndex(store);
+  store.writeIndex({ version: 1, pulls: { ...index.pulls, [key]: entry } });
+  return { status: status2, entry };
+}
+
+// src/predok/io.ts
+import { parseArgs } from "node:util";
+
+// src/predok/oauth.ts
+var REGISTERED_REDIRECT_URI = "http://127.0.0.1/callback";
+var CLIENT_NAME = "Imennyk CLI";
+var OAuthError = class extends Error {
+  name = "OAuthError";
+  error;
+  constructor(error, description) {
+    super(description === void 0 ? error : `${error}: ${description}`);
+    this.error = error;
+  }
+};
+var Registration = external_exports.object({ client_id: external_exports.string().min(1) });
+var TokenResponse = external_exports.object({
+  access_token: external_exports.string().min(1),
+  token_type: external_exports.string().refine((type) => type.toLowerCase() === "bearer"),
+  expires_in: external_exports.number().int().positive(),
+  refresh_token: external_exports.string().min(1)
+});
+var ErrorResponse = external_exports.object({
+  error: external_exports.string().min(1),
+  error_description: external_exports.string().optional()
+});
+async function registerClient(fetchFn, registrationEndpoint) {
+  const response = await send(fetchFn, registrationEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      client_name: CLIENT_NAME,
+      redirect_uris: [REGISTERED_REDIRECT_URI],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"]
+    })
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new PredokError(
+      "failed",
+      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0437\u0430\u0440\u0435\u0454\u0441\u0442\u0440\u0443\u0432\u0430\u0432 \u043A\u043B\u0456\u0454\u043D\u0442\u0430 (HTTP ${String(response.status)})`
+    );
+  }
+  return (await readJson(response, Registration, "\u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430")).client_id;
+}
+function authorizationUrl(endpoint, request) {
+  const url = new URL(endpoint);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", request.clientId);
+  url.searchParams.set("redirect_uri", request.redirectUri);
+  url.searchParams.set("code_challenge", request.challenge);
+  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("state", request.state);
+  url.searchParams.set("resource", request.resource);
+  return url.toString();
+}
+function exchangeCode(fetchFn, tokenEndpoint, exchange) {
+  return tokenRequest(fetchFn, tokenEndpoint, {
+    grant_type: "authorization_code",
+    code: exchange.code,
+    code_verifier: exchange.verifier,
+    client_id: exchange.clientId,
+    redirect_uri: exchange.redirectUri,
+    resource: exchange.resource
+  });
+}
+function refreshTokens(fetchFn, tokenEndpoint, refreshToken, clientId) {
+  return tokenRequest(fetchFn, tokenEndpoint, {
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: clientId
+  });
+}
+async function revokeRefreshToken(fetchFn, revocationEndpoint, refreshToken, clientId) {
+  const response = await send(fetchFn, revocationEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({
+      token: refreshToken,
+      token_type_hint: "refresh_token",
+      client_id: clientId
+    }).toString()
+  });
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new PredokError(
+      "failed",
+      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0432 \u0434\u043E\u0437\u0432\u0456\u043B (HTTP ${String(response.status)})`
+    );
+  }
+}
+async function tokenRequest(fetchFn, tokenEndpoint, form) {
+  const response = await send(fetchFn, tokenEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams(form).toString()
+  });
+  if (response.status === 400 || response.status === 401) {
+    const error = await readJson(response, ErrorResponse, "\u0432\u0456\u0434\u043C\u043E\u0432\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443");
+    throw new OAuthError(error.error, error.error_description);
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new PredokError(
+      "failed",
+      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0438\u0434\u0430\u0432 \u0442\u043E\u043A\u0435\u043D (HTTP ${String(response.status)})`
+    );
+  }
+  const tokens = await readJson(response, TokenResponse, "\u0432\u0438\u0434\u0430\u0447\u0430 \u0442\u043E\u043A\u0435\u043D\u0430");
+  return {
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresIn: tokens.expires_in
+  };
+}
+
+// src/predok/client.ts
+var BUSY_RETRIES = 3;
+var BUSY_TEXTS = ["\u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0432\u0438\u043A\u043B\u0438\u043A\u0456\u0432", "Too many concurrent"];
+var RpcResponse = external_exports.union([
+  external_exports.object({ jsonrpc: external_exports.literal("2.0"), result: external_exports.unknown() }),
+  external_exports.object({
+    jsonrpc: external_exports.literal("2.0"),
+    error: external_exports.object({ code: external_exports.number(), message: external_exports.string() })
+  })
+]);
+var ToolCallResult = external_exports.object({
+  content: external_exports.array(external_exports.object({ type: external_exports.string(), text: external_exports.string().optional() })).default([]),
+  structuredContent: external_exports.unknown().optional(),
+  isError: external_exports.boolean().optional()
+});
+var Refusal = external_exports.object({
+  refusal: external_exports.object({ reason: external_exports.literal("points") }).loose(),
+  points: external_exports.record(external_exports.string(), external_exports.unknown())
+});
+var DictionaryLimit = external_exports.object({
+  dictionary_limit: external_exports.looseObject({ per_day: external_exports.number(), resets_at: external_exports.string() })
+});
+function createPredokClient(deps) {
+  let initialized = false;
+  let nextId = 1;
+  async function load() {
+    const stored = await deps.store.read();
+    if (stored.kind === "none") throw loginRequired("\u0432\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E");
+    if (stored.kind === "invalid") throw loginRequired(`\u0444\u0430\u0439\u043B ${deps.store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E`);
+    if (deps.mcp !== void 0 && deps.mcp !== stored.credentials.mcp) {
+      throw loginRequired(`\u0432\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${stored.credentials.mcp}, \u0430 \u043D\u0435 \u0434\u043B\u044F ${deps.mcp}`);
+    }
+    return stored.credentials;
+  }
+  function refresh(spent) {
+    return deps.store.withLock(async () => {
+      const current = await load();
+      if (current.refresh_token !== spent && accessFresh(current, deps.now())) return current;
+      let tokens;
+      try {
+        tokens = await refreshTokens(
+          deps.fetch,
+          current.token_endpoint,
+          current.refresh_token,
+          current.client_id
+        );
+      } catch (error) {
+        if (error instanceof OAuthError && error.error === "invalid_grant") {
+          throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0446\u0435\u0439 \u0432\u0445\u0456\u0434");
+        }
+        if (error instanceof OAuthError) {
+          throw new PredokError("failed", `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043E\u043D\u043E\u0432\u0438\u0432 \u0442\u043E\u043A\u0435\u043D (${error.error})`);
+        }
+        throw error;
+      }
+      const next = {
+        ...current,
+        refresh_token: tokens.refreshToken,
+        access_token: tokens.accessToken,
+        access_expires_at: new Date(deps.now().getTime() + tokens.expiresIn * 1e3).toISOString()
+      };
+      await deps.store.write(next);
+      return next;
+    });
+  }
+  async function authorized(attempt) {
+    let credentials = await load();
+    if (!accessFresh(credentials, deps.now()))
+      credentials = await refresh(credentials.refresh_token);
+    const first = await attempt(credentials);
+    if (first.status !== 401) return first;
+    await first.body?.cancel();
+    const second = await attempt(await refresh(credentials.refresh_token));
+    if (second.status !== 401) return second;
+    await second.body?.cancel();
+    throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0442\u043E\u043A\u0435\u043D");
+  }
+  async function rpc(method, params) {
+    const id = nextId++;
+    const response = await authorized(
+      (credentials) => send(deps.fetch, credentials.mcp, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${credentials.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": MCP_PROTOCOL_VERSION
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
+      })
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new PredokError(
+        "failed",
+        `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 HTTP ${String(response.status)} \u043D\u0430 ${method}`
+      );
+    }
+    const answer2 = await readJson(response, RpcResponse, `MCP ${method}`);
+    if ("error" in answer2) {
+      throw new PredokError("failed", `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043C\u043E\u0432\u0438\u0432 \u0443 ${method}: ${answer2.error.message}`);
+    }
+    return answer2.result;
+  }
+  async function initialize() {
+    if (initialized) return;
+    await rpc("initialize", {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "imennyk", version: "0.0.0" }
+    });
+    initialized = true;
+  }
+  return {
+    async mcp() {
+      return (await load()).mcp;
+    },
+    async callTool(name, args, schema) {
+      await initialize();
+      for (let attempt = 0; ; attempt++) {
+        const parsed = ToolCallResult.safeParse(await rpc("tools/call", { name, arguments: args }));
+        if (!parsed.success) {
+          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C`);
+        }
+        const result = parsed.data;
+        const text = result.content.flatMap(
+          (block) => block.text === void 0 ? [] : [block.text]
+        );
+        if (result.isError === true) {
+          const refusal = Refusal.safeParse(result.structuredContent);
+          if (refusal.success) {
+            throw new PredokError("points_refused", text.join("\n"), {
+              refusal: refusal.data.refusal,
+              points: refusal.data.points
+            });
+          }
+          const limit = DictionaryLimit.safeParse(result.structuredContent);
+          if (limit.success) {
+            throw new PredokError("rejected", text.join("\n"), {
+              reason: "dictionary_limit",
+              dictionary_limit: limit.data.dictionary_limit
+            });
+          }
+          if (isBusy(text) && attempt < BUSY_RETRIES) {
+            await deps.sleep(deps.busyPauseMs ?? 3e3);
+            continue;
+          }
+          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: ${text.join("\n")}`);
+        }
+        const data = schema.safeParse(result.structuredContent);
+        if (!data.success) {
+          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0438\u0439 structuredContent`);
+        }
+        return { data: data.data, text };
+      }
+    },
+    async request(path, init) {
+      return authorized((credentials) => {
+        const headers = {
+          authorization: `Bearer ${credentials.access_token}`,
+          accept: "application/json"
+        };
+        const request = { method: init.method, headers };
+        if (init.body !== void 0) {
+          headers["content-type"] = "application/json";
+          request.body = JSON.stringify(init.body);
+        }
+        return send(deps.fetch, `${submissionsUrl(credentials.mcp)}${path}`, request);
+      });
+    }
+  };
+}
+function isBusy(text) {
+  return text.some((line) => BUSY_TEXTS.some((busy) => line.startsWith(busy)));
+}
+
+// src/predok/io.ts
+var UsageError = class extends Error {
+};
+function output(json, io) {
+  return {
+    json,
+    say: (line) => {
+      (json ? io.stderr : io.stdout)(`${line}
+`);
+    },
+    note: (line) => {
+      io.stderr(`${line}
+`);
+    },
+    result: (value) => {
+      if (json) io.stdout(`${JSON.stringify(value)}
+`);
+    }
+  };
+}
+var OPTIONS = {
+  help: { type: "boolean", short: "h" },
+  json: { type: "boolean" },
+  mcp: { type: "string" },
+  workspace: { type: "string" },
+  "no-browser": { type: "boolean" },
+  out: { type: "string" },
+  force: { type: "boolean" },
+  offline: { type: "boolean" },
+  "allow-weak-sample": { type: "boolean" },
+  "accept-terms": { type: "string" },
+  lang: { type: "string" },
+  days: { type: "boolean" },
+  kind: { type: "string" }
+};
+function parseArguments(argv) {
+  try {
+    return parseArgs({ args: [...argv], allowPositionals: true, strict: true, options: OPTIONS });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
+  }
+}
+function requestedMcp(values, io) {
+  const env = io.env.IMENNYK_PREDOK_MCP;
+  return values.mcp ?? io.workspaceMcp() ?? (env !== void 0 && env !== "" ? env : void 0);
+}
+function loginMcp(values, io) {
+  return requestedMcp(values, io) ?? DEFAULT_MCP_URL;
+}
+function makeClient(values, io, store) {
+  const mcp = requestedMcp(values, io);
+  return createPredokClient({
+    fetch: io.fetch,
+    store,
+    now: io.now,
+    sleep: io.sleep ?? ((ms) => new Promise((resolve3) => setTimeout(resolve3, ms))),
+    ...mcp === void 0 ? {} : { mcp }
+  });
+}
+
+// src/predok/commands/dictionary.ts
+var HELP = `usage: imennyk dictionary pull <case> <place> [--kind surnames|places|sources] [--force]
+                                [--workspace DIR] [--mcp URL] [--json]
+       imennyk dictionary list <case> [--workspace DIR] [--json]
+pull  takes from Predok the dictionary snapshots of a place (its public id, e.g. P256, from the
+      address of its page at Predok) for the case: surnames, places, sources (all three unless
+      --kind names one). Each file is checked (size, sha256) and kept in <case>/dictionaries/.
+      A pair \xABplace + kind\xBB pulled today (the day of Kyiv) is not asked for again (--force asks
+      anyway), and a version already kept is not fetched again. Snapshots cost no units, but
+      Predok gives at most so many new pairs a day: past that the exit code is 5. Needs a login.
+list  the snapshots of the case, without the network.
+The snapshots are the base under the dictionary of the case: hints, reading and ingest see them,
+and a word of the case overrides the same word of a snapshot.
+--json   one JSON object on stdout, the text on stderr`;
+var KIND_TITLES = {
+  surnames: "\u043F\u0440\u0456\u0437\u0432\u0438\u0449\u0430",
+  places: "\u043C\u0456\u0441\u0446\u044F",
+  sources: "\u0441\u043F\u0440\u0430\u0432\u0438"
+};
+var STATUS_TEXT = {
+  fetched: "\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E",
+  kept: "\u0442\u0430 \u0441\u0430\u043C\u0430 \u0432\u0435\u0440\u0441\u0456\u044F \u0432\u0436\u0435 \u0454",
+  today: "\u0443\u0436\u0435 \u0432\u0437\u044F\u0442\u043E \u0441\u044C\u043E\u0433\u043E\u0434\u043D\u0456, \u041F\u0440\u0435\u0434\u043A\u0430 \u043D\u0435 \u043F\u0438\u0442\u0430\u043B\u0438"
+};
+function caseFolder(context, arg) {
+  const { io, values } = context;
+  const location = localCase(arg, io.workspace(values.workspace), io.cwd);
+  if (!existsSync(location.dir)) throw new PredokError("failed", `\u043D\u0435\u043C\u0430\u0454 \u0441\u043F\u0440\u0430\u0432\u0438: ${location.dir}`);
+  return location.dir;
+}
+async function pull(context, caseArg, placeArg) {
+  const { io, out, values } = context;
+  const place = placeArg.toUpperCase();
+  if (!PLACE_ID.test(place)) {
+    throw new UsageError(`a place is its public id at Predok, e.g. P256: ${placeArg}`);
+  }
+  let kinds = DICTIONARY_KINDS;
+  if (values.kind !== void 0) {
+    if (!isDictionaryKind(values.kind)) {
+      throw new UsageError(`--kind is surnames, places or sources: ${values.kind}`);
+    }
+    kinds = [values.kind];
+  }
+  const store = caseSnapshotStore(caseFolder(context, caseArg));
+  const download = async (url) => {
+    const response = await send(io.fetch, url, { method: "GET" });
+    if (!response.ok) {
+      throw new PredokError(
+        "failed",
+        `\u0437\u043D\u0456\u043C\u043E\u043A \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0432\u0441\u044F: \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C ${String(response.status)}`
+      );
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  const pulled = [];
+  for (const kind of kinds) {
+    let result;
+    try {
+      result = await pullSnapshot({
+        place,
+        kind,
+        tool: context.client(),
+        download,
+        store,
+        now: io.now(),
+        force: values.force === true
+      });
+    } catch (error) {
+      if (error instanceof SnapshotMismatch) {
+        throw new PredokError("failed", error.message, { reason: "checksum" });
+      }
+      throw error;
+    }
+    const { entry } = result;
+    out.say(
+      `${place} ${KIND_TITLES[kind]}: \u0432\u0435\u0440\u0441\u0456\u044F ${entry.version}, \u0437\u0430\u043F\u0438\u0441\u0456\u0432 ${String(entry.count)} \u2014 ${STATUS_TEXT[result.status]}`
+    );
+    pulled.push({
+      place,
+      kind,
+      version: entry.version,
+      count: entry.count,
+      created_at: entry.created_at,
+      status: result.status,
+      file: entry.file
+    });
+  }
+  out.result({ pulled });
+  return 0;
+}
+function list(context, caseArg) {
+  const { out } = context;
+  const index = pullIndex(caseSnapshotStore(caseFolder(context, caseArg)));
+  const snapshots = Object.keys(index.pulls).toSorted().flatMap((key) => {
+    const entry = index.pulls[key];
+    return entry === void 0 ? [] : [entry];
+  });
+  if (snapshots.length === 0) out.say("\u0423 \u0441\u043F\u0440\u0430\u0432\u0456 \u043D\u0435\u043C\u0430\u0454 \u0437\u043D\u0456\u043C\u043A\u0456\u0432 \u0441\u043B\u043E\u0432\u043D\u0438\u043A\u0456\u0432 \u041F\u0440\u0435\u0434\u043A\u0430.");
+  for (const entry of snapshots) {
+    out.say(
+      `${entry.place} ${KIND_TITLES[entry.kind]}: \u0432\u0435\u0440\u0441\u0456\u044F ${entry.version}, \u0437\u0430\u043F\u0438\u0441\u0456\u0432 ${String(entry.count)}, \u0432\u0437\u044F\u0442\u043E ${entry.pulled_on}`
+    );
+  }
+  out.result({
+    snapshots: snapshots.map((entry) => ({
+      place: entry.place,
+      kind: entry.kind,
+      version: entry.version,
+      count: entry.count,
+      created_at: entry.created_at,
+      pulled_on: entry.pulled_on,
+      file: entry.file
+    }))
+  });
+  return 0;
+}
+async function run(context) {
+  const [action, caseArg, placeArg] = context.args;
+  if (action === "pull") {
+    if (caseArg === void 0 || placeArg === void 0) {
+      throw new UsageError("dictionary pull needs a case and a place");
+    }
+    return pull(context, caseArg, placeArg);
+  }
+  if (action === "list") {
+    if (caseArg === void 0 || placeArg !== void 0) {
+      throw new UsageError("dictionary list needs a case and nothing else");
+    }
+    if (context.values.kind !== void 0 || context.values.force === true) {
+      throw new UsageError("dictionary list takes only --workspace and --json");
+    }
+    return Promise.resolve(list(context, caseArg));
+  }
+  throw new UsageError(`dictionary takes pull or list: ${action ?? ""}`);
+}
+var dictionaryCommand = {
+  help: HELP,
+  options: ["kind", "force", "workspace", "mcp"],
+  args: { min: 2, max: 3 },
+  run
+};
+
 // src/predok/commands/pack.ts
-import { existsSync, mkdirSync, mkdtempSync, rmSync as rmSync2, writeFileSync } from "node:fs";
+import { existsSync as existsSync2, mkdirSync, mkdtempSync, rmSync as rmSync2, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname as dirname2, join as join3, resolve } from "node:path";
 
 // src/submit/pack.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join as join2 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -401,28 +987,28 @@ function checkBank(db, header, accept) {
     }),
     "select id, model, wer, sample_size, sample_errors from run order by started_at desc, id desc limit 1"
   );
-  const run4 = runs[0];
-  if (run4 === void 0) {
+  const run5 = runs[0];
+  if (run5 === void 0) {
     add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0433\u043E\u043D\u0443");
-  } else if (run4.wer === null || run4.sample_size === null || run4.sample_errors === null) {
-    add("quality", `\u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043F\u0440\u043E\u0433\u0456\u043D (\u2116${String(run4.id)}) \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0438\u0439: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432\u0438\u0431\u0456\u0440\u043A\u0443`);
+  } else if (run5.wer === null || run5.sample_size === null || run5.sample_errors === null) {
+    add("quality", `\u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043F\u0440\u043E\u0433\u0456\u043D (\u2116${String(run5.id)}) \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0438\u0439: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432\u0438\u0431\u0456\u0440\u043A\u0443`);
   } else if (accept === void 0) {
     unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432 \u0439\u043E\u0433\u043E");
   } else {
     if (accept.minSample === void 0 || accept.maxWer === void 0) {
       unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0438 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0454");
     }
-    if (accept.minSample !== void 0 && run4.sample_size < accept.minSample) {
+    if (accept.minSample !== void 0 && run5.sample_size < accept.minSample) {
       add(
         "quality",
-        `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(run4.sample_size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
+        `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(run5.sample_size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
         true
       );
     }
-    if (accept.maxWer !== void 0 && run4.wer > accept.maxWer) {
+    if (accept.maxWer !== void 0 && run5.wer > accept.maxWer) {
       add(
         "quality",
-        `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(run4.wer)}% \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
+        `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(run5.wer)}% \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
         true
       );
     }
@@ -484,7 +1070,7 @@ function checkBank(db, header, accept) {
       ...source?.callno == null ? {} : { callno: source.callno },
       title: source?.title ?? ""
     },
-    run: run4
+    run: run5
   };
   return { facts, problems, unverified };
 }
@@ -664,7 +1250,7 @@ function readZip(bytes, limits) {
 
 // src/submit/pack.ts
 function sha256Hex(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
+  return createHash2("sha256").update(bytes).digest("hex");
 }
 function snapshot(bankPath, scratchDir) {
   const file = join2(scratchDir, `snapshot-${String(process.pid)}.sqlite`);
@@ -695,8 +1281,8 @@ function packBank(input) {
     }
     const blocking = check.problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
     const warnings = check.problems.filter((p) => p.weakSample === true && input.allowWeakSample);
-    const run4 = check.facts.run;
-    if (blocking.length > 0 || run4 === void 0 || run4.wer === null) {
+    const run5 = check.facts.run;
+    if (blocking.length > 0 || run5 === void 0 || run5.wer === null) {
       return { ok: false, problems: blocking, unverified: check.unverified };
     }
     const manifest = {
@@ -714,11 +1300,11 @@ function packBank(input) {
       ...input.credit === void 0 ? {} : { contributor: { credit: input.credit } },
       counts: check.facts.counts,
       run: {
-        id: run4.id,
-        model: run4.model,
-        wer: run4.wer,
-        sample_size: run4.sample_size ?? 0,
-        sample_errors: run4.sample_errors ?? 0
+        id: run5.id,
+        model: run5.model,
+        wer: run5.wer,
+        sample_size: run5.sample_size ?? 0,
+        sample_errors: run5.sample_errors ?? 0
       }
     };
     const zip = writeZip(
@@ -748,348 +1334,6 @@ function packBank(input) {
   } finally {
     rmSync(file, { force: true });
   }
-}
-
-// src/predok/io.ts
-import { parseArgs } from "node:util";
-
-// src/predok/oauth.ts
-var REGISTERED_REDIRECT_URI = "http://127.0.0.1/callback";
-var CLIENT_NAME = "Imennyk CLI";
-var OAuthError = class extends Error {
-  name = "OAuthError";
-  error;
-  constructor(error, description) {
-    super(description === void 0 ? error : `${error}: ${description}`);
-    this.error = error;
-  }
-};
-var Registration = external_exports.object({ client_id: external_exports.string().min(1) });
-var TokenResponse = external_exports.object({
-  access_token: external_exports.string().min(1),
-  token_type: external_exports.string().refine((type) => type.toLowerCase() === "bearer"),
-  expires_in: external_exports.number().int().positive(),
-  refresh_token: external_exports.string().min(1)
-});
-var ErrorResponse = external_exports.object({
-  error: external_exports.string().min(1),
-  error_description: external_exports.string().optional()
-});
-async function registerClient(fetchFn, registrationEndpoint) {
-  const response = await send(fetchFn, registrationEndpoint, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({
-      client_name: CLIENT_NAME,
-      redirect_uris: [REGISTERED_REDIRECT_URI],
-      token_endpoint_auth_method: "none",
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"]
-    })
-  });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new PredokError(
-      "failed",
-      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0437\u0430\u0440\u0435\u0454\u0441\u0442\u0440\u0443\u0432\u0430\u0432 \u043A\u043B\u0456\u0454\u043D\u0442\u0430 (HTTP ${String(response.status)})`
-    );
-  }
-  return (await readJson(response, Registration, "\u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430")).client_id;
-}
-function authorizationUrl(endpoint, request) {
-  const url = new URL(endpoint);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("client_id", request.clientId);
-  url.searchParams.set("redirect_uri", request.redirectUri);
-  url.searchParams.set("code_challenge", request.challenge);
-  url.searchParams.set("code_challenge_method", "S256");
-  url.searchParams.set("state", request.state);
-  url.searchParams.set("resource", request.resource);
-  return url.toString();
-}
-function exchangeCode(fetchFn, tokenEndpoint, exchange) {
-  return tokenRequest(fetchFn, tokenEndpoint, {
-    grant_type: "authorization_code",
-    code: exchange.code,
-    code_verifier: exchange.verifier,
-    client_id: exchange.clientId,
-    redirect_uri: exchange.redirectUri,
-    resource: exchange.resource
-  });
-}
-function refreshTokens(fetchFn, tokenEndpoint, refreshToken, clientId) {
-  return tokenRequest(fetchFn, tokenEndpoint, {
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: clientId
-  });
-}
-async function revokeRefreshToken(fetchFn, revocationEndpoint, refreshToken, clientId) {
-  const response = await send(fetchFn, revocationEndpoint, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams({
-      token: refreshToken,
-      token_type_hint: "refresh_token",
-      client_id: clientId
-    }).toString()
-  });
-  await response.body?.cancel();
-  if (!response.ok) {
-    throw new PredokError(
-      "failed",
-      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0432 \u0434\u043E\u0437\u0432\u0456\u043B (HTTP ${String(response.status)})`
-    );
-  }
-}
-async function tokenRequest(fetchFn, tokenEndpoint, form) {
-  const response = await send(fetchFn, tokenEndpoint, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-    body: new URLSearchParams(form).toString()
-  });
-  if (response.status === 400 || response.status === 401) {
-    const error = await readJson(response, ErrorResponse, "\u0432\u0456\u0434\u043C\u043E\u0432\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443");
-    throw new OAuthError(error.error, error.error_description);
-  }
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new PredokError(
-      "failed",
-      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0438\u0434\u0430\u0432 \u0442\u043E\u043A\u0435\u043D (HTTP ${String(response.status)})`
-    );
-  }
-  const tokens = await readJson(response, TokenResponse, "\u0432\u0438\u0434\u0430\u0447\u0430 \u0442\u043E\u043A\u0435\u043D\u0430");
-  return {
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-    expiresIn: tokens.expires_in
-  };
-}
-
-// src/predok/client.ts
-var BUSY_RETRIES = 3;
-var BUSY_TEXTS = ["\u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0432\u0438\u043A\u043B\u0438\u043A\u0456\u0432", "Too many concurrent"];
-var RpcResponse = external_exports.union([
-  external_exports.object({ jsonrpc: external_exports.literal("2.0"), result: external_exports.unknown() }),
-  external_exports.object({
-    jsonrpc: external_exports.literal("2.0"),
-    error: external_exports.object({ code: external_exports.number(), message: external_exports.string() })
-  })
-]);
-var ToolCallResult = external_exports.object({
-  content: external_exports.array(external_exports.object({ type: external_exports.string(), text: external_exports.string().optional() })).default([]),
-  structuredContent: external_exports.unknown().optional(),
-  isError: external_exports.boolean().optional()
-});
-var Refusal = external_exports.object({
-  refusal: external_exports.object({ reason: external_exports.literal("points") }).loose(),
-  points: external_exports.record(external_exports.string(), external_exports.unknown())
-});
-function createPredokClient(deps) {
-  let initialized = false;
-  let nextId = 1;
-  async function load() {
-    const stored = await deps.store.read();
-    if (stored.kind === "none") throw loginRequired("\u0432\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E");
-    if (stored.kind === "invalid") throw loginRequired(`\u0444\u0430\u0439\u043B ${deps.store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E`);
-    if (deps.mcp !== void 0 && deps.mcp !== stored.credentials.mcp) {
-      throw loginRequired(`\u0432\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${stored.credentials.mcp}, \u0430 \u043D\u0435 \u0434\u043B\u044F ${deps.mcp}`);
-    }
-    return stored.credentials;
-  }
-  function refresh(spent) {
-    return deps.store.withLock(async () => {
-      const current = await load();
-      if (current.refresh_token !== spent && accessFresh(current, deps.now())) return current;
-      let tokens;
-      try {
-        tokens = await refreshTokens(
-          deps.fetch,
-          current.token_endpoint,
-          current.refresh_token,
-          current.client_id
-        );
-      } catch (error) {
-        if (error instanceof OAuthError && error.error === "invalid_grant") {
-          throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0446\u0435\u0439 \u0432\u0445\u0456\u0434");
-        }
-        if (error instanceof OAuthError) {
-          throw new PredokError("failed", `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043E\u043D\u043E\u0432\u0438\u0432 \u0442\u043E\u043A\u0435\u043D (${error.error})`);
-        }
-        throw error;
-      }
-      const next = {
-        ...current,
-        refresh_token: tokens.refreshToken,
-        access_token: tokens.accessToken,
-        access_expires_at: new Date(deps.now().getTime() + tokens.expiresIn * 1e3).toISOString()
-      };
-      await deps.store.write(next);
-      return next;
-    });
-  }
-  async function authorized(attempt) {
-    let credentials = await load();
-    if (!accessFresh(credentials, deps.now()))
-      credentials = await refresh(credentials.refresh_token);
-    const first = await attempt(credentials);
-    if (first.status !== 401) return first;
-    await first.body?.cancel();
-    const second = await attempt(await refresh(credentials.refresh_token));
-    if (second.status !== 401) return second;
-    await second.body?.cancel();
-    throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0442\u043E\u043A\u0435\u043D");
-  }
-  async function rpc(method, params) {
-    const id = nextId++;
-    const response = await authorized(
-      (credentials) => send(deps.fetch, credentials.mcp, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${credentials.access_token}`,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          "mcp-protocol-version": MCP_PROTOCOL_VERSION
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
-      })
-    );
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new PredokError(
-        "failed",
-        `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 HTTP ${String(response.status)} \u043D\u0430 ${method}`
-      );
-    }
-    const answer2 = await readJson(response, RpcResponse, `MCP ${method}`);
-    if ("error" in answer2) {
-      throw new PredokError("failed", `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043C\u043E\u0432\u0438\u0432 \u0443 ${method}: ${answer2.error.message}`);
-    }
-    return answer2.result;
-  }
-  async function initialize() {
-    if (initialized) return;
-    await rpc("initialize", {
-      protocolVersion: MCP_PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: "imennyk", version: "0.0.0" }
-    });
-    initialized = true;
-  }
-  return {
-    async mcp() {
-      return (await load()).mcp;
-    },
-    async callTool(name, args, schema) {
-      await initialize();
-      for (let attempt = 0; ; attempt++) {
-        const parsed = ToolCallResult.safeParse(await rpc("tools/call", { name, arguments: args }));
-        if (!parsed.success) {
-          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C`);
-        }
-        const result = parsed.data;
-        const text = result.content.flatMap(
-          (block) => block.text === void 0 ? [] : [block.text]
-        );
-        if (result.isError === true) {
-          const refusal = Refusal.safeParse(result.structuredContent);
-          if (refusal.success) {
-            throw new PredokError("points_refused", text.join("\n"), {
-              refusal: refusal.data.refusal,
-              points: refusal.data.points
-            });
-          }
-          if (isBusy(text) && attempt < BUSY_RETRIES) {
-            await deps.sleep(deps.busyPauseMs ?? 3e3);
-            continue;
-          }
-          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: ${text.join("\n")}`);
-        }
-        const data = schema.safeParse(result.structuredContent);
-        if (!data.success) {
-          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0438\u0439 structuredContent`);
-        }
-        return { data: data.data, text };
-      }
-    },
-    async request(path, init) {
-      return authorized((credentials) => {
-        const headers = {
-          authorization: `Bearer ${credentials.access_token}`,
-          accept: "application/json"
-        };
-        const request = { method: init.method, headers };
-        if (init.body !== void 0) {
-          headers["content-type"] = "application/json";
-          request.body = JSON.stringify(init.body);
-        }
-        return send(deps.fetch, `${submissionsUrl(credentials.mcp)}${path}`, request);
-      });
-    }
-  };
-}
-function isBusy(text) {
-  return text.some((line) => BUSY_TEXTS.some((busy) => line.startsWith(busy)));
-}
-
-// src/predok/io.ts
-var UsageError = class extends Error {
-};
-function output(json, io) {
-  return {
-    json,
-    say: (line) => {
-      (json ? io.stderr : io.stdout)(`${line}
-`);
-    },
-    note: (line) => {
-      io.stderr(`${line}
-`);
-    },
-    result: (value) => {
-      if (json) io.stdout(`${JSON.stringify(value)}
-`);
-    }
-  };
-}
-var OPTIONS = {
-  help: { type: "boolean", short: "h" },
-  json: { type: "boolean" },
-  mcp: { type: "string" },
-  workspace: { type: "string" },
-  "no-browser": { type: "boolean" },
-  out: { type: "string" },
-  force: { type: "boolean" },
-  offline: { type: "boolean" },
-  "allow-weak-sample": { type: "boolean" },
-  "accept-terms": { type: "string" },
-  lang: { type: "string" },
-  days: { type: "boolean" }
-};
-function parseArguments(argv) {
-  try {
-    return parseArgs({ args: [...argv], allowPositionals: true, strict: true, options: OPTIONS });
-  } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
-  }
-}
-function requestedMcp(values, io) {
-  const env = io.env.IMENNYK_PREDOK_MCP;
-  return values.mcp ?? io.workspaceMcp() ?? (env !== void 0 && env !== "" ? env : void 0);
-}
-function loginMcp(values, io) {
-  return requestedMcp(values, io) ?? DEFAULT_MCP_URL;
-}
-function makeClient(values, io, store) {
-  const mcp = requestedMcp(values, io);
-  return createPredokClient({
-    fetch: io.fetch,
-    store,
-    now: io.now,
-    sleep: io.sleep ?? ((ms) => new Promise((resolve3) => setTimeout(resolve3, ms))),
-    ...mcp === void 0 ? {} : { mcp }
-  });
 }
 
 // src/predok/submissions.ts
@@ -1220,7 +1464,7 @@ async function completeSubmission(client, id, lang) {
 
 // src/predok/commands/pack.ts
 var TOOL = { name: "imennyk", version: "0.0.0" };
-var HELP = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
+var HELP2 = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
                     [--workspace DIR] [--json]
 Checks the bank of the case (a case folder or the key of a case of the workspace) and builds the
 package for Predok: one zip with manifest.json and case.sqlite. The bank is only read: it is not
@@ -1249,17 +1493,17 @@ async function acceptFromServer(context) {
 function describe(problem) {
   return `${problem.code}: ${problem.message}`;
 }
-async function run(context) {
+async function run2(context) {
   const { io, out, values } = context;
   const [arg] = context.args;
   if (arg === void 0) throw new UsageError("pack needs a case");
   const workspace = io.workspace(values.workspace);
   const location = localCase(arg, workspace, io.cwd);
-  if (!existsSync(location.bank)) {
+  if (!existsSync2(location.bank)) {
     throw new PredokError("failed", `\u0443 \u0441\u043F\u0440\u0430\u0432\u0456 \u043D\u0435\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438: ${location.bank}`);
   }
   const target = resolve(io.cwd, values.out ?? `${location.key}.imennyk.zip`);
-  if (existsSync(target) && values.force !== true) {
+  if (existsSync2(target) && values.force !== true) {
     throw new PredokError("failed", `${target} \u0443\u0436\u0435 \u0454: --force \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0438\u0448\u0435, --out \u0432\u043A\u0430\u0436\u0435 \u0456\u043D\u0448\u0435 \u043C\u0456\u0441\u0446\u0435`);
   }
   const { accept, why } = await acceptFromServer(context);
@@ -1308,14 +1552,14 @@ async function run(context) {
   return 0;
 }
 var packCommand = {
-  help: HELP,
+  help: HELP2,
   options: ["out", "force", "offline", "allow-weak-sample", "workspace", "mcp"],
   args: { min: 1, max: 1 },
-  run
+  run: run2
 };
 
 // src/predok/pkce.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 function base64url(bytes) {
   return Buffer.from(bytes).toString("base64url");
 }
@@ -1323,7 +1567,7 @@ function createVerifier(random) {
   return base64url(random(32));
 }
 function challengeOf(verifier) {
-  return createHash2("sha256").update(verifier).digest("base64url");
+  return createHash3("sha256").update(verifier).digest("base64url");
 }
 function createState(random) {
   return base64url(random(16));
@@ -1577,7 +1821,7 @@ function readPackage(bytes) {
 }
 
 // src/predok/commands/submit.ts
-var HELP2 = `usage: imennyk submit <package> [--accept-terms VERSION] [--lang uk|en] [--json]
+var HELP3 = `usage: imennyk submit <package> [--accept-terms VERSION] [--lang uk|en] [--json]
 Sends a package made by \`imennyk pack\` to Predok. Needs a login (\`imennyk login\`).
 It shows the terms of sending (the consent text) and asks you to confirm. Without a terminal the
 terms must be accepted by the flag --accept-terms with their current version: a person reads the
@@ -1589,7 +1833,7 @@ Exit codes: 0 sent, 1 error, 2 wrong arguments, 3 login needed, 5 Predok did not
 request (sending is off, the file is too big, the terms changed, the bank version is not accepted).
 --json   one JSON object on stdout, the text on stderr`;
 var YES = /^(так|т|yes|y)$/iu;
-async function run2(context) {
+async function run3(context) {
   const { io, out, values } = context;
   const [arg] = context.args;
   if (arg === void 0) throw new UsageError("submit needs a package file");
@@ -1683,14 +1927,14 @@ async function run2(context) {
   return 0;
 }
 var submitCommand = {
-  help: HELP2,
+  help: HELP3,
   options: ["accept-terms", "lang", "mcp"],
   args: { min: 1, max: 1 },
-  run: run2
+  run: run3
 };
 
 // src/predok/commands/units.ts
-var HELP3 = `usage: imennyk units [--days] [--json]
+var HELP4 = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
 and lists your submissions with their states. The text of the state is Predok's own, as it came.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
@@ -1728,7 +1972,7 @@ var Units = external_exports.looseObject({
     })
   )
 });
-async function run3(context) {
+async function run4(context) {
   const { out, values } = context;
   const { data, text } = await context.client().callTool("units", {}, Units);
   for (const line of text) out.say(line);
@@ -1752,10 +1996,10 @@ async function run3(context) {
   return 0;
 }
 var unitsCommand = {
-  help: HELP3,
+  help: HELP4,
   options: ["days", "mcp"],
   args: { min: 0, max: 0 },
-  run: run3
+  run: run4
 };
 
 // src/predok/command.ts
@@ -1765,7 +2009,8 @@ var COMMANDS = {
   status: statusCommand,
   pack: packCommand,
   submit: submitCommand,
-  units: unitsCommand
+  units: unitsCommand,
+  dictionary: dictionaryCommand
 };
 var USAGE = `usage: imennyk <command> [options]
   login [--mcp URL] [--no-browser]   log in to Predok in the browser (OAuth with PKCE); the token
@@ -1775,6 +2020,8 @@ var USAGE = `usage: imennyk <command> [options]
   pack <case>                        check a bank at home and build the package for Predok
   submit <package>                   send a package: the terms, the file, the confirmation
   units                              the state of units, the chart rows, your submissions
+  dictionary pull <case> <place>     take the dictionary snapshots of a place of Predok for a case
+  dictionary list <case>             the dictionary snapshots of a case
 options for every command:
   --json        one JSON object on stdout, the human text on stderr
   -h, --help    this help

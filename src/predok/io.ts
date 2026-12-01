@@ -76,6 +76,7 @@ const OPTIONS = {
   "accept-terms": { type: "string" },
   lang: { type: "string" },
   days: { type: "boolean" },
+  kind: { type: "string" },
 } as const;
 
 export type OptionName = keyof typeof OPTIONS;

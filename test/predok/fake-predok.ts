@@ -87,11 +87,14 @@ export interface FakePredok {
   revocation: RevocationMode;
   /** Refresh tokens that were sent to the revocation endpoint. */
   readonly revoked: string[];
+  /** Files served to a plain GET at `<origin>/files/<name>` (the signed links of snapshots). */
+  readonly files: Map<string, Buffer>;
   readonly counts: {
     register: number;
     refresh: number;
     toolCalls: number;
     mcpUnauthorized: number;
+    downloads: number;
   };
   /** Paths of every request with their bearer token, in order (for the upload route tests). */
   readonly requests: { method: string; path: string }[];
@@ -136,7 +139,8 @@ export async function startFakePredok(): Promise<FakePredok> {
   };
   const revokedTokens: string[] = [];
   const secrets = new Set<string>();
-  const counts = { register: 0, refresh: 0, toolCalls: 0, mcpUnauthorized: 0 };
+  const counts = { register: 0, refresh: 0, toolCalls: 0, mcpUnauthorized: 0, downloads: 0 };
+  const files = new Map<string, Buffer>();
   const requests: { method: string; path: string }[] = [];
 
   function secret(kind: string): string {
@@ -192,6 +196,16 @@ export async function startFakePredok(): Promise<FakePredok> {
       );
     };
 
+    if (url.pathname.startsWith("/files/") && request.method === "GET") {
+      const file = files.get(decodeURIComponent(url.pathname.slice("/files/".length)));
+      if (file === undefined || request.headers.authorization !== undefined) {
+        json(response, file === undefined ? 404 : 400, { error: "no_file" });
+        return;
+      }
+      counts.downloads += 1;
+      response.writeHead(200, { "content-type": "application/gzip" }).end(file);
+      return;
+    }
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       json(response, 200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
       return;
@@ -444,6 +458,7 @@ export async function startFakePredok(): Promise<FakePredok> {
     mcp: `${origin}/mcp`,
     secrets,
     revoked: revokedTokens,
+    files,
     counts,
     requests,
     expireAccessTokens: () => {

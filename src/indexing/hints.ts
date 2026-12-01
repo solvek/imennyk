@@ -2,6 +2,7 @@
 // a case keeps its dictionary and its names apart from every other case.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import type { BaseDictionary } from "../dictionary/base.ts";
 import { selectRows } from "./db.ts";
 
 export const NAME_KINDS = ["given", "patronymic", "surname"] as const;
@@ -22,6 +23,8 @@ export interface DictionaryHint {
   readonly word: string;
   readonly canon: string | null;
   readonly note: string | null;
+  /** Set on a word of the base dictionary (a snapshot of Predok), not of the case. */
+  readonly origin?: "predok";
 }
 
 export interface NameHint {
@@ -46,13 +49,48 @@ const dictionaryRow = z.object({
 const nameRow = z.object({ text: z.string(), count: z.number() });
 
 /**
+ * The words of the base dictionary (the snapshots of Predok) as dictionary hints: a surname or a
+ * place by its form, and every other spelling with the form as its canon. A place names its id at
+ * Predok and its type in the note.
+ */
+export function baseHints(base: BaseDictionary, kind?: NameKind): DictionaryHint[] {
+  const hints: DictionaryHint[] = [];
+  const add = (
+    hintKind: string,
+    form: string,
+    variants: readonly string[],
+    note: string | null,
+  ) => {
+    hints.push({ kind: hintKind, word: form, canon: null, note, origin: "predok" });
+    for (const variant of variants) {
+      if (variant !== form) {
+        hints.push({ kind: hintKind, word: variant, canon: form, note, origin: "predok" });
+      }
+    }
+  };
+  if (kind === undefined || kind === "surname") {
+    for (const surname of base.surnames) add("surname", surname.form, surname.variants, "Предок");
+  }
+  if (kind === undefined) {
+    for (const place of base.places) {
+      add("place", place.form, place.variants, `Предок ${place.id} ${place.type ?? ""}`.trim());
+    }
+  }
+  return hints;
+}
+
+/**
  * The dictionary of the case and the distinct given names, patronymics and surnames of its persons
  * (as they stand now, with the fixes of the review), with how often each occurs. `kind` narrows
- * both to one kind of word.
+ * both to one kind of word. `base` (the snapshots of Predok) lies under the dictionary of the case:
+ * its words come after those of the case, and a word the case has is not repeated from the base.
  */
-export function caseHints(db: DatabaseSync, options: { readonly kind?: NameKind } = {}): CaseHints {
+export function caseHints(
+  db: DatabaseSync,
+  options: { readonly kind?: NameKind; readonly base?: BaseDictionary } = {},
+): CaseHints {
   const kinds = options.kind === undefined ? NAME_KINDS : [options.kind];
-  const dictionary = selectRows(
+  const own = selectRows(
     db,
     dictionaryRow,
     `select kind, word, canon, note from dict_entry
@@ -68,6 +106,16 @@ export function caseHints(db: DatabaseSync, options: { readonly kind?: NameKind 
         group by ${kind} order by count(*) desc, ${kind}`,
     ).map((row) => ({ kind, text: row.text, count: row.count })),
   );
+  const taken = new Set(own.map((entry) => `${entry.kind}\t${entry.word}`));
+  const below = options.base === undefined ? [] : baseHints(options.base, options.kind);
+  const seen = new Set<string>();
+  const dictionary = [...own];
+  for (const entry of below) {
+    const key = `${entry.kind}\t${entry.word}`;
+    if (taken.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    dictionary.push(entry);
+  }
   return { dictionary, names };
 }
 

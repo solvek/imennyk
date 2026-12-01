@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { requireOperator } from "../credits/local.ts";
 import { openCaseDb } from "../indexing/db.ts";
+import { loadBase } from "../dictionary/base.ts";
+import { caseSnapshotStore } from "../dictionary/fs.ts";
 import { caseHints } from "../indexing/hints.ts";
 import { startRun } from "../indexing/run.ts";
 import { addScans } from "../indexing/scans.ts";
@@ -183,8 +185,13 @@ async function openSource(
   throw new Error(`unknown source «${from}»\n${USAGE}`);
 }
 
-function loadSurnames(db: ReturnType<typeof openCaseDb>, file: string | undefined): string[] {
-  const found = surnamesOf(caseHints(db));
+function loadSurnames(
+  db: ReturnType<typeof openCaseDb>,
+  caseDir: string,
+  file: string | undefined,
+): string[] {
+  // The snapshots of Predok in the case folder lie under the dictionary of the case.
+  const found = surnamesOf(caseHints(db, { base: loadBase(caseSnapshotStore(caseDir)) }));
   if (file === undefined) return found;
   const extra = readFileSync(file, "utf8")
     .split("\n")
@@ -280,7 +287,7 @@ async function readListed(source: ScanSource, listed: Listed): Promise<void> {
   const done = readScanNames(listed.db, listed.runId);
   const statePath = join(listed.caseDir, "read-state.json");
   let state = loadState(statePath, listed.runId);
-  const surnames = loadSurnames(listed.db, listed.surnamesFile);
+  const surnames = loadSurnames(listed.db, listed.caseDir, listed.surnamesFile);
   let model: ReadingModel | undefined;
   let wrote = 0;
   let skipped = 0;

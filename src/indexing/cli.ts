@@ -6,6 +6,9 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { creditPath, readOperator, requireOperator, writeOperator } from "../credits/local.ts";
 import { localCase, localWorkspace } from "../workspace/local.ts";
+import { adoptSource } from "../dictionary/bank.ts";
+import { loadBase } from "../dictionary/base.ts";
+import { caseSnapshotStore } from "../dictionary/fs.ts";
 import { dumpCaseDb } from "./dump.ts";
 import { caseHints, formatHints, parseNameKind } from "./hints.ts";
 import { openCaseDb, selectRows } from "./db.ts";
@@ -29,6 +32,9 @@ const USAGE = `usage: indexing <command> <case> [options]
   ingest <run id> <reading.json>      write the reading of one scan
   sample <run id>                     build (once per run) and print the sample of its surname places
   hints [--kind given|patronymic|surname]   print the dictionary and the names already read in this case
+                                      (under it the snapshots of Predok in <case>/dictionaries/, if any)
+  source <S…>                         add a source of the dictionary snapshots of the case (and its
+                                      repository) to the bank with its id of Predok; print its local id
   run-report <run id>                 print what the bank says about the run (counts, error rate)
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
@@ -100,6 +106,8 @@ function main(argv: string[]): void {
   const location = localCase(caseDir, here);
   const db = openCaseDb(location.bank);
   const seed = location.key;
+  // The base dictionary: the snapshots of Predok kept in the case folder (`imennyk dictionary pull`).
+  const base = (): ReturnType<typeof loadBase> => loadBase(caseSnapshotStore(location.dir));
   switch (command) {
     case "init":
       db.prepare("insert or ignore into meta (key, value) values ('sample_seed', ?)").run(seed);
@@ -132,6 +140,7 @@ function main(argv: string[]): void {
             db,
             Number(requireArg(arg, "run id")),
             readJson(requireArg(file, "reading.json")),
+            { base: base() },
           ),
         ),
       );
@@ -163,7 +172,7 @@ function main(argv: string[]): void {
       const { reading, summary } = compactToReading(readFileSync(file, "utf8"), {
         start: { m: counter("male"), f: counter("female") },
       });
-      const result = ingestReading(db, runId, reading);
+      const result = ingestReading(db, runId, reading, { base: base() });
       console.log(JSON.stringify({ summary, result }));
       return;
     }
@@ -176,7 +185,14 @@ function main(argv: string[]): void {
     }
     case "hints": {
       const kind = parseNameKind(values.kind);
-      process.stdout.write(formatHints(caseHints(db, kind === undefined ? {} : { kind })));
+      process.stdout.write(
+        formatHints(caseHints(db, kind === undefined ? { base: base() } : { kind, base: base() })),
+      );
+      return;
+    }
+    case "source": {
+      const adopted = adoptSource(db, base(), requireArg(arg, "source id (S…)"));
+      console.log(JSON.stringify(adopted));
       return;
     }
     case "households":

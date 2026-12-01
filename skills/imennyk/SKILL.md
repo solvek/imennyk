@@ -47,11 +47,12 @@ license: Apache-2.0
 | Скрипт | Що |
 |---|---|
 | `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека |
-| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `sample`, `run-report`, `merge`, `dump`; `<справа>` — тека справи або ключ справи робочої теки |
+| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `source`, `sample`, `run-report`, `merge`, `dump`; `<справа>` — тека справи або ключ справи робочої теки |
 | `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач; без `--root` — справи робочої теки |
 | `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку |
 | `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина; `logout` відкликає дозвіл на сервері, коли може |
 | `node <скіл>/scripts/imennyk.mjs <pack\|submit\|units> …` | `pack <справа>` — перевірити банку й зібрати пакет; `submit <пакет>` — надіслати в Предок (умови показує людині); `units` — стан юнітів і внески; [references/submit.md](references/submit.md) |
+| `node <скіл>/scripts/imennyk.mjs dictionary <pull\|list> <справа> …` | знімки словників Предка для справи: `pull <справа> <P…>` — прізвища, місця й справи місця (безкоштовно, але не більше 20 нових пар на добу, далі код 5); `list` — що є; [references/workflow.md](references/workflow.md#звірка-з-криницею-перед-читанням) |
 | `node <скіл>/scripts/markup.mjs <run\|crop> <справа> …` | розмітка моделлю: рядки сканів справи в банку (`run`), вирізка сегмента в JPEG (`crop`); модель іде зі скілом (`assets/blla.onnx`); потрібні ще `onnxruntime-node` і `sharp` у теці середовища — без них скрипт друкує, яку команду виконати |
 | `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) |
 | `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick |
@@ -62,7 +63,7 @@ license: Apache-2.0
 - **Агент не пише SQL.** Читання скана — JSON (або компактна нотація сповідки), який перевіряє й пише `indexing.mjs ingest`. Помилку схеми виправляють у читанні, а не обходять.
 - **Читати зі скана**, збільшеними фрагментами; нічого не домислювати; написання — як у документі.
 - **Сумнів — лише про слово**, з варіантами; у полях імен — найімовірніший повний варіант, без `?` і `…`.
-- **Словники — лише в банці справи.** Глобальних словників немає; підказки — `indexing.mjs hints`.
+- **Словники — лише свої для справи.** Словник справи — у банці; під ним — знімки Предка в теці справи (`dictionaries/`), якщо їх узяли; глобальних словників немає. Підказки — `indexing.mjs hints`; слово справи перекриває слово знімка.
 - **З дерев живих не пишемо.** Особа, про яку невідомо, чи вона жива, у банку не потрапляє й називається у звіті.
 - **Банки й скани справжніх справ** містять імена людей: вони лежать у теці справ користувача, а не в публічних репозиторіях.
 - **Автор у кожному прогоні.** Зразки — [assets/workspace.sample.yaml](assets/workspace.sample.yaml) (робоча тека) і [assets/operator.sample.yaml](assets/operator.sample.yaml) (файл автора без робочої теки).

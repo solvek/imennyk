@@ -68,6 +68,11 @@ const Refusal = z.object({
   points: z.record(z.string(), z.unknown()),
 });
 
+/** The daily limit of dictionary snapshots (docs/changes/contracts/dictionary-snapshot.md). */
+const DictionaryLimit = z.object({
+  dictionary_limit: z.looseObject({ per_day: z.number(), resets_at: z.string() }),
+});
+
 export function createPredokClient(deps: ClientDeps): PredokClient {
   let initialized = false;
   let nextId = 1;
@@ -195,6 +200,13 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
             throw new PredokError("points_refused", text.join("\n"), {
               refusal: refusal.data.refusal,
               points: refusal.data.points,
+            });
+          }
+          const limit = DictionaryLimit.safeParse(result.structuredContent);
+          if (limit.success) {
+            throw new PredokError("rejected", text.join("\n"), {
+              reason: "dictionary_limit",
+              dictionary_limit: limit.data.dictionary_limit,
             });
           }
           if (isBusy(text) && attempt < BUSY_RETRIES) {
