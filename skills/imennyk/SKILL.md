@@ -26,6 +26,7 @@ license: Apache-2.0
 | переглянути банку, виміряти помилки | [references/review.md](references/review.md) |
 | скачати скани з FamilySearch | [references/familysearch-scans.md](references/familysearch-scans.md) |
 | дерево FamilySearch у банку | [references/familysearch-tree.md](references/familysearch-tree.md) |
+| запакувати банку, надіслати її в Предок, подивитись юніти | [references/submit.md](references/submit.md) |
 | скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
 
 ## Робоча тека
@@ -49,7 +50,8 @@ license: Apache-2.0
 | `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `sample`, `run-report`, `merge`, `dump`; `<справа>` — тека справи або ключ справи робочої теки |
 | `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач; без `--root` — справи робочої теки |
 | `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку |
-| `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина |
+| `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина; `logout` відкликає дозвіл на сервері, коли може |
+| `node <скіл>/scripts/imennyk.mjs <pack\|submit\|units> …` | `pack <справа>` — перевірити банку й зібрати пакет; `submit <пакет>` — надіслати в Предок (умови показує людині); `units` — стан юнітів і внески; [references/submit.md](references/submit.md) |
 | `node <скіл>/scripts/markup.mjs <run\|crop> <справа> …` | розмітка моделлю: рядки сканів справи в банку (`run`), вирізка сегмента в JPEG (`crop`); модель іде зі скілом (`assets/blla.onnx`); потрібні ще `onnxruntime-node` і `sharp` у теці середовища — без них скрипт друкує, яку команду виконати |
 | `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) |
 | `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick |

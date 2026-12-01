@@ -20,6 +20,52 @@ export interface ToolAnswer {
   isError?: boolean;
 }
 
+/** The upload routes of the stand-in: set `submissions` on the server to switch them on. */
+export interface FakeSubmissions {
+  consent: {
+    version: string;
+    text: string;
+    awards_enabled: boolean;
+    uploads_enabled: boolean;
+    accept: Record<string, unknown>;
+  };
+  /** Answers every POST to `/submissions` with this refusal instead of creating a submission. */
+  refuse?: { status: number; body: Record<string, unknown> };
+  /** What `complete` answers with. */
+  complete: { state: string; message: string; reason?: string };
+  /** The storage refuses the file with this status. */
+  storageStatus: number;
+  readonly created: { id: number; body: unknown }[];
+  readonly completed: number[];
+  readonly puts: {
+    path: string;
+    headers: Record<string, string | string[] | undefined>;
+    bytes: Buffer;
+  }[];
+}
+
+export function freshSubmissions(): FakeSubmissions {
+  return {
+    consent: {
+      version: "2026-12-01",
+      text: "Умови надсилання: вигадані.",
+      awards_enabled: false,
+      uploads_enabled: true,
+      accept: { bank_versions: [18], max_bytes: 104857600, min_sample: 50, max_wer: 5 },
+    },
+    complete: {
+      state: "received",
+      message: "Внесок №1 отримано. Стан видно тут: http://x/account",
+    },
+    storageStatus: 200,
+    created: [],
+    completed: [],
+    puts: [],
+  };
+}
+
+export type RevocationMode = "off" | "ok" | "fail";
+
 export interface FakePredok {
   readonly origin: string;
   readonly mcp: string;
@@ -35,6 +81,12 @@ export interface FakePredok {
   accessSeconds: number;
   /** Answers `tools/call`; the default answers `{ok: true}`. */
   tool: (name: string, args: unknown) => ToolAnswer;
+  /** The upload routes; undefined keeps the plain echo of `/submissions`. */
+  submissions: FakeSubmissions | undefined;
+  /** Whether the server document names `revocation_endpoint`, and how the endpoint answers. */
+  revocation: RevocationMode;
+  /** Refresh tokens that were sent to the revocation endpoint. */
+  readonly revoked: string[];
   readonly counts: {
     register: number;
     refresh: number;
@@ -71,13 +123,18 @@ export async function startFakePredok(): Promise<FakePredok> {
     withoutS256: boolean;
     accessSeconds: number;
     tool: (name: string, args: unknown) => ToolAnswer;
+    submissions: FakeSubmissions | undefined;
+    revocation: RevocationMode;
   } = {
+    submissions: undefined,
+    revocation: "off",
     authorizeMode: "approve",
     refuseCode: false,
     withoutS256: false,
     accessSeconds: 3600,
     tool: () => ({ content: [{ type: "text", text: "готово" }], structuredContent: { ok: true } }),
   };
+  const revokedTokens: string[] = [];
   const secrets = new Set<string>();
   const counts = { register: 0, refresh: 0, toolCalls: 0, mcpUnauthorized: 0 };
   const requests: { method: string; path: string }[] = [];
@@ -119,7 +176,8 @@ export async function startFakePredok(): Promise<FakePredok> {
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = new URL(request.url ?? "/", origin);
-    const body = await readBody(request);
+    const bodyBytes = await readBuffer(request);
+    const body = bodyBytes.toString("utf8");
     requests.push({ method: request.method ?? "", path: url.pathname });
     const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
     const authorized = bearer !== undefined && access.has(bearer) && !revoked;
@@ -144,6 +202,7 @@ export async function startFakePredok(): Promise<FakePredok> {
         authorization_endpoint: `${origin}/oauth/authorize`,
         token_endpoint: `${origin}/oauth/token`,
         registration_endpoint: `${origin}/oauth/register`,
+        ...(state.revocation === "off" ? {} : { revocation_endpoint: `${origin}/oauth/revoke` }),
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
         code_challenge_methods_supported: state.withoutS256 ? ["plain"] : ["S256"],
@@ -254,6 +313,17 @@ export async function startFakePredok(): Promise<FakePredok> {
       json(response, 400, { error: "unsupported_grant_type" });
       return;
     }
+    if (url.pathname === "/oauth/revoke" && request.method === "POST") {
+      const form = new URLSearchParams(body);
+      revokedTokens.push(form.get("token") ?? "");
+      if (state.revocation === "fail") {
+        json(response, 500, { error: "server_error" });
+        return;
+      }
+      if (refresh.get(form.get("token") ?? "")?.clientId === form.get("client_id")) revoked = true;
+      response.writeHead(200).end();
+      return;
+    }
     if (url.pathname === "/mcp" && request.method === "POST") {
       if (!authorized) {
         counts.mcpUnauthorized += 1;
@@ -289,6 +359,65 @@ export async function startFakePredok(): Promise<FakePredok> {
       });
       return;
     }
+    const fake = state.submissions;
+    if (fake !== undefined && url.pathname.startsWith("/storage/") && request.method === "PUT") {
+      fake.puts.push({ path: url.pathname, headers: request.headers, bytes: bodyBytes });
+      response.writeHead(fake.storageStatus).end();
+      return;
+    }
+    if (fake !== undefined && url.pathname.startsWith("/submissions")) {
+      if (url.pathname === "/submissions/consent") {
+        if (!authorized) {
+          unauthorized();
+          return;
+        }
+        json(response, 200, {
+          ...fake.consent,
+          url: `${origin}/contribute/consent`,
+        });
+        return;
+      }
+      if (!authorized) {
+        unauthorized();
+        return;
+      }
+      if (url.pathname === "/submissions" && request.method === "POST") {
+        const sent = z.unknown().parse(JSON.parse(body));
+        if (fake.refuse !== undefined) {
+          json(response, fake.refuse.status, fake.refuse.body);
+          return;
+        }
+        const id = fake.created.length + 1;
+        fake.created.push({ id, body: sent });
+        json(response, 201, {
+          id,
+          upload: {
+            method: "PUT",
+            url: `${origin}/storage/bank-${String(id)}.zip`,
+            headers: { "content-type": "application/zip" },
+            expires_at: "2026-12-01T11:00:00Z",
+          },
+          awards_enabled: fake.consent.awards_enabled,
+        });
+        return;
+      }
+      const complete = /^\/submissions\/(\d+)\/complete$/u.exec(url.pathname);
+      if (complete !== null && request.method === "POST") {
+        const id = Number(complete[1]);
+        fake.completed.push(id);
+        json(response, 200, {
+          id,
+          state: fake.complete.state,
+          awards_enabled: fake.consent.awards_enabled,
+          ...(fake.complete.reason === undefined ? {} : { reason: fake.complete.reason }),
+          message: fake.complete.message,
+          page: `${origin}/account`,
+        });
+        return;
+      }
+      json(response, 404, { error: "not_found" });
+      return;
+    }
     if (url.pathname.startsWith("/submissions")) {
       if (!authorized) {
         unauthorized();
@@ -314,6 +443,7 @@ export async function startFakePredok(): Promise<FakePredok> {
     origin,
     mcp: `${origin}/mcp`,
     secrets,
+    revoked: revokedTokens,
     counts,
     requests,
     expireAccessTokens: () => {
@@ -332,12 +462,12 @@ export async function startFakePredok(): Promise<FakePredok> {
   });
 }
 
-function readBody(request: IncomingMessage): Promise<string> {
+function readBuffer(request: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      resolve(Buffer.concat(chunks).toString("utf8"));
+      resolve(Buffer.concat(chunks));
     });
     request.on("error", reject);
   });

@@ -26,6 +26,31 @@ function migrationFiles(dir: string): string[] {
 /** Latest schema version this code knows. */
 export const SCHEMA_VERSION = migrationFiles(MIGRATIONS_DIR).length;
 
+/**
+ * The objects (`type name`, sorted) that the migrations up to `version` leave in an empty
+ * database: tables, indexes and triggers, without the ones SQLite makes itself. This is what a
+ * bank of that version holds, no more and no less.
+ */
+export function schemaObjects(version: number, dir: string = MIGRATIONS_DIR): string[] {
+  const files = migrationFiles(dir);
+  if (!Number.isInteger(version) || version < 1 || version > files.length) {
+    throw new Error(`there is no schema version ${String(version)}`);
+  }
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const file of files.slice(0, version)) db.exec(readFileSync(join(dir, file), "utf8"));
+    return selectRows(
+      db,
+      z.object({ type: z.string(), name: z.string() }),
+      "select type, name from sqlite_master where name not like 'sqlite_%'",
+    )
+      .map((row) => `${row.type} ${row.name}`)
+      .toSorted();
+  } finally {
+    db.close();
+  }
+}
+
 /** Runs a query and validates every row with `schema`. */
 export function selectRows<T extends z.ZodType>(
   db: DatabaseSync,

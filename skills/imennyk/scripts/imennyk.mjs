@@ -1,7 +1,15 @@
 // Built by `pnpm build:skill` from src/; do not edit by hand.
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
+  readOperator
+} from "./chunk-TV2ZJPA2.mjs";
+import {
+  schemaObjects,
+  selectRows
+} from "./chunk-MKFSIYM2.mjs";
+import {
   external_exports,
+  localCase,
   localWorkspace
 } from "./chunk-J6KHK53Q.mjs";
 
@@ -9,9 +17,7 @@ import {
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
-
-// src/predok/command.ts
-import { parseArgs } from "node:util";
+import { createInterface } from "node:readline/promises";
 
 // src/predok/credentials.ts
 import { join } from "node:path";
@@ -56,6 +62,7 @@ var EXIT_CODES = {
   points_refused: 4,
   rejected: 5
 };
+var LOGIN_AGAIN = "\u0443\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0437\u043D\u043E\u0432\u0443: `imennyk login`";
 var PredokError = class extends Error {
   name = "PredokError";
   code;
@@ -69,107 +76,8 @@ var PredokError = class extends Error {
     this.details = details;
   }
 };
-
-// src/predok/http.ts
-async function send(fetchFn, url, init) {
-  try {
-    return await fetchFn(url, { ...init, redirect: "error" });
-  } catch {
-    throw new PredokError("failed", `\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437'\u0454\u0434\u043D\u0430\u0442\u0438\u0441\u044F \u0437 ${originOf(url)}`);
-  }
-}
-async function readJson(response, schema, what) {
-  let body;
-  try {
-    body = await response.json();
-  } catch {
-    throw new PredokError("failed", `${what}: \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u043D\u0435 JSON (HTTP ${String(response.status)})`);
-  }
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    throw new PredokError(
-      "failed",
-      `${what}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C (HTTP ${String(response.status)})`
-    );
-  }
-  return parsed.data;
-}
-function originOf(url) {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return "\u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C";
-  }
-}
-
-// src/predok/discovery.ts
-var DEFAULT_MCP_URL = "https://api.predok.ai/mcp";
-var ResourceDocument = external_exports.object({
-  resource: external_exports.url(),
-  authorization_servers: external_exports.array(external_exports.url()).min(1)
-});
-var ServerDocument = external_exports.object({
-  issuer: external_exports.string(),
-  authorization_endpoint: external_exports.url(),
-  token_endpoint: external_exports.url(),
-  registration_endpoint: external_exports.url().optional(),
-  code_challenge_methods_supported: external_exports.array(external_exports.string()).optional()
-});
-async function discover(mcp, fetchFn) {
-  const probe = await send(fetchFn, mcp, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "ping" })
-  });
-  await probe.body?.cancel();
-  const metadataUrl = resourceMetadataUrl(probe.headers.get("www-authenticate"));
-  if (probe.status !== 401 || metadataUrl === void 0) {
-    throw new PredokError(
-      "failed",
-      `${mcp} \u043D\u0435 \u0441\u0445\u043E\u0436\u0438\u0439 \u043D\u0430 MCP \u041F\u0440\u0435\u0434\u043A\u0430: \u043D\u0435\u043C\u0430\u0454 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 401 \u0437 \u0430\u0434\u0440\u0435\u0441\u043E\u044E \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430 \u0440\u0435\u0441\u0443\u0440\u0441\u0443`
-    );
-  }
-  const resource = await readJson(
-    await send(fetchFn, metadataUrl, { headers: { accept: "application/json" } }),
-    ResourceDocument,
-    "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0440\u0435\u0441\u0443\u0440\u0441\u0443"
-  );
-  const [issuer] = resource.authorization_servers;
-  if (issuer === void 0) throw new PredokError("failed", "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0440\u0435\u0441\u0443\u0440\u0441\u0443 \u0431\u0435\u0437 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443");
-  const server = await readJson(
-    await send(fetchFn, serverMetadataUrl(issuer), { headers: { accept: "application/json" } }),
-    ServerDocument,
-    "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443"
-  );
-  if (trimSlash(server.issuer) !== trimSlash(issuer)) {
-    throw new PredokError("failed", "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0443");
-  }
-  if (!(server.code_challenge_methods_supported ?? []).includes("S256")) {
-    throw new PredokError("failed", "\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 PKCE S256");
-  }
-  if (server.registration_endpoint === void 0) {
-    throw new PredokError("failed", "\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u043C\u0430\u0454 \u0430\u0434\u0440\u0435\u0441\u0438 \u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u0457 \u043A\u043B\u0456\u0454\u043D\u0442\u0430");
-  }
-  return {
-    mcp,
-    resource: resource.resource,
-    authorizationEndpoint: server.authorization_endpoint,
-    tokenEndpoint: server.token_endpoint,
-    registrationEndpoint: server.registration_endpoint
-  };
-}
-function resourceMetadataUrl(header) {
-  if (header === null) return void 0;
-  const value = /resource_metadata="([^"]+)"/.exec(header)?.[1];
-  return value !== void 0 && URL.canParse(value) ? value : void 0;
-}
-function serverMetadataUrl(issuer) {
-  const url = new URL(issuer);
-  const path = url.pathname === "/" ? "" : trimSlash(url.pathname);
-  return `${url.origin}/.well-known/oauth-authorization-server${path}`;
-}
-function trimSlash(text) {
-  return text.endsWith("/") ? text.slice(0, -1) : text;
+function loginRequired(why) {
+  return new PredokError("login_required", `${why}: ${LOGIN_AGAIN}`);
 }
 
 // src/predok/file-store.ts
@@ -264,6 +172,587 @@ function isCode(error, code) {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
+// src/predok/http.ts
+async function send(fetchFn, url, init) {
+  try {
+    return await fetchFn(url, { ...init, redirect: "error" });
+  } catch {
+    throw new PredokError("failed", `\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437'\u0454\u0434\u043D\u0430\u0442\u0438\u0441\u044F \u0437 ${originOf(url)}`);
+  }
+}
+async function readJson(response, schema, what) {
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new PredokError("failed", `${what}: \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u043D\u0435 JSON (HTTP ${String(response.status)})`);
+  }
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new PredokError(
+      "failed",
+      `${what}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C (HTTP ${String(response.status)})`
+    );
+  }
+  return parsed.data;
+}
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "\u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C";
+  }
+}
+
+// src/predok/discovery.ts
+var DEFAULT_MCP_URL = "https://api.predok.ai/mcp";
+var MCP_PROTOCOL_VERSION = "2025-06-18";
+var ResourceDocument = external_exports.object({
+  resource: external_exports.url(),
+  authorization_servers: external_exports.array(external_exports.url()).min(1)
+});
+var ServerDocument = external_exports.object({
+  issuer: external_exports.string(),
+  authorization_endpoint: external_exports.url(),
+  token_endpoint: external_exports.url(),
+  registration_endpoint: external_exports.url().optional(),
+  revocation_endpoint: external_exports.url().optional(),
+  code_challenge_methods_supported: external_exports.array(external_exports.string()).optional()
+});
+async function discover(mcp, fetchFn) {
+  const probe = await send(fetchFn, mcp, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 0, method: "ping" })
+  });
+  await probe.body?.cancel();
+  const metadataUrl = resourceMetadataUrl(probe.headers.get("www-authenticate"));
+  if (probe.status !== 401 || metadataUrl === void 0) {
+    throw new PredokError(
+      "failed",
+      `${mcp} \u043D\u0435 \u0441\u0445\u043E\u0436\u0438\u0439 \u043D\u0430 MCP \u041F\u0440\u0435\u0434\u043A\u0430: \u043D\u0435\u043C\u0430\u0454 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 401 \u0437 \u0430\u0434\u0440\u0435\u0441\u043E\u044E \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430 \u0440\u0435\u0441\u0443\u0440\u0441\u0443`
+    );
+  }
+  const resource = await readJson(
+    await send(fetchFn, metadataUrl, { headers: { accept: "application/json" } }),
+    ResourceDocument,
+    "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0440\u0435\u0441\u0443\u0440\u0441\u0443"
+  );
+  const [issuer] = resource.authorization_servers;
+  if (issuer === void 0) throw new PredokError("failed", "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0440\u0435\u0441\u0443\u0440\u0441\u0443 \u0431\u0435\u0437 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443");
+  const server = await readJson(
+    await send(fetchFn, serverMetadataUrl(issuer), { headers: { accept: "application/json" } }),
+    ServerDocument,
+    "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443"
+  );
+  if (trimSlash(server.issuer) !== trimSlash(issuer)) {
+    throw new PredokError("failed", "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0443");
+  }
+  if (!(server.code_challenge_methods_supported ?? []).includes("S256")) {
+    throw new PredokError("failed", "\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 PKCE S256");
+  }
+  if (server.registration_endpoint === void 0) {
+    throw new PredokError("failed", "\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u043C\u0430\u0454 \u0430\u0434\u0440\u0435\u0441\u0438 \u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u0457 \u043A\u043B\u0456\u0454\u043D\u0442\u0430");
+  }
+  return {
+    mcp,
+    resource: resource.resource,
+    authorizationEndpoint: server.authorization_endpoint,
+    tokenEndpoint: server.token_endpoint,
+    registrationEndpoint: server.registration_endpoint,
+    ...server.revocation_endpoint === void 0 ? {} : { revocationEndpoint: server.revocation_endpoint }
+  };
+}
+function submissionsUrl(mcp) {
+  const url = new URL(mcp);
+  if (!/\/mcp\/?$/.test(url.pathname)) {
+    throw new PredokError("failed", `\u0430\u0434\u0440\u0435\u0441\u0430 MCP ${mcp} \u043D\u0435 \u0437\u0430\u043A\u0456\u043D\u0447\u0443\u0454\u0442\u044C\u0441\u044F \u043D\u0430 /mcp`);
+  }
+  url.pathname = url.pathname.replace(/\/mcp\/?$/, "/submissions");
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+function resourceMetadataUrl(header) {
+  if (header === null) return void 0;
+  const value = /resource_metadata="([^"]+)"/.exec(header)?.[1];
+  return value !== void 0 && URL.canParse(value) ? value : void 0;
+}
+function serverMetadataUrl(issuer) {
+  const url = new URL(issuer);
+  const path = url.pathname === "/" ? "" : trimSlash(url.pathname);
+  return `${url.origin}/.well-known/oauth-authorization-server${path}`;
+}
+function trimSlash(text) {
+  return text.endsWith("/") ? text.slice(0, -1) : text;
+}
+
+// src/predok/commands/pack.ts
+import { existsSync, mkdirSync, mkdtempSync, rmSync as rmSync2, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname as dirname2, join as join3, resolve } from "node:path";
+
+// src/submit/pack.ts
+import { createHash } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
+import { join as join2 } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+// src/submit/check.ts
+var SQLITE_HEADER = "SQLite format 3\0";
+var Count = external_exports.object({ n: external_exports.number() });
+var Version = external_exports.object({ user_version: external_exports.number() });
+function count(db, sql) {
+  return selectRows(db, Count, sql)[0]?.n ?? 0;
+}
+function hasTable(db, name) {
+  return selectRows(
+    db,
+    Count,
+    `select count(*) as n from sqlite_master where type = 'table' and name = '${name}'`
+  )[0]?.n === 1;
+}
+function hasColumn(db, table, column) {
+  const rows = selectRows(db, external_exports.object({ name: external_exports.string() }), `pragma table_info(${table})`);
+  return rows.some((row) => row.name === column);
+}
+var READING_TABLES = ["person", "event", "tie", "place", "name_mention", "attribute"];
+function checkBank(db, header, accept) {
+  const problems = [];
+  const unverified = [];
+  const add = (code, message, weakSample = false) => {
+    problems.push(weakSample ? { code, message, weakSample: true } : { code, message });
+  };
+  const userVersion = selectRows(db, Version, "pragma user_version")[0]?.user_version ?? 0;
+  const empty = {
+    userVersion,
+    counts: { scans: 0, persons: 0, events: 0, ties: 0 },
+    case: { title: "" },
+    run: void 0
+  };
+  if (Buffer.from(header.subarray(0, 16)).toString("latin1") !== SQLITE_HEADER) {
+    add("format", "\u0444\u0430\u0439\u043B \u043D\u0435 \u0441\u0445\u043E\u0436\u0438\u0439 \u043D\u0430 \u0431\u0430\u0437\u0443 SQLite");
+    return { facts: empty, problems, unverified };
+  }
+  if (header[18] === 2 || header[19] === 2) {
+    add("format", "\u0437\u043D\u0456\u043C\u043E\u043A \u0431\u0430\u043D\u043A\u0438 \u0432 \u0440\u0435\u0436\u0438\u043C\u0456 WAL: \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0447\u0438\u0441\u0442\u0438\u0439 \u0437\u043D\u0456\u043C\u043E\u043A \u0431\u0435\u0437 \u0444\u0430\u0439\u043B\u0456\u0432 \u0436\u0443\u0440\u043D\u0430\u043B\u0443");
+  }
+  if (accept === void 0) {
+    unverified.push("\u0432\u0435\u0440\u0441\u0456\u044F \u0431\u0430\u043D\u043A\u0438 \u0439 \u0440\u043E\u0437\u043C\u0456\u0440 \u043F\u0430\u043A\u0435\u0442\u0430: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432, \u0449\u043E \u043F\u0440\u0438\u0439\u043C\u0430\u0454");
+  } else if (!accept.bankVersions.includes(userVersion)) {
+    add(
+      "version",
+      `\u041F\u0440\u0435\u0434\u043E\u043A \u043F\u043E\u043A\u0438 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438 \u0432\u0435\u0440\u0441\u0456\u0439 ${accept.bankVersions.join(", ")}, \u0430 \u0446\u044F \u043C\u0430\u0454 \u0432\u0435\u0440\u0441\u0456\u044E ${String(userVersion)}. \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0438\u0436\u0443\u0454 \u0432\u0435\u0440\u0441\u0456\u044E \u0431\u0430\u043D\u043A\u0438, \u0442\u043E\u0436 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0457\u0457 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430: \u0434\u043E\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u0441\u044C, \u043F\u043E\u043A\u0438 \u041F\u0440\u0435\u0434\u043E\u043A \u043F\u043E\u0447\u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0442\u0438 \u0446\u044E \u0432\u0435\u0440\u0441\u0456\u044E.`
+    );
+  }
+  let expected;
+  try {
+    expected = schemaObjects(userVersion);
+  } catch {
+    add(
+      "version",
+      `\u0431\u0430\u043D\u043A\u0430 \u043C\u0430\u0454 \u0432\u0435\u0440\u0441\u0456\u044E ${String(userVersion)}, \u044F\u043A\u043E\u0457 \u0446\u0435\u0439 \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0430\u0454: \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0406\u043C\u0435\u043D\u043D\u0438\u043A`
+    );
+  }
+  if (expected !== void 0) {
+    const actual = selectRows(
+      db,
+      external_exports.object({ type: external_exports.string(), name: external_exports.string() }),
+      "select type, name from sqlite_master where name not like 'sqlite_%'"
+    ).map((row) => `${row.type} ${row.name}`).toSorted();
+    const extra = actual.filter((name) => !expected.includes(name));
+    const missing = expected.filter((name) => !actual.includes(name));
+    if (extra.length > 0 || missing.length > 0) {
+      add(
+        "schema",
+        `\u0441\u0445\u0435\u043C\u0430 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(userVersion)}` + (extra.length > 0 ? `; \u0437\u0430\u0439\u0432\u0435: ${extra.join(", ")}` : "") + (missing.length > 0 ? `; \u0431\u0440\u0430\u043A\u0443\u0454: ${missing.join(", ")}` : "")
+      );
+    }
+  }
+  if (problems.some((p) => p.code === "schema" || p.code === "format")) {
+    return { facts: { ...empty, userVersion }, problems, unverified };
+  }
+  const integrity = selectRows(
+    db,
+    external_exports.object({ integrity_check: external_exports.string() }),
+    "pragma integrity_check"
+  );
+  if (integrity.length !== 1 || integrity[0]?.integrity_check !== "ok") {
+    add("content", "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u0446\u0456\u043B\u0456\u0441\u043D\u043E\u0441\u0442\u0456 \u0431\u0430\u043D\u043A\u0438 (integrity_check) \u043D\u0435 \u043F\u0440\u043E\u0439\u0448\u043B\u0430");
+  }
+  if (db.prepare("pragma foreign_key_check").all().length > 0) {
+    add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u0454 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u0432 \u043D\u0456\u043A\u0443\u0434\u0438 (foreign_key_check)");
+  }
+  const kind = db.prepare("select value from meta where key = 'kind'").get();
+  if (kind?.value === "familysearch-tree") {
+    add(
+      "content",
+      "\u0446\u0435 \u0431\u0430\u043D\u043A\u0430 \u0434\u0435\u0440\u0435\u0432\u0430 FamilySearch: \u0442\u0430\u043A\u0456 \u0431\u0430\u043D\u043A\u0438 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454, \u0434\u0435\u0440\u0435\u0432\u0430 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u044E\u0442\u044C \u044F\u043A GEDCOM"
+    );
+  }
+  const runs = selectRows(
+    db,
+    external_exports.object({
+      id: external_exports.number(),
+      model: external_exports.string(),
+      wer: external_exports.number().nullable(),
+      sample_size: external_exports.number().nullable(),
+      sample_errors: external_exports.number().nullable()
+    }),
+    "select id, model, wer, sample_size, sample_errors from run order by started_at desc, id desc limit 1"
+  );
+  const run4 = runs[0];
+  if (run4 === void 0) {
+    add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0433\u043E\u043D\u0443");
+  } else if (run4.wer === null || run4.sample_size === null || run4.sample_errors === null) {
+    add("quality", `\u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043F\u0440\u043E\u0433\u0456\u043D (\u2116${String(run4.id)}) \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0438\u0439: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432\u0438\u0431\u0456\u0440\u043A\u0443`);
+  } else if (accept === void 0) {
+    unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432 \u0439\u043E\u0433\u043E");
+  } else {
+    if (accept.minSample === void 0 || accept.maxWer === void 0) {
+      unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0438 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0454");
+    }
+    if (accept.minSample !== void 0 && run4.sample_size < accept.minSample) {
+      add(
+        "quality",
+        `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(run4.sample_size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
+        true
+      );
+    }
+    if (accept.maxWer !== void 0 && run4.wer > accept.maxWer) {
+      add(
+        "quality",
+        `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(run4.wer)}% \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
+        true
+      );
+    }
+  }
+  const orphans = count(db, "select count(*) as n from person where event_id is null");
+  if (orphans > 0) {
+    add(
+      "content",
+      `${String(orphans)} \u043B\u044E\u0434\u0435\u0439 \u0431\u0435\u0437 \u043F\u043E\u0434\u0456\u0457 (person.event_id): \u043A\u043E\u0436\u043D\u0430 \u043B\u044E\u0434\u0438\u043D\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u043F\u043E\u0434\u0456\u0457`
+    );
+  }
+  const readTables = READING_TABLES.filter(
+    (table) => hasTable(db, table) && hasColumn(db, table, "scan_id")
+  );
+  const read = readTables.map((table) => `select scan_id from ${table}`).join(" union ");
+  const withReading = read === "" ? "select id from scan where 0" : `select scan_id as id from (${read})`;
+  const scans = selectRows(
+    db,
+    external_exports.object({ name: external_exports.string(), url: external_exports.string(), source_id: external_exports.number().nullable() }),
+    `select name, url, source_id from scan where id in (${withReading}) order by id`
+  );
+  const sources = count(db, "select count(*) as n from source");
+  const badUrl = scans.filter((scan) => !isPublicUrl(scan.url));
+  if (badUrl.length > 0) {
+    add(
+      "content",
+      `${String(badUrl.length)} \u0441\u043A\u0430\u043D\u0456\u0432 \u0456\u0437 \u0447\u0438\u0442\u0430\u043D\u043D\u044F\u043C \u043D\u0435 \u043C\u0430\u044E\u0442\u044C \u043F\u0443\u0431\u043B\u0456\u0447\u043D\u043E\u0457 \u0430\u0434\u0440\u0435\u0441\u0438 http(s): ${listNames(badUrl.map((s) => s.name))}`
+    );
+  }
+  const noSource = scans.filter((scan) => scan.source_id === null);
+  if (noSource.length > 0 && sources !== 1) {
+    add(
+      "content",
+      `${String(noSource.length)} \u0441\u043A\u0430\u043D\u0456\u0432 \u0456\u0437 \u0447\u0438\u0442\u0430\u043D\u043D\u044F\u043C \u0431\u0435\u0437 \u0434\u0436\u0435\u0440\u0435\u043B\u0430 (scan.source_id), \u0430 \u0434\u0436\u0435\u0440\u0435\u043B \u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435 \u043E\u0434\u043D\u0435: ${listNames(noSource.map((s) => s.name))}`
+    );
+  }
+  const source = selectRows(
+    db,
+    external_exports.object({
+      title: external_exports.string(),
+      callno: external_exports.string().nullable(),
+      abbr: external_exports.string().nullable(),
+      name: external_exports.string().nullable()
+    }),
+    "select s.title, s.callno, r.abbr, r.name from source s left join repository r on r.id = s.repo_id order by s.id limit 1"
+  )[0];
+  if (source === void 0) add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0434\u0436\u0435\u0440\u0435\u043B\u0430 (source)");
+  const repository = source?.abbr ?? source?.name ?? void 0;
+  const facts = {
+    userVersion,
+    counts: {
+      scans: scans.length,
+      persons: count(db, "select count(*) as n from person"),
+      events: count(db, "select count(*) as n from event"),
+      ties: count(db, "select count(*) as n from tie")
+    },
+    case: {
+      ...repository === void 0 ? {} : { repository },
+      ...source?.callno == null ? {} : { callno: source.callno },
+      title: source?.title ?? ""
+    },
+    run: run4
+  };
+  return { facts, problems, unverified };
+}
+function isPublicUrl(text) {
+  if (!URL.canParse(text)) return false;
+  const { protocol } = new URL(text);
+  return protocol === "http:" || protocol === "https:";
+}
+function listNames(names) {
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown} \u2026` : shown;
+}
+
+// src/submit/manifest.ts
+var PACKAGE_FORMAT = "imennyk-submission";
+var PACKAGE_FORMAT_VERSION = 1;
+var MANIFEST_FILE = "manifest.json";
+var BANK_ENTRY = "case.sqlite";
+var Manifest = external_exports.object({
+  format: external_exports.literal(PACKAGE_FORMAT),
+  format_version: external_exports.literal(PACKAGE_FORMAT_VERSION),
+  created_at: external_exports.iso.datetime(),
+  tool: external_exports.object({ name: external_exports.string(), version: external_exports.string() }),
+  bank: external_exports.object({
+    file: external_exports.literal(BANK_ENTRY),
+    user_version: external_exports.number().int().positive(),
+    size: external_exports.number().int().nonnegative(),
+    sha256: external_exports.string().regex(/^[0-9a-f]{64}$/u)
+  }),
+  case: external_exports.object({
+    repository: external_exports.string().optional(),
+    callno: external_exports.string().optional(),
+    title: external_exports.string()
+  }),
+  contributor: external_exports.object({ credit: external_exports.string() }).optional(),
+  counts: external_exports.object({
+    scans: external_exports.number().int(),
+    persons: external_exports.number().int(),
+    events: external_exports.number().int(),
+    ties: external_exports.number().int()
+  }),
+  run: external_exports.object({
+    id: external_exports.number().int(),
+    model: external_exports.string(),
+    wer: external_exports.number(),
+    sample_size: external_exports.number().int(),
+    sample_errors: external_exports.number().int()
+  })
+}).loose();
+
+// src/submit/zip.ts
+import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
+var ZipError = class extends Error {
+};
+var LOCAL = 67324752;
+var CENTRAL = 33639248;
+var END = 101010256;
+var UTF8 = 2048;
+var VERSION = 20;
+function dosTime(at) {
+  const year = Math.max(at.getUTCFullYear(), 1980);
+  return {
+    time: at.getUTCHours() << 11 | at.getUTCMinutes() << 5 | at.getUTCSeconds() >> 1,
+    date: year - 1980 << 9 | at.getUTCMonth() + 1 << 5 | at.getUTCDate()
+  };
+}
+function writeZip(files, at) {
+  const { time, date } = dosTime(at);
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = Buffer.from(file.name, "utf8");
+    const raw = Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength);
+    const packed = deflateRawSync(raw, { level: 9 });
+    const deflated = packed.length < raw.length;
+    const body = deflated ? packed : raw;
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(LOCAL, 0);
+    header.writeUInt16LE(VERSION, 4);
+    header.writeUInt16LE(UTF8, 6);
+    header.writeUInt16LE(deflated ? 8 : 0, 8);
+    header.writeUInt16LE(time, 10);
+    header.writeUInt16LE(date, 12);
+    header.writeUInt32LE(crc32(raw), 14);
+    header.writeUInt32LE(body.length, 18);
+    header.writeUInt32LE(raw.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    parts.push(header, name, body);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(CENTRAL, 0);
+    entry.writeUInt16LE(VERSION, 4);
+    entry.writeUInt16LE(VERSION, 6);
+    entry.writeUInt16LE(UTF8, 8);
+    entry.writeUInt16LE(deflated ? 8 : 0, 10);
+    entry.writeUInt16LE(time, 12);
+    entry.writeUInt16LE(date, 14);
+    entry.writeUInt32LE(crc32(raw), 16);
+    entry.writeUInt32LE(body.length, 20);
+    entry.writeUInt32LE(raw.length, 24);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, name);
+    offset += header.length + name.length + body.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(END, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...parts, directory, end]));
+}
+function readZip(bytes, limits) {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (buffer.length < 22) throw new ZipError("\u043D\u0435 \u0430\u0440\u0445\u0456\u0432 zip: \u0437\u0430\u043C\u0430\u043B\u0438\u0439 \u0444\u0430\u0439\u043B");
+  const endAt = buffer.length - 22;
+  if (buffer.readUInt32LE(endAt) !== END) {
+    throw new ZipError("\u043D\u0435 \u0430\u0440\u0445\u0456\u0432 zip: \u043D\u0435\u043C\u0430\u0454 \u0437\u0430\u043F\u0438\u0441\u0443 \u043A\u0456\u043D\u0446\u044F \u0431\u0435\u0437 \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u044F");
+  }
+  const disk = buffer.readUInt16LE(endAt + 4);
+  const directoryDisk = buffer.readUInt16LE(endAt + 6);
+  const count2 = buffer.readUInt16LE(endAt + 10);
+  if (disk !== 0 || directoryDisk !== 0 || buffer.readUInt16LE(endAt + 8) !== count2) {
+    throw new ZipError("\u0430\u0440\u0445\u0456\u0432 \u0443 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u0442\u043E\u043C\u0430\u0445 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454\u0442\u044C\u0441\u044F");
+  }
+  let cursor = buffer.readUInt32LE(endAt + 16);
+  const files = [];
+  for (let i = 0; i < count2; i++) {
+    if (cursor + 46 > endAt || buffer.readUInt32LE(cursor) !== CENTRAL) {
+      throw new ZipError("\u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0430\u0440\u0445\u0456\u0432\u0443");
+    }
+    const flags = buffer.readUInt16LE(cursor + 8);
+    const method = buffer.readUInt16LE(cursor + 10);
+    const crc = buffer.readUInt32LE(cursor + 16);
+    const packedSize = buffer.readUInt32LE(cursor + 20);
+    const size = buffer.readUInt32LE(cursor + 24);
+    const nameLength = buffer.readUInt16LE(cursor + 28);
+    const extraLength = buffer.readUInt16LE(cursor + 30);
+    const commentLength = buffer.readUInt16LE(cursor + 32);
+    const local = buffer.readUInt32LE(cursor + 42);
+    const name = buffer.toString("utf8", cursor + 46, cursor + 46 + nameLength);
+    cursor += 46 + nameLength + extraLength + commentLength;
+    if ((flags & 1) !== 0) throw new ZipError(`\xAB${name}\xBB \u0437\u0430\u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u043E`);
+    if (packedSize === 4294967295 || size === 4294967295 || local === 4294967295) {
+      throw new ZipError("ZIP64 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454\u0442\u044C\u0441\u044F");
+    }
+    if (name === "" || /[\\/]/u.test(name) || name.includes("..")) {
+      throw new ZipError(`\u043D\u0435\u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0435 \u0456\u043C'\u044F \u0437\u0430\u043F\u0438\u0441\u0443: \xAB${name}\xBB`);
+    }
+    if (size > limits.maxFileBytes) throw new ZipError(`\xAB${name}\xBB \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u043F\u0456\u0441\u043B\u044F \u0440\u043E\u0437\u043F\u0430\u043A\u0443\u0432\u0430\u043D\u043D\u044F`);
+    if (local + 30 > endAt || buffer.readUInt32LE(local) !== LOCAL) {
+      throw new ZipError(`\u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \xAB${name}\xBB`);
+    }
+    const dataAt = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
+    if (dataAt + packedSize > endAt) throw new ZipError(`\u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \xAB${name}\xBB`);
+    const body = buffer.subarray(dataAt, dataAt + packedSize);
+    let data;
+    if (method === 0) {
+      data = body;
+    } else if (method === 8) {
+      try {
+        data = inflateRawSync(body, { maxOutputLength: Math.max(size, 1) });
+      } catch {
+        throw new ZipError(`\xAB${name}\xBB \u043D\u0435 \u0440\u043E\u0437\u043F\u0430\u043A\u043E\u0432\u0443\u0454\u0442\u044C\u0441\u044F \u0434\u043E \u0437\u0430\u044F\u0432\u043B\u0435\u043D\u043E\u0433\u043E \u0440\u043E\u0437\u043C\u0456\u0440\u0443`);
+      }
+    } else {
+      throw new ZipError(`\xAB${name}\xBB: \u0441\u043F\u043E\u0441\u0456\u0431 \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F ${String(method)} \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454\u0442\u044C\u0441\u044F`);
+    }
+    if (data.length !== size) throw new ZipError(`\xAB${name}\xBB: \u0440\u043E\u0437\u043C\u0456\u0440 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0456\u0437 \u0437\u0430\u044F\u0432\u043B\u0435\u043D\u0438\u043C`);
+    if (crc32(data) !== crc) throw new ZipError(`\xAB${name}\xBB: \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C\u043D\u0430 \u0441\u0443\u043C\u0430 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F`);
+    files.push({ name, data: new Uint8Array(data) });
+  }
+  return files;
+}
+
+// src/submit/pack.ts
+function sha256Hex(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+function snapshot(bankPath, scratchDir) {
+  const file = join2(scratchDir, `snapshot-${String(process.pid)}.sqlite`);
+  rmSync(file, { force: true });
+  const source = new DatabaseSync(bankPath, { readOnly: true });
+  try {
+    source.prepare("vacuum into ?").run(file);
+  } finally {
+    source.close();
+  }
+  const copy = new DatabaseSync(file);
+  try {
+    copy.exec("pragma journal_mode = delete");
+  } finally {
+    copy.close();
+  }
+  return { bytes: new Uint8Array(readFileSync(file)), file };
+}
+function packBank(input) {
+  const { bytes, file } = snapshot(input.bankPath, input.scratchDir);
+  try {
+    const db = new DatabaseSync(file, { readOnly: true });
+    let check;
+    try {
+      check = checkBank(db, bytes, input.accept);
+    } finally {
+      db.close();
+    }
+    const blocking = check.problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
+    const warnings = check.problems.filter((p) => p.weakSample === true && input.allowWeakSample);
+    const run4 = check.facts.run;
+    if (blocking.length > 0 || run4 === void 0 || run4.wer === null) {
+      return { ok: false, problems: blocking, unverified: check.unverified };
+    }
+    const manifest = {
+      format: PACKAGE_FORMAT,
+      format_version: PACKAGE_FORMAT_VERSION,
+      created_at: input.now.toISOString().replace(/\.\d{3}Z$/u, "Z"),
+      tool: { name: input.tool.name, version: input.tool.version },
+      bank: {
+        file: BANK_ENTRY,
+        user_version: check.facts.userVersion,
+        size: bytes.length,
+        sha256: sha256Hex(bytes)
+      },
+      case: check.facts.case,
+      ...input.credit === void 0 ? {} : { contributor: { credit: input.credit } },
+      counts: check.facts.counts,
+      run: {
+        id: run4.id,
+        model: run4.model,
+        wer: run4.wer,
+        sample_size: run4.sample_size ?? 0,
+        sample_errors: run4.sample_errors ?? 0
+      }
+    };
+    const zip = writeZip(
+      [
+        {
+          name: MANIFEST_FILE,
+          data: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}
+`)
+        },
+        { name: BANK_ENTRY, data: bytes }
+      ],
+      input.now
+    );
+    if (input.accept !== void 0 && zip.length > input.accept.maxBytes) {
+      return {
+        ok: false,
+        problems: [
+          {
+            code: "format",
+            message: `\u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439: ${String(zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(input.accept.maxBytes)}`
+          }
+        ],
+        unverified: check.unverified
+      };
+    }
+    return { ok: true, zip, manifest, warnings, unverified: check.unverified };
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+// src/predok/io.ts
+import { parseArgs } from "node:util";
+
 // src/predok/oauth.ts
 var REGISTERED_REDIRECT_URI = "http://127.0.0.1/callback";
 var CLIENT_NAME = "Imennyk CLI";
@@ -328,6 +817,31 @@ function exchangeCode(fetchFn, tokenEndpoint, exchange) {
     resource: exchange.resource
   });
 }
+function refreshTokens(fetchFn, tokenEndpoint, refreshToken, clientId) {
+  return tokenRequest(fetchFn, tokenEndpoint, {
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: clientId
+  });
+}
+async function revokeRefreshToken(fetchFn, revocationEndpoint, refreshToken, clientId) {
+  const response = await send(fetchFn, revocationEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({
+      token: refreshToken,
+      token_type_hint: "refresh_token",
+      client_id: clientId
+    }).toString()
+  });
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new PredokError(
+      "failed",
+      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0432 \u0434\u043E\u0437\u0432\u0456\u043B (HTTP ${String(response.status)})`
+    );
+  }
+}
 async function tokenRequest(fetchFn, tokenEndpoint, form) {
   const response = await send(fetchFn, tokenEndpoint, {
     method: "POST",
@@ -353,8 +867,455 @@ async function tokenRequest(fetchFn, tokenEndpoint, form) {
   };
 }
 
+// src/predok/client.ts
+var BUSY_RETRIES = 3;
+var BUSY_TEXTS = ["\u0417\u0430\u0431\u0430\u0433\u0430\u0442\u043E \u043E\u0434\u043D\u043E\u0447\u0430\u0441\u043D\u0438\u0445 \u0432\u0438\u043A\u043B\u0438\u043A\u0456\u0432", "Too many concurrent"];
+var RpcResponse = external_exports.union([
+  external_exports.object({ jsonrpc: external_exports.literal("2.0"), result: external_exports.unknown() }),
+  external_exports.object({
+    jsonrpc: external_exports.literal("2.0"),
+    error: external_exports.object({ code: external_exports.number(), message: external_exports.string() })
+  })
+]);
+var ToolCallResult = external_exports.object({
+  content: external_exports.array(external_exports.object({ type: external_exports.string(), text: external_exports.string().optional() })).default([]),
+  structuredContent: external_exports.unknown().optional(),
+  isError: external_exports.boolean().optional()
+});
+var Refusal = external_exports.object({
+  refusal: external_exports.object({ reason: external_exports.literal("points") }).loose(),
+  points: external_exports.record(external_exports.string(), external_exports.unknown())
+});
+function createPredokClient(deps) {
+  let initialized = false;
+  let nextId = 1;
+  async function load() {
+    const stored = await deps.store.read();
+    if (stored.kind === "none") throw loginRequired("\u0432\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E");
+    if (stored.kind === "invalid") throw loginRequired(`\u0444\u0430\u0439\u043B ${deps.store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E`);
+    if (deps.mcp !== void 0 && deps.mcp !== stored.credentials.mcp) {
+      throw loginRequired(`\u0432\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${stored.credentials.mcp}, \u0430 \u043D\u0435 \u0434\u043B\u044F ${deps.mcp}`);
+    }
+    return stored.credentials;
+  }
+  function refresh(spent) {
+    return deps.store.withLock(async () => {
+      const current = await load();
+      if (current.refresh_token !== spent && accessFresh(current, deps.now())) return current;
+      let tokens;
+      try {
+        tokens = await refreshTokens(
+          deps.fetch,
+          current.token_endpoint,
+          current.refresh_token,
+          current.client_id
+        );
+      } catch (error) {
+        if (error instanceof OAuthError && error.error === "invalid_grant") {
+          throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0446\u0435\u0439 \u0432\u0445\u0456\u0434");
+        }
+        if (error instanceof OAuthError) {
+          throw new PredokError("failed", `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043E\u043D\u043E\u0432\u0438\u0432 \u0442\u043E\u043A\u0435\u043D (${error.error})`);
+        }
+        throw error;
+      }
+      const next = {
+        ...current,
+        refresh_token: tokens.refreshToken,
+        access_token: tokens.accessToken,
+        access_expires_at: new Date(deps.now().getTime() + tokens.expiresIn * 1e3).toISOString()
+      };
+      await deps.store.write(next);
+      return next;
+    });
+  }
+  async function authorized(attempt) {
+    let credentials = await load();
+    if (!accessFresh(credentials, deps.now()))
+      credentials = await refresh(credentials.refresh_token);
+    const first = await attempt(credentials);
+    if (first.status !== 401) return first;
+    await first.body?.cancel();
+    const second = await attempt(await refresh(credentials.refresh_token));
+    if (second.status !== 401) return second;
+    await second.body?.cancel();
+    throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0442\u043E\u043A\u0435\u043D");
+  }
+  async function rpc(method, params) {
+    const id = nextId++;
+    const response = await authorized(
+      (credentials) => send(deps.fetch, credentials.mcp, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${credentials.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": MCP_PROTOCOL_VERSION
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method, params })
+      })
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new PredokError(
+        "failed",
+        `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 HTTP ${String(response.status)} \u043D\u0430 ${method}`
+      );
+    }
+    const answer2 = await readJson(response, RpcResponse, `MCP ${method}`);
+    if ("error" in answer2) {
+      throw new PredokError("failed", `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043C\u043E\u0432\u0438\u0432 \u0443 ${method}: ${answer2.error.message}`);
+    }
+    return answer2.result;
+  }
+  async function initialize() {
+    if (initialized) return;
+    await rpc("initialize", {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "imennyk", version: "0.0.0" }
+    });
+    initialized = true;
+  }
+  return {
+    async mcp() {
+      return (await load()).mcp;
+    },
+    async callTool(name, args, schema) {
+      await initialize();
+      for (let attempt = 0; ; attempt++) {
+        const parsed = ToolCallResult.safeParse(await rpc("tools/call", { name, arguments: args }));
+        if (!parsed.success) {
+          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C`);
+        }
+        const result = parsed.data;
+        const text = result.content.flatMap(
+          (block) => block.text === void 0 ? [] : [block.text]
+        );
+        if (result.isError === true) {
+          const refusal = Refusal.safeParse(result.structuredContent);
+          if (refusal.success) {
+            throw new PredokError("points_refused", text.join("\n"), {
+              refusal: refusal.data.refusal,
+              points: refusal.data.points
+            });
+          }
+          if (isBusy(text) && attempt < BUSY_RETRIES) {
+            await deps.sleep(deps.busyPauseMs ?? 3e3);
+            continue;
+          }
+          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: ${text.join("\n")}`);
+        }
+        const data = schema.safeParse(result.structuredContent);
+        if (!data.success) {
+          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0438\u0439 structuredContent`);
+        }
+        return { data: data.data, text };
+      }
+    },
+    async request(path, init) {
+      return authorized((credentials) => {
+        const headers = {
+          authorization: `Bearer ${credentials.access_token}`,
+          accept: "application/json"
+        };
+        const request = { method: init.method, headers };
+        if (init.body !== void 0) {
+          headers["content-type"] = "application/json";
+          request.body = JSON.stringify(init.body);
+        }
+        return send(deps.fetch, `${submissionsUrl(credentials.mcp)}${path}`, request);
+      });
+    }
+  };
+}
+function isBusy(text) {
+  return text.some((line) => BUSY_TEXTS.some((busy) => line.startsWith(busy)));
+}
+
+// src/predok/io.ts
+var UsageError = class extends Error {
+};
+function output(json, io) {
+  return {
+    json,
+    say: (line) => {
+      (json ? io.stderr : io.stdout)(`${line}
+`);
+    },
+    note: (line) => {
+      io.stderr(`${line}
+`);
+    },
+    result: (value) => {
+      if (json) io.stdout(`${JSON.stringify(value)}
+`);
+    }
+  };
+}
+var OPTIONS = {
+  help: { type: "boolean", short: "h" },
+  json: { type: "boolean" },
+  mcp: { type: "string" },
+  workspace: { type: "string" },
+  "no-browser": { type: "boolean" },
+  out: { type: "string" },
+  force: { type: "boolean" },
+  offline: { type: "boolean" },
+  "allow-weak-sample": { type: "boolean" },
+  "accept-terms": { type: "string" },
+  lang: { type: "string" },
+  days: { type: "boolean" }
+};
+function parseArguments(argv) {
+  try {
+    return parseArgs({ args: [...argv], allowPositionals: true, strict: true, options: OPTIONS });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
+  }
+}
+function requestedMcp(values, io) {
+  const env = io.env.IMENNYK_PREDOK_MCP;
+  return values.mcp ?? io.workspaceMcp() ?? (env !== void 0 && env !== "" ? env : void 0);
+}
+function loginMcp(values, io) {
+  return requestedMcp(values, io) ?? DEFAULT_MCP_URL;
+}
+function makeClient(values, io, store) {
+  const mcp = requestedMcp(values, io);
+  return createPredokClient({
+    fetch: io.fetch,
+    store,
+    now: io.now,
+    sleep: io.sleep ?? ((ms) => new Promise((resolve3) => setTimeout(resolve3, ms))),
+    ...mcp === void 0 ? {} : { mcp }
+  });
+}
+
+// src/predok/submissions.ts
+var ConsentResponse = external_exports.looseObject({
+  version: external_exports.string().min(1),
+  text: external_exports.string(),
+  url: external_exports.string().optional(),
+  awards_enabled: external_exports.boolean(),
+  uploads_enabled: external_exports.boolean().optional(),
+  accept: external_exports.looseObject({
+    bank_versions: external_exports.array(external_exports.number().int()),
+    max_bytes: external_exports.number().int().positive(),
+    min_sample: external_exports.number().optional(),
+    max_wer: external_exports.number().optional()
+  })
+});
+var ErrorBody = external_exports.looseObject({
+  error: external_exports.string().optional(),
+  message: external_exports.string().optional(),
+  version: external_exports.string().nullable().optional()
+});
+var REFUSED = /* @__PURE__ */ new Set([403, 409, 413, 422, 429]);
+async function answer(response, schema, what) {
+  if (response.ok) return readJson(response, schema, what);
+  let body = {};
+  try {
+    const parsed = ErrorBody.safeParse(await response.json());
+    if (parsed.success) body = parsed.data;
+  } catch {
+  }
+  if (REFUSED.has(response.status)) {
+    const reason = body.error ?? "refused";
+    const current = reason === "consent_version" && typeof body.version === "string" ? ` \u0427\u0438\u043D\u043D\u0430 \u0432\u0435\u0440\u0441\u0456\u044F \u0442\u0435\u043A\u0441\u0442\u0443 \u0437\u0433\u043E\u0434\u0438 \u2014 ${body.version}: \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439\u0442\u0435 \u0439\u043E\u0433\u043E \u0449\u0435 \u0440\u0430\u0437.` : "";
+    throw new PredokError(
+      "rejected",
+      `${body.message ?? `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u0437\u0430\u043F\u0438\u0442 (HTTP ${String(response.status)})`}${current}`,
+      {
+        reason,
+        status: response.status,
+        ...typeof body.version === "string" ? { version: body.version } : {}
+      }
+    );
+  }
+  throw new PredokError(
+    "failed",
+    `${what}: \u041F\u0440\u0435\u0434\u043E\u043A \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 HTTP ${String(response.status)}${body.message === void 0 ? "" : `: ${body.message}`}`
+  );
+}
+async function readConsent(client, lang) {
+  const response = await client.request(`/consent?lang=${encodeURIComponent(lang)}`, {
+    method: "GET"
+  });
+  const body = await answer(response, ConsentResponse, "\u0442\u0435\u043A\u0441\u0442 \u0437\u0433\u043E\u0434\u0438");
+  return {
+    version: body.version,
+    text: body.text,
+    url: body.url,
+    awardsEnabled: body.awards_enabled,
+    uploadsEnabled: body.uploads_enabled ?? true,
+    accept: {
+      bankVersions: body.accept.bank_versions,
+      maxBytes: body.accept.max_bytes,
+      minSample: body.accept.min_sample,
+      maxWer: body.accept.max_wer
+    }
+  };
+}
+var Opened = external_exports.looseObject({
+  id: external_exports.number().int(),
+  upload: external_exports.looseObject({
+    method: external_exports.string().min(1),
+    url: external_exports.url(),
+    headers: external_exports.record(external_exports.string(), external_exports.string()).default({}),
+    expires_at: external_exports.string().optional()
+  }),
+  awards_enabled: external_exports.boolean().optional()
+});
+async function openSubmission(client, request) {
+  const response = await client.request("", {
+    method: "POST",
+    body: {
+      kind: "bank",
+      filename: request.filename,
+      size: request.size,
+      sha256: request.sha256,
+      consent: { version: request.consentVersion, accepted: true }
+    }
+  });
+  const opened = await answer(response, Opened, "\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u0432\u043D\u0435\u0441\u043A\u0443");
+  return {
+    id: opened.id,
+    method: opened.upload.method,
+    url: opened.upload.url,
+    headers: opened.upload.headers
+  };
+}
+async function putFile(fetchFn, ticket, bytes) {
+  const response = await send(fetchFn, ticket.url, {
+    method: ticket.method,
+    headers: { ...ticket.headers },
+    body: bytes
+  });
+  await response.body?.cancel();
+  if (!response.ok) {
+    throw new PredokError(
+      "failed",
+      `\u0441\u0445\u043E\u0432\u0438\u0449\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u043B\u043E \u0444\u0430\u0439\u043B (HTTP ${String(response.status)}): \u043D\u0430\u0434\u0456\u0448\u043B\u0456\u0442\u044C \u043F\u0430\u043A\u0435\u0442 \u0437\u043D\u043E\u0432\u0443`
+    );
+  }
+}
+var Completed = external_exports.looseObject({
+  id: external_exports.number().int(),
+  state: external_exports.string(),
+  awards_enabled: external_exports.boolean().optional(),
+  reason: external_exports.string().optional(),
+  message: external_exports.string().optional(),
+  page: external_exports.string().optional()
+});
+async function completeSubmission(client, id, lang) {
+  const response = await client.request(
+    `/${String(id)}/complete?lang=${encodeURIComponent(lang)}`,
+    {
+      method: "POST"
+    }
+  );
+  return answer(response, Completed, "\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0432\u043D\u0435\u0441\u043A\u0443");
+}
+
+// src/predok/commands/pack.ts
+var TOOL = { name: "imennyk", version: "0.0.0" };
+var HELP = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
+                    [--workspace DIR] [--json]
+Checks the bank of the case (a case folder or the key of a case of the workspace) and builds the
+package for Predok: one zip with manifest.json and case.sqlite. The bank is only read: it is not
+migrated and not changed. The same checks the server makes are made here; a bank that fails one is
+not packed, and the reason is named.
+What Predok accepts (versions of the bank, the size, the threshold of the sample) is asked from
+Predok when you are logged in; without a login or a network the rest is checked and the output
+says what was not checked. --offline does not ask.
+A sample worse than the threshold is packed only with --allow-weak-sample (Predok will reject it
+anyway unless the threshold changes). A version of the bank Predok does not accept is never packed.
+--out FILE   where to write the package (default: <case key>.imennyk.zip here)
+--force      overwrite the file
+--json       one JSON object on stdout, the text on stderr`;
+async function acceptFromServer(context) {
+  if (context.values.offline === true)
+    return { accept: void 0, why: "\u0437\u0430\u043F\u0438\u0442 \u0434\u043E \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E (--offline)" };
+  try {
+    const consent = await readConsent(context.client(), "uk");
+    return { accept: consent.accept, why: void 0 };
+  } catch (error) {
+    if (!(error instanceof PredokError)) throw error;
+    const why = error.code === "login_required" ? "\u0432\u0438 \u043D\u0435 \u0432\u0432\u0456\u0439\u0448\u043B\u0438 \u0432 \u041F\u0440\u0435\u0434\u043E\u043A (`imennyk login`)" : `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432: ${error.message}`;
+    return { accept: void 0, why };
+  }
+}
+function describe(problem) {
+  return `${problem.code}: ${problem.message}`;
+}
+async function run(context) {
+  const { io, out, values } = context;
+  const [arg] = context.args;
+  if (arg === void 0) throw new UsageError("pack needs a case");
+  const workspace = io.workspace(values.workspace);
+  const location = localCase(arg, workspace, io.cwd);
+  if (!existsSync(location.bank)) {
+    throw new PredokError("failed", `\u0443 \u0441\u043F\u0440\u0430\u0432\u0456 \u043D\u0435\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438: ${location.bank}`);
+  }
+  const target = resolve(io.cwd, values.out ?? `${location.key}.imennyk.zip`);
+  if (existsSync(target) && values.force !== true) {
+    throw new PredokError("failed", `${target} \u0443\u0436\u0435 \u0454: --force \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0438\u0448\u0435, --out \u0432\u043A\u0430\u0436\u0435 \u0456\u043D\u0448\u0435 \u043C\u0456\u0441\u0446\u0435`);
+  }
+  const { accept, why } = await acceptFromServer(context);
+  const credit = readOperator(workspace, { env: io.env, home: io.home });
+  const scratch = mkdtempSync(join3(tmpdir(), "imennyk-pack-"));
+  let result;
+  try {
+    result = packBank({
+      bankPath: location.bank,
+      scratchDir: scratch,
+      accept,
+      allowWeakSample: values["allow-weak-sample"] === true,
+      now: io.now(),
+      tool: TOOL,
+      credit
+    });
+  } finally {
+    rmSync2(scratch, { recursive: true, force: true });
+  }
+  const unverified = [...why === void 0 ? [] : [why], ...result.unverified];
+  if (!result.ok) {
+    for (const problem of result.problems) out.note(`\u2717 ${describe(problem)}`);
+    for (const line of unverified) out.note(`? \u043D\u0435 \u0437\u0432\u0456\u0440\u0435\u043D\u043E: ${line}`);
+    throw new PredokError("failed", "\u0411\u0430\u043D\u043A\u0443 \u043D\u0435 \u0437\u0430\u043F\u0430\u043A\u043E\u0432\u0430\u043D\u043E: \u0432\u043E\u043D\u0430 \u043D\u0435 \u043F\u0440\u043E\u0445\u043E\u0434\u0438\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0443", {
+      problems: result.problems,
+      unverified
+    });
+  }
+  mkdirSync(dirname2(target), { recursive: true });
+  writeFileSync(target, result.zip);
+  const { manifest } = result;
+  out.say(
+    `\u041F\u0430\u043A\u0435\u0442 ${target}: ${String(result.zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432, \u0431\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(manifest.bank.user_version)}, ${String(manifest.counts.persons)} \u043B\u044E\u0434\u0435\u0439, ${String(manifest.counts.events)} \u043F\u043E\u0434\u0456\u0439, ${String(manifest.counts.ties)} \u0437\u0432'\u044F\u0437\u043A\u0456\u0432; \u0432\u0438\u0431\u0456\u0440\u043A\u0430 ${String(manifest.run.sample_size)} \u043C\u0456\u0441\u0446\u044C, \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(manifest.run.wer)}%.`
+  );
+  for (const warning of result.warnings)
+    out.say(`! \u043F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E \u0437\u0430 --allow-weak-sample: ${describe(warning)}`);
+  for (const line of unverified) out.say(`? \u043D\u0435 \u0437\u0432\u0456\u0440\u0435\u043D\u043E: ${line}`);
+  out.result({
+    packed: true,
+    file: target,
+    size: result.zip.length,
+    manifest,
+    warnings: result.warnings,
+    unverified
+  });
+  return 0;
+}
+var packCommand = {
+  help: HELP,
+  options: ["out", "force", "offline", "allow-weak-sample", "workspace", "mcp"],
+  args: { min: 1, max: 1 },
+  run
+};
+
 // src/predok/pkce.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 function base64url(bytes) {
   return Buffer.from(bytes).toString("base64url");
 }
@@ -362,7 +1323,7 @@ function createVerifier(random) {
   return base64url(random(32));
 }
 function challengeOf(verifier) {
-  return createHash("sha256").update(verifier).digest("base64url");
+  return createHash2("sha256").update(verifier).digest("base64url");
 }
 function createState(random) {
   return base64url(random(16));
@@ -447,122 +1408,93 @@ function withTimeout(promise, ms) {
   });
 }
 
-// src/predok/command.ts
-var USAGE = `usage: imennyk <command> [options]
-  login [--mcp URL] [--no-browser]   log in to Predok in the browser (OAuth with PKCE); the token
-                                     goes to ~/.config/imennyk/predok.json (mode 0600)
-  logout                             forget the login on this machine (removes the file)
-  status                             say whether there is a login, without going to the network
-options for every command:
-  --json        one JSON object on stdout, the human text on stderr
-  -h, --help    this help
-The MCP address is --mcp, else predok.mcp of the workspace (imennyk.yaml), else
-$IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
-Exit codes: 0 done, 1 error, 2 wrong arguments, 3 login needed.`;
-var HELP = {
-  login: `usage: imennyk login [--mcp URL] [--no-browser] [--json]
+// src/predok/commands/session.ts
+var LOGIN_HELP = `usage: imennyk login [--mcp URL] [--no-browser] [--json]
 Opens the Predok login page in the browser and waits for it on 127.0.0.1. With --no-browser the
 address is only printed (to stderr): open it on this computer. The token is written to
-$XDG_CONFIG_HOME/imennyk/predok.json (by default ~/.config/imennyk/), mode 0600.`,
-  logout: `usage: imennyk logout [--json]
-Removes the credentials file. Predok has no address to revoke the grant, so it stays valid on the
-server until its refresh token expires.`,
-  status: `usage: imennyk status [--json]
+$XDG_CONFIG_HOME/imennyk/predok.json (by default ~/.config/imennyk/), mode 0600.`;
+var LOGOUT_HELP = `usage: imennyk logout [--json]
+Revokes the grant on the server when Predok has an address for that (RFC 7009), then removes the
+credentials file in any case. When the grant cannot be revoked (no address, no network, an
+error), it says so: the grant then stays valid on the server until its refresh token expires.
+Exit code 0 either way, since the login on this machine is gone.`;
+var STATUS_HELP = `usage: imennyk status [--json]
 Says whether there is a login, for which MCP address, and until when the access token is valid.
-Does not go to the network and does not know the account name.`
-};
-var UsageError = class extends Error {
-};
-function output(json, io) {
-  return {
-    json,
-    say: (line) => {
-      (json ? io.stderr : io.stdout)(`${line}
-`);
+Does not go to the network and does not know the account name.`;
+async function login_(context) {
+  const { io, out, values, store } = context;
+  const mcp = loginMcp(values, io);
+  if (!URL.canParse(mcp)) throw new UsageError(`not an address: ${mcp}`);
+  const browser = values["no-browser"] !== true;
+  const done = await login(mcp, {
+    fetch: io.fetch,
+    store,
+    startLoopback: io.startLoopback,
+    openBrowser: async (url) => {
+      out.note(`\u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0456: ${url}`);
+      if (browser) await io.openBrowser(url);
     },
-    note: (line) => {
-      io.stderr(`${line}
-`);
-    },
-    result: (value) => {
-      if (json) io.stdout(`${JSON.stringify(value)}
-`);
-    }
-  };
+    randomBytes: io.randomBytes,
+    now: io.now
+  });
+  out.say(`\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E. \u0422\u043E\u043A\u0435\u043D \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0432 ${done.location}`);
+  out.result({
+    logged_in: true,
+    mcp: done.mcp,
+    access_expires_at: done.accessExpiresAt,
+    credentials: done.location
+  });
+  return 0;
 }
-async function main(argv, io) {
-  let parsed;
+async function revoke(context) {
+  const stored = await context.store.read();
+  if (stored.kind !== "ok") return { revoked: false };
+  const { credentials } = stored;
   try {
-    parsed = parseArgs({
-      args: [...argv],
-      allowPositionals: true,
-      strict: true,
-      options: {
-        help: { type: "boolean", short: "h" },
-        json: { type: "boolean" },
-        mcp: { type: "string" },
-        "no-browser": { type: "boolean" }
-      }
-    });
-  } catch (error) {
-    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
-  }
-  const { positionals, values } = parsed;
-  const [command, ...rest] = positionals;
-  if (command === void 0) {
-    if (values.help === true) {
-      io.stdout(`${USAGE}
-`);
-      return 0;
+    const endpoints = await discover(credentials.mcp, context.io.fetch);
+    if (endpoints.revocationEndpoint === void 0) {
+      return { revoked: false, why: "\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043C\u0430\u0454 \u0430\u0434\u0440\u0435\u0441\u0438 \u0434\u043B\u044F \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043D\u044F" };
     }
-    throw new UsageError("no command");
-  }
-  const help = HELP[command];
-  if (help === void 0) throw new UsageError(`unknown command: ${command}`);
-  if (values.help === true) {
-    io.stdout(`${help}
-`);
-    return 0;
-  }
-  if (rest.length > 0) throw new UsageError(`unexpected argument: ${rest.join(" ")}`);
-  if (command !== "login" && (values.mcp !== void 0 || values["no-browser"] !== void 0)) {
-    throw new UsageError(`${command} takes only --json`);
-  }
-  const out = output(values.json === true, io);
-  const store = fileCredentialStore(credentialsPath(io.env, io.home));
-  if (command === "login") {
-    const envMcp = io.env.IMENNYK_PREDOK_MCP;
-    const mcp = values.mcp ?? io.workspaceMcp() ?? (envMcp !== void 0 && envMcp !== "" ? envMcp : DEFAULT_MCP_URL);
-    if (!URL.canParse(mcp)) throw new UsageError(`not an address: ${mcp}`);
-    const browser = values["no-browser"] !== true;
-    const done = await login(mcp, {
-      fetch: io.fetch,
-      store,
-      startLoopback: io.startLoopback,
-      openBrowser: async (url) => {
-        out.note(`\u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0456: ${url}`);
-        if (browser) await io.openBrowser(url);
-      },
-      randomBytes: io.randomBytes,
-      now: io.now
-    });
-    out.say(`\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E. \u0422\u043E\u043A\u0435\u043D \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0432 ${done.location}`);
-    out.result({
-      logged_in: true,
-      mcp: done.mcp,
-      access_expires_at: done.accessExpiresAt,
-      credentials: done.location
-    });
-    return 0;
-  }
-  if (command === "logout") {
-    const removed = await store.withLock(() => store.remove());
-    out.say(
-      removed ? `\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E. \u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u041F\u0440\u0435\u0434\u043A\u0430 \u0434\u0456\u0454 \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0442\u0440\u043E\u043A\u0443 refresh-\u0442\u043E\u043A\u0435\u043D\u0430 \u2014 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0442\u0438 \u0439\u043E\u0433\u043E \u0437 \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.` : `\u0412\u0445\u043E\u0434\u0443 \u043D\u0435 \u0431\u0443\u043B\u043E: ${store.location} \u043D\u0435\u043C\u0430\u0454.`
+    await revokeRefreshToken(
+      context.io.fetch,
+      endpoints.revocationEndpoint,
+      credentials.refresh_token,
+      credentials.client_id
     );
-    out.result({ logged_out: true, removed, credentials: store.location });
-    return 0;
+    return { revoked: true };
+  } catch (error) {
+    return {
+      revoked: false,
+      why: error instanceof Error ? error.message : "\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0432'\u044F\u0437\u0430\u0442\u0438\u0441\u044F \u0437 \u041F\u0440\u0435\u0434\u043A\u043E\u043C"
+    };
   }
+}
+async function logout(context) {
+  const { out, store } = context;
+  const { removed, revoked, why } = await store.withLock(async () => {
+    const result = await revoke(context);
+    return { ...result, removed: await store.remove() };
+  });
+  if (!removed) {
+    out.say(`\u0412\u0445\u043E\u0434\u0443 \u043D\u0435 \u0431\u0443\u043B\u043E: ${store.location} \u043D\u0435\u043C\u0430\u0454.`);
+  } else if (revoked) {
+    out.say(`\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E, \u0434\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E.`);
+  } else {
+    out.say(
+      `\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E. ` + (why === void 0 ? "" : `\u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u043D\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E (${why}). `) + "\u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u0434\u0456\u044F\u0442\u0438\u043C\u0435 \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0442\u0440\u043E\u043A\u0443 refresh-\u0442\u043E\u043A\u0435\u043D\u0430 (\u0437\u0430\u0440\u0430\u0437 \u0434\u043E 30 \u0434\u043D\u0456\u0432 \u0432\u0456\u0434 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F)."
+    );
+  }
+  out.result({
+    logged_out: true,
+    removed,
+    revoked,
+    ...why === void 0 ? {} : { revoke_failed: why },
+    credentials: store.location
+  });
+  return 0;
+}
+async function status(context) {
+  const { io, out, store } = context;
   const stored = await store.read();
   if (stored.kind === "ok") {
     const { mcp, access_expires_at: expires } = stored.credentials;
@@ -588,6 +1520,308 @@ async function main(argv, io) {
     });
   }
   return 0;
+}
+var loginCommand = {
+  help: LOGIN_HELP,
+  options: ["mcp", "no-browser"],
+  args: { min: 0, max: 0 },
+  run: login_
+};
+var logoutCommand = {
+  help: LOGOUT_HELP,
+  options: [],
+  args: { min: 0, max: 0 },
+  run: logout
+};
+var statusCommand = {
+  help: STATUS_HELP,
+  options: [],
+  args: { min: 0, max: 0 },
+  run: status
+};
+
+// src/predok/commands/submit.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+import { basename, resolve as resolve2 } from "node:path";
+
+// src/submit/package.ts
+var MAX_UNPACKED = 4 * 1024 * 1024 * 1024;
+var PackageError = class extends Error {
+};
+function readPackage(bytes) {
+  let files;
+  try {
+    files = readZip(bytes, { maxFileBytes: MAX_UNPACKED });
+  } catch (error) {
+    throw new PackageError(error instanceof ZipError ? error.message : "\u043D\u0435 \u0430\u0440\u0445\u0456\u0432 zip");
+  }
+  const names = files.map((file) => file.name).toSorted();
+  if (names.length !== 2 || names[0] !== BANK_ENTRY || names[1] !== MANIFEST_FILE) {
+    throw new PackageError(`\u043F\u0430\u043A\u0435\u0442 \u043C\u0430\u0454 \u043C\u0456\u0441\u0442\u0438\u0442\u0438 \u0440\u0456\u0432\u043D\u043E ${MANIFEST_FILE} \u0456 ${BANK_ENTRY}`);
+  }
+  const manifestFile = files.find((file) => file.name === MANIFEST_FILE);
+  const bank = files.find((file) => file.name === BANK_ENTRY);
+  if (manifestFile === void 0 || bank === void 0) throw new PackageError("\u043F\u0430\u043A\u0435\u0442 \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E");
+  let json;
+  try {
+    json = JSON.parse(new TextDecoder().decode(manifestFile.data));
+  } catch {
+    throw new PackageError(`${MANIFEST_FILE} \u043D\u0435 JSON`);
+  }
+  const manifest = Manifest.safeParse(json);
+  if (!manifest.success) throw new PackageError(`${MANIFEST_FILE} \u043D\u0435 \u0437\u0430 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u043C \u043F\u0430\u043A\u0435\u0442\u0430`);
+  if (manifest.data.bank.size !== bank.data.length || manifest.data.bank.sha256 !== sha256Hex(bank.data)) {
+    throw new PackageError(`${BANK_ENTRY} \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0437 \u0440\u043E\u0437\u043C\u0456\u0440\u043E\u043C \u0447\u0438 \u0441\u0443\u043C\u043E\u044E \u0432 \u043C\u0430\u043D\u0456\u0444\u0435\u0441\u0442\u0456`);
+  }
+  return { manifest: manifest.data, sha256: sha256Hex(bytes), size: bytes.length };
+}
+
+// src/predok/commands/submit.ts
+var HELP2 = `usage: imennyk submit <package> [--accept-terms VERSION] [--lang uk|en] [--json]
+Sends a package made by \`imennyk pack\` to Predok. Needs a login (\`imennyk login\`).
+It shows the terms of sending (the consent text) and asks you to confirm. Without a terminal the
+terms must be accepted by the flag --accept-terms with their current version: a person reads the
+terms first, an agent never accepts them on its own. The file goes straight into the storage by
+a signed address; sending costs no units. Predok says what it did in its own words, and that is
+what is printed: units for a contribution appear only after it is accepted, and only when Predok
+says that it awards them.
+Exit codes: 0 sent, 1 error, 2 wrong arguments, 3 login needed, 5 Predok did not accept the
+request (sending is off, the file is too big, the terms changed, the bank version is not accepted).
+--json   one JSON object on stdout, the text on stderr`;
+var YES = /^(так|т|yes|y)$/iu;
+async function run2(context) {
+  const { io, out, values } = context;
+  const [arg] = context.args;
+  if (arg === void 0) throw new UsageError("submit needs a package file");
+  const lang = values.lang ?? "uk";
+  if (lang !== "uk" && lang !== "en") throw new UsageError("--lang is uk or en");
+  const path = resolve2(io.cwd, arg);
+  let bytes;
+  try {
+    bytes = new Uint8Array(readFileSync2(path));
+  } catch {
+    throw new PredokError("failed", `\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 ${path}`);
+  }
+  let pack;
+  try {
+    pack = readPackage(bytes);
+  } catch (error) {
+    if (error instanceof PackageError) {
+      throw new PredokError("failed", `${path} \u043D\u0435 \u043F\u0430\u043A\u0435\u0442 \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430: ${error.message}`);
+    }
+    throw error;
+  }
+  const client = context.client();
+  const consent = await readConsent(client, lang);
+  if (!consent.uploadsEnabled) {
+    throw new PredokError("rejected", "\u041F\u0440\u0435\u0434\u043E\u043A \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0432\u043D\u0435\u0441\u043A\u0438", {
+      reason: "uploads_disabled"
+    });
+  }
+  const version = pack.manifest.bank.user_version;
+  if (!consent.accept.bankVersions.includes(version)) {
+    throw new PredokError(
+      "rejected",
+      `\u041F\u0440\u0435\u0434\u043E\u043A \u043F\u043E\u043A\u0438 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438 \u0432\u0435\u0440\u0441\u0456\u0439 ${consent.accept.bankVersions.join(", ")}, \u0430 \u0432 \u043F\u0430\u043A\u0435\u0442\u0456 \u0431\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(version)}. \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0438\u0436\u0443\u0454 \u0432\u0435\u0440\u0441\u0456\u044E \u0431\u0430\u043D\u043A\u0438: \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0446\u0435\u0439 \u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.`,
+      { reason: "version", accepted_versions: consent.accept.bankVersions, bank_version: version }
+    );
+  }
+  if (pack.size > consent.accept.maxBytes) {
+    throw new PredokError(
+      "rejected",
+      `\u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439: ${String(pack.size)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(consent.accept.maxBytes)}`,
+      { reason: "too_large", max_bytes: consent.accept.maxBytes }
+    );
+  }
+  out.say(`\u0423\u043C\u043E\u0432\u0438 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F (\u0432\u0435\u0440\u0441\u0456\u044F ${consent.version}):`);
+  out.say(consent.text);
+  if (consent.url !== void 0) out.say(consent.url);
+  const given = values["accept-terms"];
+  if (given !== void 0) {
+    if (given !== consent.version) {
+      throw new PredokError(
+        "rejected",
+        `\u0432\u0438 \u043F\u043E\u0433\u043E\u0434\u0438\u043B\u0438 \u0432\u0435\u0440\u0441\u0456\u044E ${given}, \u0430 \u0447\u0438\u043D\u043D\u0430 \u2014 ${consent.version}: \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439\u0442\u0435 \u0443\u043C\u043E\u0432\u0438 \u0432\u0438\u0449\u0435 \u0439 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0437 --accept-terms ${consent.version}`,
+        { reason: "consent_version", version: consent.version }
+      );
+    }
+  } else if (io.interactive) {
+    const answer2 = await io.ask("\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0443\u0454\u0442\u0435? [\u0442\u0430\u043A/\u043D\u0456] ");
+    if (!YES.test(answer2.trim())) {
+      throw new PredokError("failed", "\u0417\u0433\u043E\u0434\u0438 \u043D\u0435 \u043D\u0430\u0434\u0430\u043D\u043E: \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E");
+    }
+  } else {
+    throw new UsageError(
+      `no terminal to ask: read the terms above and repeat with --accept-terms ${consent.version}`
+    );
+  }
+  const ticket = await openSubmission(client, {
+    filename: basename(path),
+    size: pack.size,
+    sha256: pack.sha256,
+    consentVersion: consent.version
+  });
+  await putFile(io.fetch, ticket, bytes);
+  const done = await completeSubmission(client, ticket.id, lang);
+  if (done.state === "rejected") {
+    throw new PredokError("rejected", done.message ?? `\u0412\u043D\u0435\u0441\u043E\u043A \u2116${String(ticket.id)} \u0432\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E`, {
+      reason: done.reason ?? "rejected",
+      id: ticket.id,
+      state: done.state
+    });
+  }
+  out.say(done.message ?? `\u0412\u043D\u0435\u0441\u043E\u043A \u2116${String(ticket.id)} \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E.`);
+  out.result({
+    submitted: true,
+    id: ticket.id,
+    state: done.state,
+    awards_enabled: done.awards_enabled ?? consent.awardsEnabled,
+    ...done.message === void 0 ? {} : { message: done.message },
+    ...done.page === void 0 ? {} : { page: done.page },
+    consent_version: consent.version
+  });
+  return 0;
+}
+var submitCommand = {
+  help: HELP2,
+  options: ["accept-terms", "lang", "mcp"],
+  args: { min: 1, max: 1 },
+  run: run2
+};
+
+// src/predok/commands/units.ts
+var HELP3 = `usage: imennyk units [--days] [--json]
+Says how many units are left in the monthly limit and how many are saved, when the limit renews,
+and lists your submissions with their states. The text of the state is Predok's own, as it came.
+Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
+--days   also print the last 30 days: spent from the limit, spent from saved, available
+--json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
+var Event = external_exports.looseObject({ kind: external_exports.string(), amount: external_exports.number(), label: external_exports.string() });
+var Units = external_exports.looseObject({
+  points: external_exports.looseObject({
+    limit: external_exports.number().int(),
+    limit_left: external_exports.number().int(),
+    saved: external_exports.number().int(),
+    period_started_at: external_exports.string().nullable(),
+    renews_at: external_exports.string().nullable(),
+    warning: external_exports.boolean(),
+    awards_enabled: external_exports.boolean(),
+    page: external_exports.string()
+  }),
+  days: external_exports.array(
+    external_exports.looseObject({
+      date: external_exports.string(),
+      spent_limit: external_exports.number().int(),
+      spent_saved: external_exports.number().int(),
+      available: external_exports.number().int(),
+      events: external_exports.array(Event)
+    })
+  ),
+  submissions: external_exports.array(
+    external_exports.looseObject({
+      id: external_exports.number().int(),
+      kind: external_exports.string(),
+      state: external_exports.string(),
+      sent_at: external_exports.string(),
+      title: external_exports.string(),
+      units: external_exports.number().int().optional()
+    })
+  )
+});
+async function run3(context) {
+  const { out, values } = context;
+  const { data, text } = await context.client().callTool("units", {}, Units);
+  for (const line of text) out.say(line);
+  if (data.submissions.length > 0) {
+    out.say("\u0412\u043D\u0435\u0441\u043A\u0438:");
+    for (const item of data.submissions) {
+      out.say(
+        `  \u2116${String(item.id)} ${item.kind} ${item.state} ${item.sent_at.slice(0, 10)} ${item.title}` + (item.units === void 0 ? "" : ` \u2014 \u043D\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u044E\u043D\u0456\u0442\u0456\u0432: ${String(item.units)}`)
+      );
+    }
+  }
+  if (values.days === true) {
+    out.say("\u0414\u043E\u0431\u0430        \u0437 \u043B\u0456\u043C\u0456\u0442\u0443  \u0437 \u043D\u0430\u043A\u043E\u043F\u0438\u0447\u0435\u043D\u0438\u0445  \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E");
+    for (const day of data.days) {
+      out.say(
+        `${day.date}  ${String(day.spent_limit).padStart(8)}  ${String(day.spent_saved).padStart(13)}  ${String(day.available).padStart(8)}`
+      );
+    }
+  }
+  out.result({ points: data.points, days: data.days, submissions: data.submissions });
+  return 0;
+}
+var unitsCommand = {
+  help: HELP3,
+  options: ["days", "mcp"],
+  args: { min: 0, max: 0 },
+  run: run3
+};
+
+// src/predok/command.ts
+var COMMANDS = {
+  login: loginCommand,
+  logout: logoutCommand,
+  status: statusCommand,
+  pack: packCommand,
+  submit: submitCommand,
+  units: unitsCommand
+};
+var USAGE = `usage: imennyk <command> [options]
+  login [--mcp URL] [--no-browser]   log in to Predok in the browser (OAuth with PKCE); the token
+                                     goes to ~/.config/imennyk/predok.json (mode 0600)
+  logout                             revoke the grant at Predok when it can, forget the login here
+  status                             say whether there is a login, without going to the network
+  pack <case>                        check a bank at home and build the package for Predok
+  submit <package>                   send a package: the terms, the file, the confirmation
+  units                              the state of units, the chart rows, your submissions
+options for every command:
+  --json        one JSON object on stdout, the human text on stderr
+  -h, --help    this help
+The MCP address is --mcp, else predok.mcp of the workspace (imennyk.yaml), else
+$IMENNYK_PREDOK_MCP, else ${DEFAULT_MCP_URL}.
+Exit codes: 0 done, 1 error, 2 wrong arguments, 3 login needed, 4 refused for units,
+5 Predok did not accept the request.`;
+async function main(argv, io) {
+  const { positionals, values } = parseArguments(argv);
+  const [command, ...rest] = positionals;
+  if (command === void 0) {
+    if (values.help === true) {
+      io.stdout(`${USAGE}
+`);
+      return 0;
+    }
+    throw new UsageError("no command");
+  }
+  const spec = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : void 0;
+  if (spec === void 0) throw new UsageError(`unknown command: ${command}`);
+  if (values.help === true) {
+    io.stdout(`${spec.help}
+`);
+    return 0;
+  }
+  if (rest.length < spec.args.min) throw new UsageError(`${command} needs more arguments`);
+  if (rest.length > spec.args.max) {
+    throw new UsageError(`unexpected argument: ${rest.slice(spec.args.max).join(" ")}`);
+  }
+  const allowed = /* @__PURE__ */ new Set(["help", "json", ...spec.options]);
+  const stray = Object.keys(values).find((name) => !allowed.has(name));
+  if (stray !== void 0) {
+    throw new UsageError(
+      spec.options.length === 0 ? `${command} takes only --json` : `${command} does not take --${stray}`
+    );
+  }
+  const store = fileCredentialStore(credentialsPath(io.env, io.home));
+  let client;
+  const context = {
+    io,
+    out: output(values.json === true, io),
+    values,
+    args: rest,
+    store,
+    client: () => client ??= makeClient(values, io, store)
+  };
+  return spec.run(context);
 }
 async function runImennyk(argv, io) {
   const json = argv.includes("--json");
@@ -621,8 +1855,8 @@ var PAGE = `<!doctype html><meta charset="utf-8"><title>\u0406\u043C\u0435\u043D
 <p>\u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043E\u0442\u0440\u0438\u043C\u0430\u0432 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u041F\u0440\u0435\u0434\u043A\u0430. \u0426\u0435 \u0432\u0456\u043A\u043D\u043E \u043C\u043E\u0436\u043D\u0430 \u0437\u0430\u043A\u0440\u0438\u0442\u0438.</p>`;
 var startLoopback = () => new Promise((resolveStart, rejectStart) => {
   let deliver = () => void 0;
-  const result = new Promise((resolve) => {
-    deliver = resolve;
+  const result = new Promise((resolve3) => {
+    deliver = resolve3;
   });
   let delivered = false;
   const server = createServer((request, response) => {
@@ -670,12 +1904,24 @@ function openInBrowser(url) {
   } catch {
   }
 }
+async function ask(question) {
+  const lines = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return await lines.question(question);
+  } finally {
+    lines.close();
+  }
+}
 runImennyk(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
   env: process.env,
   home: homedir(),
+  cwd: process.cwd(),
   workspaceMcp: () => localWorkspace()?.config.predok?.mcp,
+  workspace: (explicit) => localWorkspace(explicit),
+  interactive: process.stdin.isTTY && process.stderr.isTTY,
+  ask,
   fetch: (input, init) => fetch(input, init),
   startLoopback,
   openBrowser: openInBrowser,

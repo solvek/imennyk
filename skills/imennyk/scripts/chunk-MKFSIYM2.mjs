@@ -21,6 +21,23 @@ function migrationFiles(dir) {
   return files;
 }
 var SCHEMA_VERSION = migrationFiles(MIGRATIONS_DIR).length;
+function schemaObjects(version, dir = MIGRATIONS_DIR) {
+  const files = migrationFiles(dir);
+  if (!Number.isInteger(version) || version < 1 || version > files.length) {
+    throw new Error(`there is no schema version ${String(version)}`);
+  }
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const file of files.slice(0, version)) db.exec(readFileSync(join(dir, file), "utf8"));
+    return selectRows(
+      db,
+      external_exports.object({ type: external_exports.string(), name: external_exports.string() }),
+      "select type, name from sqlite_master where name not like 'sqlite_%'"
+    ).map((row) => `${row.type} ${row.name}`).toSorted();
+  } finally {
+    db.close();
+  }
+}
 function selectRows(db, schema, sql, params = []) {
   return db.prepare(sql).all(...params).map((row) => schema.parse({ ...row }));
 }
@@ -74,6 +91,7 @@ function inTransaction(db, fn) {
 }
 
 export {
+  schemaObjects,
   selectRows,
   openCaseDb,
   inTransaction
