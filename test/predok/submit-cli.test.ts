@@ -59,7 +59,7 @@ describe("imennyk pack", () => {
 
   it("does not pack a bank worse than the threshold of the server, until the flag is given", async () => {
     await m.login();
-    caseBank("ВОА-1-77-1234", { wer: 9 });
+    caseBank("ВОА-1-77-1234", { wer: 8, sampleErrors: 4 });
     const refused = await m.run(["pack", "ВОА-1-77-1234", "--json"]);
     expect(refused.code).toBe(1);
     expect(jsonOf(refused.stdout)).toMatchObject({

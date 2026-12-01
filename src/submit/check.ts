@@ -9,6 +9,8 @@ import { schemaObjects, selectRows } from "../indexing/db.ts";
 export interface Accept {
   readonly bankVersions: readonly number[];
   readonly maxBytes: number;
+  /** The most bytes the bank may have unpacked; absent while the server does not say. */
+  readonly maxUnpackedBytes?: number | undefined;
   /** The smallest sample, in places; absent while the server does not say. */
   readonly minSample?: number | undefined;
   /** The biggest share of errors, in percent; absent while the server does not say. */
@@ -179,6 +181,7 @@ export function checkBank(
     );
   }
 
+  // The measure, as the server takes it: every run that a person, an event or a tie names.
   const runs = selectRows(
     db,
     z.object({
@@ -187,33 +190,69 @@ export function checkBank(
       wer: z.number().nullable(),
       sample_size: z.number().nullable(),
       sample_errors: z.number().nullable(),
+      used: z.number(),
     }),
-    "select id, model, wer, sample_size, sample_errors from run order by started_at desc, id desc limit 1",
+    `select id, model, wer, sample_size, sample_errors,
+            id in (select run_id from person union select run_id from event union select run_id from tie) as used
+       from run order by started_at desc, id desc`,
   );
   const run = runs[0];
+  const measure = (r: (typeof runs)[number]): Measured | undefined =>
+    r.wer !== null && r.sample_size !== null && r.sample_errors !== null && r.sample_size > 0
+      ? { id: r.id, wer: r.wer, sample_size: r.sample_size, sample_errors: r.sample_errors }
+      : undefined;
   if (run === undefined) {
     add("content", "у банці немає жодного прогону");
-  } else if (run.wer === null || run.sample_size === null || run.sample_errors === null) {
-    add("quality", `останній прогін (№${String(run.id)}) не виміряний: перевірте вибірку`);
-  } else if (accept === undefined) {
-    unverified.push("поріг вибірки: Предок не назвав його");
   } else {
-    if (accept.minSample === undefined || accept.maxWer === undefined) {
-      unverified.push("поріг вибірки: Предок його поки не віддає");
+    if (measure(run) === undefined) {
+      add("quality", `останній прогін (№${String(run.id)}) не виміряний: перевірте вибірку`);
     }
-    if (accept.minSample !== undefined && run.sample_size < accept.minSample) {
-      add(
-        "quality",
-        `вибірка замала: ${String(run.sample_size)} місць при мінімумі ${String(accept.minSample)}`,
-        true,
-      );
+    const withData = runs.filter((r) => r.used === 1);
+    if (withData.length === 0) {
+      add("content", "жоден прогін не залишив у банці людини, події чи зв'язку");
     }
-    if (accept.maxWer !== undefined && run.wer > accept.maxWer) {
-      add(
-        "quality",
-        `частка помилок ${String(run.wer)}% більша за поріг ${String(accept.maxWer)}%`,
-        true,
-      );
+    const sound: Measured[] = [];
+    for (const r of withData) {
+      const m = measure(r);
+      if (m === undefined) {
+        if (r.id !== run.id) {
+          add("quality", `прогін №${String(r.id)} залишив дані, а його вибірка не виміряна`);
+        }
+      } else if (
+        m.sample_errors > m.sample_size ||
+        Math.abs(m.wer - errorPercent(m.sample_errors, m.sample_size)) >= 0.05
+      ) {
+        add(
+          "quality",
+          `прогін №${String(m.id)}: частка помилок ${String(m.wer)}% не випливає з вибірки (${String(m.sample_errors)} з ${String(m.sample_size)})`,
+        );
+      } else {
+        sound.push(m);
+      }
+    }
+    if (accept === undefined) {
+      unverified.push("поріг вибірки: Предок не назвав його");
+    } else if (sound.length > 0 && sound.length === withData.length) {
+      if (accept.minSample === undefined || accept.maxWer === undefined) {
+        unverified.push("поріг вибірки: Предок його поки не віддає");
+      }
+      const size = sound.reduce((sum, r) => sum + r.sample_size, 0);
+      const errors = sound.reduce((sum, r) => sum + r.sample_errors, 0);
+      const percent = errorPercent(errors, size);
+      if (accept.minSample !== undefined && size < accept.minSample) {
+        add(
+          "quality",
+          `вибірка замала: ${String(size)} місць при мінімумі ${String(accept.minSample)}`,
+          true,
+        );
+      }
+      if (accept.maxWer !== undefined && percent > accept.maxWer) {
+        add(
+          "quality",
+          `частка помилок ${String(percent)}% (${String(errors)} з ${String(size)}) більша за поріг ${String(accept.maxWer)}%`,
+          true,
+        );
+      }
     }
   }
 
@@ -278,15 +317,47 @@ export function checkBank(
       ...(source?.callno == null ? {} : { callno: source.callno }),
       title: source?.title ?? "",
     },
-    run,
+    run:
+      run === undefined
+        ? undefined
+        : {
+            id: run.id,
+            model: run.model,
+            wer: run.wer,
+            sample_size: run.sample_size,
+            sample_errors: run.sample_errors,
+          },
   };
   return { facts, problems, unverified };
 }
 
-function isPublicUrl(text: string): boolean {
+const PRIVATE_V4 = /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./u;
+
+/**
+ * Whether a scan address can be a public one, by the rule of the server: `http` or `https`, a host
+ * name with a dot that is not of a local network, no user or password in it.
+ */
+export function isPublicUrl(text: string): boolean {
   if (!URL.canParse(text)) return false;
-  const { protocol } = new URL(text);
-  return protocol === "http:" || protocol === "https:";
+  const url = new URL(text);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  const host = url.hostname.toLowerCase();
+  if (!host.includes(".") || host.startsWith("[")) return false;
+  if (/\.(?:local|localhost|internal|lan|home|test|invalid)$/u.test(host)) return false;
+  return !(/^[\d.]+$/u.test(host) && PRIVATE_V4.test(host));
+}
+
+/** Errors among places as a percent with one decimal: the formula `run.wer` is written with. */
+function errorPercent(errors: number, size: number): number {
+  return Math.round((errors / size) * 1000) / 10;
+}
+
+interface Measured {
+  readonly id: number;
+  readonly wer: number;
+  readonly sample_size: number;
+  readonly sample_errors: number;
 }
 
 function listNames(names: readonly string[]): string {

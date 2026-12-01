@@ -101,14 +101,17 @@ describe("pack", () => {
   });
 
   it("refuses a sample worse than the threshold unless the flag is given", () => {
-    for (const options of [{ wer: 7 }, { sampleSize: 10 }]) {
+    for (const options of [
+      { wer: 8, sampleErrors: 4 },
+      { wer: 0, sampleErrors: 0, sampleSize: 10 },
+    ]) {
       const path = bankIn(options);
       expect(problems(pack(path))).toEqual(["quality"]);
       const allowed = pack(path, { allowWeakSample: true });
       expect(allowed.ok).toBe(true);
       if (allowed.ok) expect(allowed.warnings.map((w) => w.code)).toEqual(["quality"]);
     }
-    expect(pack(bankIn({ wer: 5 })).ok).toBe(true);
+    expect(pack(bankIn({ wer: 4 })).ok).toBe(true);
     expect(pack(bankIn({ sampleSize: 50 })).ok).toBe(true);
   });
 
@@ -116,6 +119,74 @@ describe("pack", () => {
     const path = bankIn({ wer: null, sampleSize: null, sampleErrors: null });
     expect(problems(pack(path))).toEqual(["quality"]);
     expect(problems(pack(path, { allowWeakSample: true }))).toEqual(["quality"]);
+  });
+
+  it("measures all the runs that left data, as the server does", () => {
+    const early = (extra: string): string => {
+      const path = bankIn();
+      sql(
+        path,
+        `insert into run (id, started_at, model, wer, sample_size, sample_errors)
+           values (2, '2026-11-30T10:00:00Z', 'later-model', 4, 50, 2);
+         update run set started_at = '2026-11-29T09:00:00Z' where id = 1;
+         ${extra}`,
+      );
+      return path;
+    };
+    // The earlier run left data and was not measured.
+    const unmeasured = early(
+      "update run set wer = null, sample_size = null, sample_errors = null where id = 1; " +
+        "insert into event (id, run_id, scan_id, type) values (2, 2, 1, 'baptism');",
+    );
+    expect(problems(pack(unmeasured))).toEqual(["quality"]);
+    expect(problems(pack(unmeasured, { allowWeakSample: true }))).toEqual(["quality"]);
+
+    // Two runs of 30 places are 60 together: enough for a minimum of 50.
+    const together = early(
+      "update run set sample_size = 30, sample_errors = 1, wer = 3.3 where id in (1, 2); " +
+        "insert into event (id, run_id, scan_id, type) values (2, 2, 1, 'baptism');",
+    );
+    const packed = pack(together);
+    expect(packed.ok).toBe(true);
+    if (packed.ok) expect(packed.manifest.run).toMatchObject({ id: 2, sample_size: 30 });
+    // One run of 30 places is not.
+    const alone = bankIn({ sampleSize: 30, sampleErrors: 1, wer: 3.3 });
+    expect(problems(pack(alone))).toEqual(["quality"]);
+
+    // A run that left nothing does not count, measured or not.
+    const nothing = early(
+      "insert into run (id, started_at, model) values (3, '2026-11-28T09:00:00Z', 'idle');",
+    );
+    expect(pack(nothing).ok).toBe(true);
+    // The share of errors must follow from the sample, and the sums are what meets the threshold.
+    expect(problems(pack(bankIn({ wer: 1, sampleErrors: 2 })))).toEqual(["quality"]);
+    const sums = early(
+      "update run set wer = 10, sample_size = 30, sample_errors = 3 where id = 2; " +
+        "insert into event (id, run_id, scan_id, type) values (2, 2, 1, 'baptism');",
+    );
+    // 2 of 50 and 3 of 30 make 5 of 80: 6.3%, above 5.
+    expect(problems(pack(sums))).toEqual(["quality"]);
+    expect(pack(sums, { allowWeakSample: true }).ok).toBe(true);
+  });
+
+  it("refuses a bank bigger than the server unpacks", () => {
+    const result = pack(bankIn(), { accept: { ...ACCEPT, maxUnpackedBytes: 1000 } });
+    expect(problems(result)).toEqual(["format"]);
+    expect(pack(bankIn(), { accept: { ...ACCEPT, maxUnpackedBytes: 536870912 } }).ok).toBe(true);
+  });
+
+  it("refuses scan addresses that are not public, as the server does", () => {
+    for (const url of [
+      "http://scans/0001.jpg",
+      "https://archive.local/0001.jpg",
+      "https://x.test/0001.jpg",
+      "https://192.168.1.5/0001.jpg",
+      "http://10.0.0.1/a.jpg",
+      "https://user:secret@example.org/0001.jpg",
+    ]) {
+      expect(problems(pack(bankIn({ url }))), url).toEqual(["content"]);
+    }
+    expect(pack(bankIn({ url: "http://93.184.216.34/0001.jpg" })).ok).toBe(true);
   });
 
   it("refuses an object outside the list of the version", () => {
@@ -174,7 +245,7 @@ describe("pack", () => {
       "content",
     ]);
 
-    const noThresholds = pack(bankIn({ wer: 40 }), {
+    const noThresholds = pack(bankIn({ wer: 40, sampleErrors: 20 }), {
       accept: { bankVersions: [19], maxBytes: 1e9 },
     });
     expect(noThresholds.ok).toBe(true);

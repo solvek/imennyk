@@ -80,8 +80,18 @@ export function packBank(input: PackInput): PackResult {
     } finally {
       db.close();
     }
-    const blocking = check.problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
-    const warnings = check.problems.filter((p) => p.weakSample === true && input.allowWeakSample);
+    const problems = [...check.problems];
+    if (
+      input.accept?.maxUnpackedBytes !== undefined &&
+      bytes.length > input.accept.maxUnpackedBytes
+    ) {
+      problems.push({
+        code: "format",
+        message: `банка завелика: ${String(bytes.length)} байтів при межі ${String(input.accept.maxUnpackedBytes)}`,
+      });
+    }
+    const blocking = problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
+    const warnings = problems.filter((p) => p.weakSample === true && input.allowWeakSample);
     const run = check.facts.run;
     if (blocking.length > 0 || run === undefined || run.wer === null) {
       return { ok: false, problems: blocking, unverified: check.unverified };

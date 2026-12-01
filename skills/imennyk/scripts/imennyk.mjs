@@ -983,34 +983,64 @@ function checkBank(db, header, accept) {
       model: external_exports.string(),
       wer: external_exports.number().nullable(),
       sample_size: external_exports.number().nullable(),
-      sample_errors: external_exports.number().nullable()
+      sample_errors: external_exports.number().nullable(),
+      used: external_exports.number()
     }),
-    "select id, model, wer, sample_size, sample_errors from run order by started_at desc, id desc limit 1"
+    `select id, model, wer, sample_size, sample_errors,
+            id in (select run_id from person union select run_id from event union select run_id from tie) as used
+       from run order by started_at desc, id desc`
   );
   const run5 = runs[0];
+  const measure = (r) => r.wer !== null && r.sample_size !== null && r.sample_errors !== null && r.sample_size > 0 ? { id: r.id, wer: r.wer, sample_size: r.sample_size, sample_errors: r.sample_errors } : void 0;
   if (run5 === void 0) {
     add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0433\u043E\u043D\u0443");
-  } else if (run5.wer === null || run5.sample_size === null || run5.sample_errors === null) {
-    add("quality", `\u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043F\u0440\u043E\u0433\u0456\u043D (\u2116${String(run5.id)}) \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0438\u0439: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432\u0438\u0431\u0456\u0440\u043A\u0443`);
-  } else if (accept === void 0) {
-    unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432 \u0439\u043E\u0433\u043E");
   } else {
-    if (accept.minSample === void 0 || accept.maxWer === void 0) {
-      unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0438 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0454");
+    if (measure(run5) === void 0) {
+      add("quality", `\u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043F\u0440\u043E\u0433\u0456\u043D (\u2116${String(run5.id)}) \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0438\u0439: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432\u0438\u0431\u0456\u0440\u043A\u0443`);
     }
-    if (accept.minSample !== void 0 && run5.sample_size < accept.minSample) {
-      add(
-        "quality",
-        `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(run5.sample_size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
-        true
-      );
+    const withData = runs.filter((r) => r.used === 1);
+    if (withData.length === 0) {
+      add("content", "\u0436\u043E\u0434\u0435\u043D \u043F\u0440\u043E\u0433\u0456\u043D \u043D\u0435 \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0443 \u0431\u0430\u043D\u0446\u0456 \u043B\u044E\u0434\u0438\u043D\u0438, \u043F\u043E\u0434\u0456\u0457 \u0447\u0438 \u0437\u0432'\u044F\u0437\u043A\u0443");
     }
-    if (accept.maxWer !== void 0 && run5.wer > accept.maxWer) {
-      add(
-        "quality",
-        `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(run5.wer)}% \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
-        true
-      );
+    const sound = [];
+    for (const r of withData) {
+      const m = measure(r);
+      if (m === void 0) {
+        if (r.id !== run5.id) {
+          add("quality", `\u043F\u0440\u043E\u0433\u0456\u043D \u2116${String(r.id)} \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0434\u0430\u043D\u0456, \u0430 \u0439\u043E\u0433\u043E \u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0430`);
+        }
+      } else if (m.sample_errors > m.sample_size || Math.abs(m.wer - errorPercent(m.sample_errors, m.sample_size)) >= 0.05) {
+        add(
+          "quality",
+          `\u043F\u0440\u043E\u0433\u0456\u043D \u2116${String(m.id)}: \u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(m.wer)}% \u043D\u0435 \u0432\u0438\u043F\u043B\u0438\u0432\u0430\u0454 \u0437 \u0432\u0438\u0431\u0456\u0440\u043A\u0438 (${String(m.sample_errors)} \u0437 ${String(m.sample_size)})`
+        );
+      } else {
+        sound.push(m);
+      }
+    }
+    if (accept === void 0) {
+      unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432 \u0439\u043E\u0433\u043E");
+    } else if (sound.length > 0 && sound.length === withData.length) {
+      if (accept.minSample === void 0 || accept.maxWer === void 0) {
+        unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0438 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0454");
+      }
+      const size = sound.reduce((sum, r) => sum + r.sample_size, 0);
+      const errors = sound.reduce((sum, r) => sum + r.sample_errors, 0);
+      const percent = errorPercent(errors, size);
+      if (accept.minSample !== void 0 && size < accept.minSample) {
+        add(
+          "quality",
+          `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
+          true
+        );
+      }
+      if (accept.maxWer !== void 0 && percent > accept.maxWer) {
+        add(
+          "quality",
+          `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(percent)}% (${String(errors)} \u0437 ${String(size)}) \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
+          true
+        );
+      }
     }
   }
   const orphans = count(db, "select count(*) as n from person where event_id is null");
@@ -1070,14 +1100,29 @@ function checkBank(db, header, accept) {
       ...source?.callno == null ? {} : { callno: source.callno },
       title: source?.title ?? ""
     },
-    run: run5
+    run: run5 === void 0 ? void 0 : {
+      id: run5.id,
+      model: run5.model,
+      wer: run5.wer,
+      sample_size: run5.sample_size,
+      sample_errors: run5.sample_errors
+    }
   };
   return { facts, problems, unverified };
 }
+var PRIVATE_V4 = /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./u;
 function isPublicUrl(text) {
   if (!URL.canParse(text)) return false;
-  const { protocol } = new URL(text);
-  return protocol === "http:" || protocol === "https:";
+  const url = new URL(text);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  if (url.username !== "" || url.password !== "") return false;
+  const host = url.hostname.toLowerCase();
+  if (!host.includes(".") || host.startsWith("[")) return false;
+  if (/\.(?:local|localhost|internal|lan|home|test|invalid)$/u.test(host)) return false;
+  return !(/^[\d.]+$/u.test(host) && PRIVATE_V4.test(host));
+}
+function errorPercent(errors, size) {
+  return Math.round(errors / size * 1e3) / 10;
 }
 function listNames(names) {
   const shown = names.slice(0, 3).join(", ");
@@ -1279,8 +1324,15 @@ function packBank(input) {
     } finally {
       db.close();
     }
-    const blocking = check.problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
-    const warnings = check.problems.filter((p) => p.weakSample === true && input.allowWeakSample);
+    const problems = [...check.problems];
+    if (input.accept?.maxUnpackedBytes !== void 0 && bytes.length > input.accept.maxUnpackedBytes) {
+      problems.push({
+        code: "format",
+        message: `\u0431\u0430\u043D\u043A\u0430 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0430: ${String(bytes.length)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(input.accept.maxUnpackedBytes)}`
+      });
+    }
+    const blocking = problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
+    const warnings = problems.filter((p) => p.weakSample === true && input.allowWeakSample);
     const run5 = check.facts.run;
     if (blocking.length > 0 || run5 === void 0 || run5.wer === null) {
       return { ok: false, problems: blocking, unverified: check.unverified };
@@ -1346,6 +1398,7 @@ var ConsentResponse = external_exports.looseObject({
   accept: external_exports.looseObject({
     bank_versions: external_exports.array(external_exports.number().int()),
     max_bytes: external_exports.number().int().positive(),
+    max_unpacked_bytes: external_exports.number().int().positive().optional(),
     min_sample: external_exports.number().optional(),
     max_wer: external_exports.number().optional()
   })
@@ -1396,6 +1449,7 @@ async function readConsent(client, lang) {
     accept: {
       bankVersions: body.accept.bank_versions,
       maxBytes: body.accept.max_bytes,
+      maxUnpackedBytes: body.accept.max_unpacked_bytes,
       minSample: body.accept.min_sample,
       maxWer: body.accept.max_wer
     }
