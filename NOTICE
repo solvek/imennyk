@@ -1,0 +1,13 @@
+Imennyk
+Copyright the Imennyk contributors. Licensed under the Apache License, Version 2.0 (LICENSE).
+
+This product includes software ported from Kraken (https://github.com/mittagessen/kraken),
+version 7.2, Copyright 2019 Benjamin Kiessling, licensed under the Apache License, Version 2.0:
+the post-processing of the baseline segmenter in src/markup/kraken/ (vectorize.ts, polygon.ts,
+order.ts) and the input preparation in src/markup/blla.ts are TypeScript ports of
+kraken/blla.py and kraken/lib/segmentation.py, with the changes described in docs/markup.md.
+
+skills/imennyk/assets/blla.onnx is Kraken's default baseline segmentation model (blla.mlmodel
+from the kraken 7.2 package, Copyright Benjamin Kiessling), converted to ONNX. The kraken package
+is distributed under the Apache License, Version 2.0; the authors state no separate license for
+the weights. How the file was made: skills/imennyk/assets/blla.onnx.md.

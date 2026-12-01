@@ -20,9 +20,12 @@
     "read": "tsx src/read/cli.ts",
     "workspace": "tsx src/workspace/cli.ts",
     "build:skill": "tsx src/skill/cli.ts",
+    "markup": "tsx src/markup/cli.ts",
     "imennyk": "tsx src/predok/cli.ts"
   },
   "dependencies": {
+    "onnxruntime-node": "1.31.1",
+    "sharp": "0.35.6",
     "yaml": "^2.9.1",
     "zod": "^4.6.5"
   },

@@ -7,9 +7,9 @@
 |---|---|---|
 | `skills/imennyk/SKILL.md` | агент | вхід скіла: терміни, автор індексування, що читати, скрипти, правила |
 | `skills/imennyk/references/` | агент | порядок читання (`workflow.md`), типи документів, Гортач, FamilySearch, довідка для читання |
-| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`) і спільні chunk-и; міграції банки поруч |
+| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`, `markup`) і спільні chunk-и; міграції банки поруч |
 | `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Grapa як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
-| `skills/imennyk/assets/` | людина | зразки `imennyk.yaml` (робоча тека) і `operator.yaml` |
+| `skills/imennyk/assets/` | людина, `markup.mjs` | зразки `imennyk.yaml` (робоча тека) і `operator.yaml`; модель розмітки `blla.onnx` з описом походження (`blla.onnx.md`) |
 | `.claude-plugin/` | Claude Code | `plugin.json` і `marketplace.json`: репозиторій — маркетплейс з одним плугіном `imennyk` |
 | `src/`, `test/`, `openspec/`, `docs/` | розробник | код, тести, специфікації, мета й етапи |
 
@@ -17,7 +17,9 @@
 ```bash
 pnpm build:skill
 ```
-`src/skill/build.ts` збирає esbuild-ом п'ять CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
+`src/skill/build.ts` збирає esbuild-ом шість CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
+
+`sharp` і `onnxruntime-node` у збірку не входять (нативний код однієї платформи, десятки мегабайтів): їх потребує лише розмітка, і `markup.mjs` бере їх із теки середовища, яку людина ставить однією командою `npm install --prefix …` ([markup.md](markup.md)). Решта скриптів і довідка `markup.mjs` працюють без них.
 
 ## Робоча тека
 Тека з `imennyk.yaml`, з якої запускають Іменник: `version: 1`, `contributor.credit`, `cases` (тека справ, типово `cases`), `raw` (тека сирих сканів, типово `raw`, поза git), необов'язково `predok.mcp` (адреса MCP Предка, `docs/changes/contracts/predok-api.md`). Шляхи — відносні до робочої теки, абсолютні або від `~/`. Невідоме поле — помилка: так у конфіг не потрапить токен (вхід живе в `~/.config/imennyk/`).

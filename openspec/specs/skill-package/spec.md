@@ -20,7 +20,7 @@
 - **THEN** у ньому плугін `imennyk` з джерелом — корінь репозиторію, а `plugin.json` має ту саму назву
 
 ### Requirement: Скрипти без збирання
-Скрипти скіла MUST запускатися Node.js 24 без встановлення залежностей і без TypeScript: `indexing.mjs`, `gortach.mjs`, `familysearch-tree.mjs`, `imennyk.mjs` у `skills/imennyk/scripts/`, з міграціями банки поруч.
+Скрипти скіла MUST запускатися Node.js 24 без встановлення залежностей і без TypeScript: `indexing.mjs`, `gortach.mjs`, `familysearch-tree.mjs`, `imennyk.mjs`, `markup.mjs` у `skills/imennyk/scripts/`, з міграціями банки поруч. Виняток — сама розмітка в `markup.mjs`: їй потрібні `onnxruntime-node` і `sharp`, які скрипт бере з окремої теки середовища (`--runtime`, `$IMENNYK_RUNTIME` або типова тека в кеші користувача); без них довідка MUST працювати, а розмітка MUST відмовляти з командою встановлення.
 
 #### Scenario: Нова справа зі скіла
 - **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/indexing.mjs init <тека справи>`
@@ -29,6 +29,14 @@
 #### Scenario: Довідка входу зі скіла
 - **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/imennyk.mjs login --help`
 - **THEN** команда друкує довідку й виходить з кодом 0, не звертаючись до мережі
+
+#### Scenario: Довідка розмітки без залежностей
+- **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/markup.mjs --help`
+- **THEN** команда друкує довідку й виходить з кодом 0
+
+#### Scenario: Розмітка без середовища
+- **WHEN** у теці без `node_modules` і з порожньою текою середовища виконати `markup.mjs run <справа>`
+- **THEN** команда виходить з кодом 1 і друкує команду `npm install`, що ставить `onnxruntime-node` і `sharp` у теку середовища
 
 ### Requirement: Зібрані скрипти збігаються з кодом
 Зібрані скрипти в `skills/imennyk/scripts/` MUST бути тим, що дає збірка з поточного `src/`; перевірка (`pnpm test`) MUST падати, коли вони розійшлися.

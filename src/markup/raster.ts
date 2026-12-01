@@ -1,0 +1,462 @@
+// Raster operations of the segmenter in plain TypeScript, each written to give the numbers of the
+// library Kraken calls for it (Pillow, scipy.ndimage, scikit-image), so that the port in kraken/
+// sees the same maps as Kraken does. Planes are row-major, `data[y * width + x]`.
+
+/** A single-channel float map. */
+export interface Plane {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Float32Array;
+}
+
+/** A binary map: 1 set, 0 not. */
+export interface Mask {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}
+
+export function plane(width: number, height: number, data?: Float32Array): Plane {
+  return { width, height, data: data ?? new Float32Array(width * height) };
+}
+
+// --- Pillow ---------------------------------------------------------------------------------
+
+const PRECISION_BITS = 32 - 8 - 2;
+const ONE = 2 ** PRECISION_BITS;
+
+function sinc(x: number): number {
+  if (x === 0) return 1;
+  const px = Math.PI * x;
+  return Math.sin(px) / px;
+}
+
+function lanczos(x: number): number {
+  return x > -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0;
+}
+
+interface Coefficients {
+  readonly bounds: Int32Array; // [xmin, count] per output pixel
+  readonly weights: Float64Array; // fixed point, ksize per output pixel
+  readonly ksize: number;
+}
+
+/** Pillow's `precompute_coeffs` + `normalize_coeffs_8bpc` for the Lanczos filter. */
+function coefficients(inSize: number, outSize: number): Coefficients {
+  const scale = inSize / outSize;
+  const filterscale = Math.max(scale, 1);
+  const support = 3 * filterscale;
+  const ksize = Math.ceil(support) * 2 + 1;
+  const bounds = new Int32Array(outSize * 2);
+  const weights = new Float64Array(outSize * ksize);
+  const k = new Float64Array(ksize);
+  for (let xx = 0; xx < outSize; xx++) {
+    const center = (xx + 0.5) * scale;
+    const ss = 1 / filterscale;
+    // Pillow truncates toward zero here.
+    const xmin = Math.max(Math.trunc(center - support + 0.5), 0);
+    const xmax = Math.min(Math.trunc(center + support + 0.5), inSize) - xmin;
+    let ww = 0;
+    for (let x = 0; x < xmax; x++) {
+      const w = lanczos((x + xmin - center + 0.5) * ss);
+      k[x] = w;
+      ww += w;
+    }
+    for (let x = 0; x < xmax; x++) {
+      const w = ww === 0 ? (k[x] ?? 0) : (k[x] ?? 0) / ww;
+      weights[xx * ksize + x] = w < 0 ? Math.trunc(w * ONE - 0.5) : Math.trunc(w * ONE + 0.5);
+    }
+    bounds[xx * 2] = xmin;
+    bounds[xx * 2 + 1] = xmax;
+  }
+  return { bounds, weights, ksize };
+}
+
+function clip8(ss: number): number {
+  const v = Math.floor(ss / ONE);
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+/**
+ * Pillow's `Image.resize(size, LANCZOS)` of an 8-bit image with `channels` interleaved channels:
+ * a horizontal pass, then a vertical one, rounded to 8 bits in between.
+ */
+export function resizeLanczos(
+  src: Uint8Array,
+  width: number,
+  height: number,
+  channels: number,
+  outWidth: number,
+  outHeight: number,
+): Uint8Array {
+  let data = src;
+  let w = width;
+  if (outWidth !== width) {
+    const c = coefficients(width, outWidth);
+    const out = new Uint8Array(outWidth * height * channels);
+    for (let y = 0; y < height; y++) {
+      const row = y * width * channels;
+      for (let xx = 0; xx < outWidth; xx++) {
+        const xmin = c.bounds[xx * 2] ?? 0;
+        const count = c.bounds[xx * 2 + 1] ?? 0;
+        for (let ch = 0; ch < channels; ch++) {
+          let ss = ONE / 2;
+          for (let x = 0; x < count; x++) {
+            ss +=
+              (data[row + (x + xmin) * channels + ch] ?? 0) * (c.weights[xx * c.ksize + x] ?? 0);
+          }
+          out[(y * outWidth + xx) * channels + ch] = clip8(ss);
+        }
+      }
+    }
+    data = out;
+    w = outWidth;
+  }
+  if (outHeight !== height) {
+    const c = coefficients(height, outHeight);
+    const out = new Uint8Array(w * outHeight * channels);
+    const stride = w * channels;
+    for (let yy = 0; yy < outHeight; yy++) {
+      const ymin = c.bounds[yy * 2] ?? 0;
+      const count = c.bounds[yy * 2 + 1] ?? 0;
+      for (let i = 0; i < stride; i++) {
+        let ss = ONE / 2;
+        for (let y = 0; y < count; y++) {
+          ss += (data[(y + ymin) * stride + i] ?? 0) * (c.weights[yy * c.ksize + y] ?? 0);
+        }
+        out[yy * stride + i] = clip8(ss);
+      }
+    }
+    data = out;
+  }
+  return data === src ? new Uint8Array(src) : data;
+}
+
+/** Pillow's RGB → L conversion (ITU-R 601-2 luma, fixed point). */
+export function luma(rgb: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    const r = rgb[i * 3] ?? 0;
+    const g = rgb[i * 3 + 1] ?? 0;
+    const b = rgb[i * 3 + 2] ?? 0;
+    out[i] = Math.floor((r * 19595 + g * 38470 + b * 7471 + 0x8000) / 65536);
+  }
+  return out;
+}
+
+// --- scipy.ndimage ---------------------------------------------------------------------------
+
+/** How a filter sees beyond the edge: zeros, or the edge mirrored (`d c b a | a b c d`). */
+export type EdgeMode = "constant" | "reflect";
+
+function reflectIndex(i: number, n: number): number {
+  if (n === 1) return 0;
+  const period = 2 * n;
+  let k = i % period;
+  if (k < 0) k += period;
+  return k < n ? k : period - 1 - k;
+}
+
+/**
+ * `scipy.ndimage.correlate1d` along `axis` (0 = rows, i.e. along y; 1 = along x): out[i] is the sum
+ * of weights[t + r] · in[i + t] for t in −r…r.
+ */
+export function correlate1d(src: Plane, weights: Float64Array, axis: 0 | 1, mode: EdgeMode): Plane {
+  const { width, height, data } = src;
+  const taps = weights.length;
+  const r = (taps - 1) / 2;
+  // Symmetric (smoothing) and antisymmetric (derivative) weights pair up taps, as scipy does:
+  // out = w[r]·in[i] + Σ w[r+t]·(in[i+t] ± in[i−t]).
+  let sign = 0;
+  if (weights.every((w, t) => w === weights[taps - 1 - t])) sign = 1;
+  else if (weights.every((w, t) => w === -(weights[taps - 1 - t] ?? 0))) sign = -1;
+  const centre = weights[r] ?? 0;
+  const out = new Float32Array(width * height);
+  if (axis === 1) {
+    const line = new Float64Array(width + 2 * r);
+    for (let y = 0; y < height; y++) {
+      const base = y * width;
+      for (let i = -r; i < width + r; i++) {
+        let v = 0;
+        if (i >= 0 && i < width) v = data[base + i] ?? 0;
+        else if (mode === "reflect") v = data[base + reflectIndex(i, width)] ?? 0;
+        line[i + r] = v;
+      }
+      for (let i = 0; i < width; i++) {
+        let s = 0;
+        const c = i + r;
+        if (sign === 0) {
+          for (let t = 0; t < taps; t++) s += (weights[t] ?? 0) * (line[i + t] ?? 0);
+        } else {
+          s = centre * (line[c] ?? 0);
+          for (let t = 1; t <= r; t++)
+            s += (weights[r + t] ?? 0) * ((line[c + t] ?? 0) + sign * (line[c - t] ?? 0));
+        }
+        out[base + i] = s;
+      }
+    }
+    return { width, height, data: out };
+  }
+  // Along y: whole rows at a time, so the inner loop walks memory in order.
+  const acc = new Float64Array(width);
+  const rowAt = (yy: number): number => {
+    if (yy >= 0 && yy < height) return yy * width;
+    return mode === "constant" ? -1 : reflectIndex(yy, height) * width;
+  };
+  for (let y = 0; y < height; y++) {
+    acc.fill(0);
+    if (sign === 0) {
+      for (let t = 0; t < taps; t++) {
+        const w = weights[t] ?? 0;
+        const row = rowAt(y + t - r);
+        if (w === 0 || row < 0) continue;
+        for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + w * (data[row + x] ?? 0);
+      }
+    } else {
+      const row = y * width;
+      for (let x = 0; x < width; x++) acc[x] = centre * (data[row + x] ?? 0);
+      for (let t = 1; t <= r; t++) {
+        const w = weights[r + t] ?? 0;
+        if (w === 0) continue;
+        const a = rowAt(y + t);
+        const b = rowAt(y - t);
+        const sw = sign * w;
+        if (a >= 0) for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + w * (data[a + x] ?? 0);
+        if (b >= 0)
+          for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + sw * (data[b + x] ?? 0);
+      }
+    }
+    const base = y * width;
+    for (let x = 0; x < width; x++) out[base + x] = acc[x] ?? 0;
+  }
+  return { width, height, data: out };
+}
+
+/**
+ * The correlation weights of `scipy.ndimage.gaussian_filter1d` of order 0 (smoothing) or 1 (first
+ * derivative), radius `int(truncate · sigma + 0.5)`.
+ */
+export function gaussianWeights(sigma: number, order: 0 | 1, truncate: number): Float64Array {
+  const radius = Math.trunc(truncate * sigma + 0.5);
+  const size = 2 * radius + 1;
+  const phi = new Float64Array(size);
+  let sum = 0;
+  for (let i = 0; i < size; i++) {
+    const x = i - radius;
+    phi[i] = Math.exp((-0.5 / (sigma * sigma)) * x * x);
+    sum += phi[i] ?? 0;
+  }
+  // The kernel is reversed for correlation: weight at offset t is kernel(−t).
+  const out = new Float64Array(size);
+  for (let i = 0; i < size; i++) {
+    const x = i - radius;
+    const p = (phi[i] ?? 0) / sum;
+    out[size - 1 - i] = order === 0 ? p : (-x / (sigma * sigma)) * p;
+  }
+  return out;
+}
+
+/** `scipy.ndimage.gaussian_filter` with an order per axis ([along y, along x]). */
+export function gaussianFilter(
+  src: Plane,
+  sigma: number,
+  orders: readonly [0 | 1, 0 | 1],
+  mode: EdgeMode,
+  truncate = 4,
+): Plane {
+  const along0 = correlate1d(src, gaussianWeights(sigma, orders[0], truncate), 0, mode);
+  return correlate1d(along0, gaussianWeights(sigma, orders[1], truncate), 1, mode);
+}
+
+/** `scipy.ndimage.maximum_filter(size)` with mirrored edges: window offsets −⌊size/2⌋ … size−⌊size/2⌋−1. */
+export function maximumFilter(src: Plane, size: number): Plane {
+  const lo = -Math.floor(size / 2);
+  const hi = size - Math.floor(size / 2) - 1;
+  const pass = (p: Plane, axis: 0 | 1): Plane => {
+    const { width, height, data } = p;
+    const out = new Float32Array(width * height);
+    const n = axis === 1 ? width : height;
+    const lines = axis === 1 ? height : width;
+    const step = axis === 1 ? 1 : width;
+    for (let l = 0; l < lines; l++) {
+      const base = axis === 1 ? l * width : l;
+      for (let i = 0; i < n; i++) {
+        let m = -Infinity;
+        for (let t = lo; t <= hi; t++) {
+          const v = data[base + reflectIndex(i + t, n) * step] ?? -Infinity;
+          if (v > m) m = v;
+        }
+        out[base + i * step] = m;
+      }
+    }
+    return { width, height, data: out };
+  };
+  return pass(pass(src, 0), 1);
+}
+
+// --- scikit-image ----------------------------------------------------------------------------
+
+/** `skimage.filters.sobel` of an 8-bit image: the gradient magnitude √((sx² + sy²) / 2), image in 0–1. */
+export function sobel(gray: Uint8Array, width: number, height: number): Plane {
+  const image = plane(width, height);
+  for (let i = 0; i < width * height; i++) image.data[i] = (gray[i] ?? 0) / 255;
+  const smooth = new Float64Array([0.25, 0.5, 0.25]);
+  const edge = new Float64Array([1, 0, -1]);
+  const sy = correlate1d(correlate1d(image, edge, 0, "reflect"), smooth, 1, "reflect");
+  const sx = correlate1d(correlate1d(image, smooth, 0, "reflect"), edge, 1, "reflect");
+  const out = plane(width, height);
+  for (let i = 0; i < width * height; i++) {
+    const a = sy.data[i] ?? 0;
+    const b = sx.data[i] ?? 0;
+    out.data[i] = Math.sqrt((a * a + b * b) / 2);
+  }
+  return out;
+}
+
+/** A connected component of a mask (8-connected), with its pixel count and frame. */
+export interface Component {
+  readonly label: number;
+  area: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** 8-connected components, labelled from 1 in row-major order of their first pixel; 0 = background. */
+export function components(mask: Mask): { labels: Int32Array; comps: Component[] } {
+  const { width: w, height: h, data } = mask;
+  const labels = new Int32Array(w * h);
+  const comps: Component[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < w * h; start++) {
+    if (data[start] !== 1 || labels[start] !== 0) continue;
+    const c: Component = { label: comps.length + 1, area: 0, x0: w, y0: h, x1: -1, y1: -1 };
+    comps.push(c);
+    labels[start] = c.label;
+    stack.push(start);
+    while (stack.length > 0) {
+      const k = stack.pop() ?? 0;
+      const x = k % w;
+      const y = (k - x) / w;
+      c.area++;
+      if (x < c.x0) c.x0 = x;
+      if (x > c.x1) c.x1 = x;
+      if (y < c.y0) c.y0 = y;
+      if (y > c.y1) c.y1 = y;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const kk = yy * w + xx;
+          if (data[kk] === 1 && labels[kk] === 0) {
+            labels[kk] = c.label;
+            stack.push(kk);
+          }
+        }
+      }
+    }
+  }
+  return { labels, comps };
+}
+
+/** Thins a mask to one-pixel-wide lines (Zhang–Suen); scikit-image's own table differs on single pixels. */
+export function skeletonize(mask: Mask): Mask {
+  const { width: w, height: h } = mask;
+  const img = new Uint8Array(mask.data);
+  const at = (x: number, y: number): number =>
+    x < 0 || y < 0 || x >= w || y >= h ? 0 : (img[y * w + x] ?? 0);
+  const remove: number[] = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      remove.length = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (img[y * w + x] !== 1) continue;
+          const p2 = at(x, y - 1);
+          const p3 = at(x + 1, y - 1);
+          const p4 = at(x + 1, y);
+          const p5 = at(x + 1, y + 1);
+          const p6 = at(x, y + 1);
+          const p7 = at(x - 1, y + 1);
+          const p8 = at(x - 1, y);
+          const p9 = at(x - 1, y - 1);
+          const b = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
+          if (b < 2 || b > 6) continue;
+          const seq = [p2, p3, p4, p5, p6, p7, p8, p9, p2];
+          let a = 0;
+          for (let i = 0; i < 8; i++) if (seq[i] === 0 && seq[i + 1] === 1) a++;
+          if (a !== 1) continue;
+          if (
+            pass === 0
+              ? p2 * p4 * p6 !== 0 || p4 * p6 * p8 !== 0
+              : p2 * p4 * p8 !== 0 || p2 * p6 * p8 !== 0
+          )
+            continue;
+          remove.push(y * w + x);
+        }
+      }
+      for (const k of remove) img[k] = 0;
+      if (remove.length > 0) changed = true;
+    }
+  }
+  return { width: w, height: h, data: img };
+}
+
+/** A point of a polyline in pixels. */
+export interface Px {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Ramer–Douglas–Peucker (`skimage.measure.approximate_polygon` for an open chain). */
+export function approximatePolyline(points: readonly Px[], tolerance: number): Px[] {
+  if (points.length < 3) return [...points];
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length > 0) {
+    const [a, b] = stack.pop() ?? [0, 0];
+    const p = points[a];
+    const q = points[b];
+    if (p === undefined || q === undefined || b - a < 2) continue;
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+    const len = Math.hypot(dx, dy);
+    let best = -1;
+    let bestD = 0;
+    for (let i = a + 1; i < b; i++) {
+      const r = points[i];
+      if (r === undefined) continue;
+      const d =
+        len === 0
+          ? Math.hypot(r.x - p.x, r.y - p.y)
+          : Math.abs(dy * (r.x - p.x) - dx * (r.y - p.y)) / len;
+      if (d > bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (best >= 0 && bestD > tolerance) {
+      keep[best] = 1;
+      stack.push([a, best], [best, b]);
+    }
+  }
+  return points.filter((_, i) => keep[i] === 1);
+}
+
+/** Length of a polyline. */
+export function polylineLength(points: readonly Px[]): number {
+  let s = 0;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i - 1];
+    const q = points[i];
+    if (p !== undefined && q !== undefined) s += Math.hypot(q.x - p.x, q.y - p.y);
+  }
+  return s;
+}
