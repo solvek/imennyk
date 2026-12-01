@@ -99,7 +99,7 @@ describe("markup command", () => {
     const { run } = harness(dir, {
       openSegmenter: (m) => (opened.push(m), Promise.reject(new Error("no"))),
     });
-    for (const argv of [["--help"], ["run", "--help"], ["crop", "--help"]]) {
+    for (const argv of [["--help"], ["run", "--help"], ["crop", "--help"], ["lines", "--help"]]) {
       const r = await run(...argv);
       expect(r.code).toBe(0);
       expect(r.out).toMatch(/^usage: markup/u);
@@ -177,6 +177,39 @@ describe("markup command", () => {
     expect(meta.width).toBeGreaterThan(400);
     expect((await run("crop", ".", "99", "x.jpg")).code).toBe(1);
     expect((await run("crop", ".", "abc", "x.jpg")).code).toBe(2);
+  });
+
+  it("lists the lines of the model of a scan for a reading", SLOW, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-markup-"));
+    await caseFolder(dir);
+    const { run } = harness(dir);
+    const before = await run("lines", ".", "p1");
+    expect(before.code).toBe(1);
+    expect(before.err).toMatch(/run `markup run \. p1` first/u);
+    expect((await run("run", ".")).code).toBe(0);
+    const text = await run("lines", ".", "p1");
+    expect(text.code).toBe(0);
+    expect(text.out.trim().split("\n")).toHaveLength(3);
+    const json = await run("lines", ".", "p1", "--json");
+    const lines = z
+      .array(
+        z.object({
+          id: z.number(),
+          ord: z.number(),
+          x: z.number(),
+          y: z.number(),
+          w: z.number(),
+          h: z.number(),
+        }),
+      )
+      .parse(JSON.parse(json.out));
+    expect(lines.map((l) => l.ord)).toEqual([1, 2, 3]);
+    // The fake page has its lines at 200, 400 and 600 px, 32 px of ink each.
+    for (const [i, line] of lines.entries()) {
+      expect(line.y).toBeLessThanOrEqual(200 * (i + 1));
+      expect(line.y + line.h).toBeGreaterThanOrEqual(200 * (i + 1) + 32);
+    }
+    expect((await run("lines", ".")).code).toBe(2);
   });
 
   it("explains where the model was looked for when it is missing", async () => {

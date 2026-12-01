@@ -12,6 +12,7 @@ import { openCaseDb, selectRows } from "./db.ts";
 import { compactToReading } from "./compact.ts";
 import { fillHouseholds } from "./households.ts";
 import { ingestReading } from "./ingest.ts";
+import { modelLines } from "./reading-segments.ts";
 import { mergeBanks } from "./merge.ts";
 import { runSummary, startRun } from "./run.ts";
 import { buildSample } from "./sample.ts";
@@ -162,6 +163,8 @@ function main(argv: string[]): void {
         )[0]?.n ?? 0;
       const { reading, summary } = compactToReading(readFileSync(file, "utf8"), {
         start: { m: counter("male"), f: counter("female") },
+        // A scan marked up by the model: the rows of the persons go onto its lines.
+        markup: (scan) => modelLines(db, scan),
       });
       const result = ingestReading(db, runId, reading);
       console.log(JSON.stringify({ summary, result }));

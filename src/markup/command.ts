@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { openCaseDb } from "../indexing/db.ts";
+import { modelLines } from "../indexing/reading-segments.ts";
 import { folderRawStore } from "../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
 import type { RawStore } from "../workspace/store.ts";
@@ -23,6 +24,7 @@ const HELP: Record<string, string> = {
   "": `usage: markup <command> [options]
   run <case> [scan…]              mark up the scans of a case with the line segmenter
   crop <case> <segment> <file>    cut the frame of a segment out of its scan into a JPEG
+  lines <case> <scan>             the lines of the model's markup of a scan, for a reading
 
   <case> is a case folder or the key of a case of the workspace. Every command takes --help
   and --json. Exit codes: 0 done, 1 error, 2 wrong arguments.`,
@@ -38,6 +40,10 @@ const HELP: Record<string, string> = {
   then $IMENNYK_RUNTIME, then $XDG_CACHE_HOME/imennyk/runtime (~/.cache/imennyk/runtime).`,
   crop: `usage: markup crop <case> <segment id> <file> [--runtime DIR] [--workspace DIR] [--json]
   Writes the rectangle of the segment's frame on its scan to <file> as a JPEG.`,
+  lines: `usage: markup lines <case> <scan> [--workspace DIR] [--json]
+  Prints the lines of the latest layout of the model of the scan in reading order: the segment
+  id a reading names in \`lines[].segment\`, the order and the frame in pixels of the scan
+  (x y w×h). Needs neither the model nor the runtime folder.`,
 };
 
 class UsageError extends Error {}
@@ -261,6 +267,31 @@ async function crop(
   }
 }
 
+function lines(caseArg: string, scan: string, values: Values, io: MarkupIo): number {
+  const { bank } = openCase(caseArg, values, io);
+  const db = openCaseDb(bank);
+  try {
+    const found = modelLines(db, scan);
+    if (found.length === 0)
+      throw new Error(
+        `scan ${scan} has no lines of the model: run \`markup run ${caseArg} ${scan}\` first`,
+      );
+    io.stdout(
+      values.json
+        ? `${JSON.stringify(found)}\n`
+        : found
+            .map(
+              (l) =>
+                `${String(l.id)}\t${String(l.ord)}\t${String(l.x)} ${String(l.y)} ${String(l.w)}×${String(l.h)}\n`,
+            )
+            .join(""),
+    );
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
 async function main(argv: readonly string[], io: MarkupIo): Promise<number> {
   let parsed;
   try {
@@ -303,6 +334,12 @@ async function main(argv: readonly string[], io: MarkupIo): Promise<number> {
     const [caseArg, ...scans] = args;
     if (caseArg === undefined) throw new UsageError("run takes a case");
     return runScans(caseArg, scans, values, io);
+  }
+  if (command === "lines") {
+    const [caseArg, scan, ...extra] = args;
+    if (caseArg === undefined || scan === undefined || extra.length > 0)
+      throw new UsageError("lines takes a case and a scan");
+    return lines(caseArg, scan, values, io);
   }
   const [caseArg, id, file, ...extra] = args;
   if (caseArg === undefined || id === undefined || file === undefined || extra.length > 0)
