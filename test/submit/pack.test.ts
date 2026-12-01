@@ -111,7 +111,8 @@ describe("pack", () => {
       expect(allowed.ok).toBe(true);
       if (allowed.ok) expect(allowed.warnings.map((w) => w.code)).toEqual(["quality"]);
     }
-    expect(pack(bankIn({ wer: 4 })).ok).toBe(true);
+    // Exactly on the thresholds is still accepted: 3 errors of 60 are 5 %.
+    expect(pack(bankIn({ wer: 5, sampleSize: 60, sampleErrors: 3 })).ok).toBe(true);
     expect(pack(bankIn({ sampleSize: 50 })).ok).toBe(true);
   });
 
