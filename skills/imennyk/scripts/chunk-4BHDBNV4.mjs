@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   external_exports
-} from "./chunk-J6KHK53Q.mjs";
+} from "./chunk-CRSMNZ72.mjs";
 
 // src/indexing/db.ts
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
@@ -91,6 +91,7 @@ function inTransaction(db, fn) {
 }
 
 export {
+  SCHEMA_VERSION,
   schemaObjects,
   selectRows,
   openCaseDb,

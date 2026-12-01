@@ -15,6 +15,7 @@ const ENTRIES = {
   workspace: "src/workspace/cli.ts",
   imennyk: "src/predok/cli.ts",
   markup: "src/markup/cli.ts",
+  search: "src/search/cli.ts",
 } as const;
 
 /**
