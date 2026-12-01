@@ -16,6 +16,7 @@ const ConsentResponse = z.looseObject({
   accept: z.looseObject({
     bank_versions: z.array(z.number().int()),
     max_bytes: z.number().int().positive(),
+    max_unpacked_bytes: z.number().int().positive().optional(),
     min_sample: z.number().optional(),
     max_wer: z.number().optional(),
   }),
@@ -87,6 +88,7 @@ export async function readConsent(client: PredokClient, lang: string): Promise<C
     accept: {
       bankVersions: body.accept.bank_versions,
       maxBytes: body.accept.max_bytes,
+      maxUnpackedBytes: body.accept.max_unpacked_bytes,
       minSample: body.accept.min_sample,
       maxWer: body.accept.max_wer,
     },
