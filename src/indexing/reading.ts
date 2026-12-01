@@ -45,6 +45,9 @@ const provenance = {
   line: key.optional(),
 };
 
+/** Keys of the lines a household or a record of a register is written in, in reading order. */
+const recordLines = z.array(key).min(1).optional();
+
 const memberSchema = z.strictObject({
   key,
   /** The head of the household: the main person of the confession event. */
@@ -87,6 +90,8 @@ const householdSchema = z.strictObject({
    * new event). Ties may name its head and spouse as `@head` and `@spouse`.
    */
   continues: z.strictObject({ scan: z.string().min(1), household: key }).optional(),
+  /** Keys of the lines of the household: with them the household is a record of the markup. */
+  lines: recordLines,
   ...provenance,
 });
 
@@ -125,6 +130,8 @@ const eventSchema = z.strictObject({
   attributes: z.array(attributeSchema).default([]),
   members: z.array(eventMemberSchema).min(1),
   ties: z.array(tieSchema).default([]),
+  /** Keys of the lines of the record: with them the record is a record of the markup. */
+  lines: recordLines,
   ...provenance,
 });
 
@@ -149,8 +156,23 @@ export const readingSchema = z.strictObject({
   source: z.int().positive().optional(),
   /** Attributes of the scan itself (an empty page, a title, a repeat): `note` and the like. */
   scan_attributes: z.array(attributeSchema).default([]),
+  /**
+   * Lines of text. A line is a line of the markup of the scan (`segment`, its id), a rectangle
+   * (`box`) or text alone; a line with `segment` may have no text.
+   */
   lines: z
-    .array(z.strictObject({ key, text: z.string().min(1), box: boxSchema.optional() }))
+    .array(
+      z
+        .strictObject({
+          key,
+          text: z.string().min(1).optional(),
+          box: boxSchema.optional(),
+          segment: z.int().positive().optional(),
+        })
+        .refine((line) => line.box === undefined || line.segment === undefined, {
+          message: "a line is either a segment of the markup or a box, not both",
+        }),
+    )
     .default([]),
   places: z
     .array(
