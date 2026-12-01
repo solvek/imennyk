@@ -20,7 +20,7 @@
 - **THEN** у ньому плугін `imennyk` з джерелом — корінь репозиторію, а `plugin.json` має ту саму назву
 
 ### Requirement: Скрипти без збирання
-Скрипти скіла MUST запускатися Node.js 24 без встановлення залежностей і без TypeScript: `indexing.mjs`, `gortach.mjs`, `familysearch-tree.mjs`, `imennyk.mjs`, `markup.mjs` у `skills/imennyk/scripts/`, з міграціями банки поруч. Виняток — сама розмітка в `markup.mjs`: їй потрібні `onnxruntime-node` і `sharp`, які скрипт бере з окремої теки середовища (`--runtime`, `$IMENNYK_RUNTIME` або типова тека в кеші користувача); без них довідка MUST працювати, а розмітка MUST відмовляти з командою встановлення.
+Скрипти скіла MUST запускатися Node.js 24 без встановлення залежностей і без TypeScript: `indexing.mjs`, `gortach.mjs`, `familysearch-tree.mjs`, `workspace.mjs`, `imennyk.mjs`, `markup.mjs`, `search.mjs` у `skills/imennyk/scripts/`, з міграціями банки поруч. Виняток — сама розмітка в `markup.mjs`: їй потрібні `onnxruntime-node` і `sharp`, які скрипт бере з окремої теки середовища (`--runtime`, `$IMENNYK_RUNTIME` або типова тека в кеші користувача); без них довідка MUST працювати, а розмітка MUST відмовляти з командою встановлення.
 
 #### Scenario: Нова справа зі скіла
 - **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/indexing.mjs init <тека справи>`
@@ -37,6 +37,10 @@
 #### Scenario: Розмітка без середовища
 - **WHEN** у теці без `node_modules` і з порожньою текою середовища виконати `markup.mjs run <справа>`
 - **THEN** команда виходить з кодом 1 і друкує команду `npm install`, що ставить `onnxruntime-node` і `sharp` у теку середовища
+
+#### Scenario: Пошук зі скіла
+- **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/search.mjs find --help`
+- **THEN** команда друкує довідку й виходить з кодом 0
 
 ### Requirement: Зібрані скрипти збігаються з кодом
 Зібрані скрипти в `skills/imennyk/scripts/` MUST бути тим, що дає збірка з поточного `src/`; перевірка (`pnpm test`) MUST падати, коли вони розійшлися.
