@@ -16,6 +16,7 @@ const ENTRIES = {
   imennyk: "src/predok/cli.ts",
   markup: "src/markup/cli.ts",
   search: "src/search/cli.ts",
+  export: "src/export/cli.ts",
 } as const;
 
 /**

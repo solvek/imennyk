@@ -1,0 +1,187 @@
+import { parse } from "yaml";
+import { describe, expect, it } from "vitest";
+import { BANK_COVERAGE, exportGlx, exportGlxReport, type GlxFiles } from "../../src/export/glx.ts";
+import { fictionalBank } from "./fixtures.ts";
+
+const REFERENCES = new Set([
+  "person",
+  "event",
+  "place",
+  "relationship",
+  "source",
+  "repository",
+  "citation",
+  "media",
+  "parent",
+]);
+
+/** Every id an entity file names, with the folder it should be in. */
+function ids(files: GlxFiles): Set<string> {
+  const found = new Set<string>();
+  for (const [path, content] of files) {
+    if (path.startsWith("vocabularies/")) continue;
+    for (const folder of Object.values(parse(content) as Record<string, Record<string, unknown>>))
+      for (const id of Object.keys(folder)) found.add(id);
+  }
+  return found;
+}
+
+/** Strings of a parsed entity that look like references to other entities. */
+function references(value: unknown, key = ""): string[] {
+  if (typeof value === "string")
+    return /^(person|event|place|relationship|source|repository|citation|media)-[\w-]+$/u.test(
+      value,
+    ) && key !== "title"
+      ? [value]
+      : [];
+  if (Array.isArray(value)) return value.flatMap((item) => references(item, key));
+  if (typeof value === "object" && value !== null)
+    return Object.entries(value).flatMap(([k, v]) =>
+      k === "notes" || k === "text_from_source" ? [] : references(v, k),
+    );
+  return [];
+}
+
+describe("exportGlx", () => {
+  it("gives the same bytes for the same bank", () => {
+    const a = exportGlx(fictionalBank());
+    const b = exportGlx(fictionalBank());
+    expect([...a]).toEqual([...b]);
+    expect(a.size).toBeGreaterThan(30);
+  });
+
+  it("leaves no reference that leads nowhere", () => {
+    const files = exportGlx(fictionalBank());
+    const known = ids(files);
+    const broken: string[] = [];
+    for (const [path, content] of files) {
+      if (path.startsWith("vocabularies/")) continue;
+      for (const ref of references(parse(content)))
+        if (!known.has(ref)) broken.push(`${path} → ${ref}`);
+    }
+    expect(broken).toEqual([]);
+    expect(REFERENCES.size).toBeGreaterThan(0);
+  });
+
+  it("names every table of the bank as exported or lost", () => {
+    const db = fictionalBank();
+    const tables = db
+      .prepare(
+        "select name from sqlite_master where type = 'table' and name not like 'sqlite_%' order by name",
+      )
+      .all()
+      .map((row) => String(row.name));
+    expect(Object.keys(BANK_COVERAGE).toSorted()).toEqual(tables);
+  });
+
+  it("carries a row of each table the coverage says is exported", () => {
+    const files = exportGlx(fictionalBank());
+    const folders = new Set([...files.keys()].map((path) => path.split("/")[0]));
+    for (const folder of [
+      "repositories",
+      "sources",
+      "media",
+      "citations",
+      "places",
+      "persons",
+      "events",
+      "relationships",
+      "assertions",
+      "research_logs",
+      "vocabularies",
+    ])
+      expect(folders.has(folder), folder).toBe(true);
+  });
+
+  it("writes names as read, roles from ties, and doubts as disputed assertions", () => {
+    const files = exportGlx(fictionalBank());
+    const get = (path: string): unknown => parse(files.get(path) ?? "");
+    expect(get("persons/person-2.glx")).toMatchObject({
+      persons: {
+        "person-2": {
+          properties: {
+            name: { value: "Іван Петрович Ковальчук" },
+            sex: "male",
+            external_ids: [{ value: "700" }],
+          },
+        },
+      },
+    });
+    const event = get("events/event-1.glx") as {
+      events: { "event-1": { participants: { person: string; role: string }[]; date: string } };
+    };
+    expect(event.events["event-1"].date).toBe("1862-03-04");
+    expect(event.events["event-1"].participants).toEqual(
+      [
+        { person: "person-1", role: "principal" },
+        { person: "person-2", role: "parent" },
+        { person: "person-3", role: "godparent" },
+        { person: "person-5", role: "midwife" },
+        { person: "person-4", role: "mentioned" },
+      ].toSorted((a, b) => Number(a.person.slice(7)) - Number(b.person.slice(7))),
+    );
+    expect(get("assertions/assertion-doubt-1.glx")).toMatchObject({
+      assertions: {
+        "assertion-doubt-1": {
+          status: "disputed",
+          confidence: "low",
+          property: "surname",
+          value: "Ковальчук",
+        },
+      },
+    });
+    expect(get("assertions/assertion-doubt-2.glx")).toMatchObject({
+      assertions: { "assertion-doubt-2": { status: "accepted" } },
+    });
+    expect(files.has("assertions/assertion-doubt-3.glx")).toBe(false);
+    expect(files.get("citations/citation-scan-1.glx")).toContain("Сумнів (given)");
+  });
+
+  it("turns the rectangle of a segment into pixels and keeps the polygon in the notes", () => {
+    const files = exportGlx(fictionalBank());
+    expect(parse(files.get("media/media-segment-2.glx") ?? "")).toMatchObject({
+      media: {
+        "media-segment-2": {
+          properties: { crop: { left: 300, top: 800, width: 2400, height: 200 } },
+        },
+      },
+    });
+    expect(files.get("citations/citation-segment-2.glx")).toContain(
+      "[[0.1,0.2],[0.9,0.2],[0.9,0.25],[0.1,0.25]]",
+    );
+  });
+
+  it("uses the biological type of a parent tie only when asked", () => {
+    const plain = exportGlx(fictionalBank());
+    const biological = exportGlx(fictionalBank(), { parentChildType: "biological_parent_child" });
+    expect(plain.get("relationships/relationship-1.glx")).toContain("parent_child");
+    expect(plain.get("relationships/relationship-1.glx")).not.toContain("biological");
+    expect(biological.get("relationships/relationship-1.glx")).toContain("biological_parent_child");
+  });
+
+  it("refuses a bank of another version", () => {
+    const db = fictionalBank();
+    db.exec("pragma user_version = 18");
+    expect(() => exportGlx(db)).toThrow(/version 18/u);
+  });
+
+  it("writes dates with their quality, and leaves out an event with nobody in it", () => {
+    const db = fictionalBank();
+    db.exec(`
+      update event set date_qual = 'about', date_to = '1862-03-09';
+      insert into event (run_id, scan_id, type, year, date_from, date_qual) values (1, 1, 'death', 1870, '1870-01-01', 'estimated');
+      insert into attribute (run_id, scan_id, type, event_id, value) values (1, 1, 'cause', 2, 'застуда');
+    `);
+    const { files, skippedEvents } = exportGlxReport(db);
+    expect(skippedEvents).toEqual([2]);
+    expect(files.has("events/event-2.glx")).toBe(false);
+    expect(files.get("events/event-1.glx")).toContain('"BET 1862-03-04 AND 1862-03-09"');
+    expect(files.get("events/event-1.glx")).toContain("Якість дати: about");
+    expect([...files.keys()].some((path) => path.includes("assertion-event-2"))).toBe(false);
+    db.exec(
+      "update event set date_to = date_from where id = 1; update event set main_person_id = 1 where id = 2",
+    );
+    expect(exportGlx(db).get("events/event-2.glx")).toContain('"EST 1870-01-01"');
+    expect(exportGlx(db).get("events/event-1.glx")).toContain('"ABT 1862-03-04"');
+  });
+});
