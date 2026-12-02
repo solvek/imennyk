@@ -503,8 +503,13 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
       }),
     });
   }
-  const sourceIdOf = (id: number | null): string =>
-    id === null ? "source-unsourced" : `source-${String(id)}`;
+  // A scan with no case belongs to the only case of a bank that has one (as `pack` and the load
+  // read it); with several cases or none it is «without a source».
+  const soleSource = sources.length === 1 ? sources[0]?.id : undefined;
+  const sourceIdOf = (id: number | null): string => {
+    const owner = id ?? soleSource;
+    return owner === undefined ? "source-unsourced" : `source-${String(owner)}`;
+  };
   for (const source of sources) {
     const standard = STANDARD_SOURCE_TYPES.has(source.type);
     archive.use("source_types", standard ? source.type : "other", false);
@@ -532,7 +537,7 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
       }),
     });
   }
-  if (scans.some((scan) => scan.source_id === null)) {
+  if (soleSource === undefined && scans.some((scan) => scan.source_id === null)) {
     archive.use("source_types", "other", false);
     archive.add("sources", {
       id: "source-unsourced",
@@ -782,6 +787,7 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
   }
 
   // Ties: relationships; the ones that are only a role in an event are in the participants.
+  const relationshipType = new Map<number, string>();
   const parentType = options.parentChildType ?? "parent_child";
   for (const tie of ties) {
     if (tie.event_id !== null && EVENT_ROLE_TIES.has(tie.type)) continue;
@@ -805,6 +811,7 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
       default:
         [type, roles] = ["associate", ["associate", "associate"]];
     }
+    relationshipType.set(tie.id, type);
     archive.use("relationship_types", type, false);
     archive.use("participant_roles", roles[0], roles[0] === "relative");
     archive.use("participant_roles", roles[1], roles[1] === "relative");
@@ -838,19 +845,35 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
     subjectId: string,
     scanId: number,
     segmentId: number | null,
+    claim: { readonly property: string; readonly value: string } | undefined,
     sourceId?: number | null,
   ): void => {
+    // An assertion with no property says nothing a reader can show: it is left out.
+    if (claim === undefined) return;
     archive.add("assertions", {
       id: `assertion-${kind}-${subjectId.slice(subjectId.indexOf("-") + 1)}`,
       body: obj({
         subject: { [subjectKey]: subjectId },
+        property: claim.property,
+        value: claim.value,
         citations: [citationOf(scanId, segmentId)],
         sources: sourceId === undefined || sourceId === null ? undefined : [sourceIdOf(sourceId)],
       }),
     });
   };
-  for (const person of persons)
-    evidence("person", "person", `person-${String(person.id)}`, person.scan_id, person.segment_id);
+  for (const person of persons) {
+    const name = [person.given, person.patronymic, person.surname]
+      .filter((part): part is string => part !== null)
+      .join(" ");
+    evidence(
+      "person",
+      "person",
+      `person-${String(person.id)}`,
+      person.scan_id,
+      person.segment_id,
+      name === "" ? undefined : { property: "name", value: name },
+    );
+  }
   for (const event of events.filter((event) => !skipped.has(event.id)))
     evidence(
       "event",
@@ -858,10 +881,14 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
       `event-${String(event.id)}`,
       event.scan_id,
       event.segment_id,
+      { property: "type", value: (EVENT_TYPES[event.type] ?? [event.type])[0] },
       event.source_id,
     );
   for (const place of places)
-    evidence("place", "place", `place-${String(place.id)}`, place.scan_id, place.segment_id);
+    evidence("place", "place", `place-${String(place.id)}`, place.scan_id, place.segment_id, {
+      property: "name",
+      value: place.name,
+    });
   for (const tie of ties) {
     if (tie.event_id !== null && EVENT_ROLE_TIES.has(tie.type)) continue;
     evidence(
@@ -870,6 +897,9 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
       `relationship-${String(tie.id)}`,
       tie.scan_id,
       tie.segment_id,
+      relationshipType.get(tie.id) === undefined
+        ? undefined
+        : { property: "type", value: relationshipType.get(tie.id) ?? "" },
     );
   }
 

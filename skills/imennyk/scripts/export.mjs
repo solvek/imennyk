@@ -363,7 +363,11 @@ function exportGlxReport(db, options = {}) {
       })
     });
   }
-  const sourceIdOf = (id) => id === null ? "source-unsourced" : `source-${String(id)}`;
+  const soleSource = sources.length === 1 ? sources[0]?.id : void 0;
+  const sourceIdOf = (id) => {
+    const owner = id ?? soleSource;
+    return owner === void 0 ? "source-unsourced" : `source-${String(owner)}`;
+  };
   for (const source of sources) {
     const standard = STANDARD_SOURCE_TYPES.has(source.type);
     archive.use("source_types", standard ? source.type : "other", false);
@@ -388,7 +392,7 @@ function exportGlxReport(db, options = {}) {
       })
     });
   }
-  if (scans.some((scan) => scan.source_id === null)) {
+  if (soleSource === void 0 && scans.some((scan) => scan.source_id === null)) {
     archive.use("source_types", "other", false);
     archive.add("sources", {
       id: "source-unsourced",
@@ -604,6 +608,7 @@ function exportGlxReport(db, options = {}) {
       })
     });
   }
+  const relationshipType = /* @__PURE__ */ new Map();
   const parentType = options.parentChildType ?? "parent_child";
   for (const tie of ties) {
     if (tie.event_id !== null && EVENT_ROLE_TIES.has(tie.type)) continue;
@@ -627,6 +632,7 @@ function exportGlxReport(db, options = {}) {
       default:
         [type, roles] = ["associate", ["associate", "associate"]];
     }
+    relationshipType.set(tie.id, type);
     archive.use("relationship_types", type, false);
     archive.use("participant_roles", roles[0], roles[0] === "relative");
     archive.use("participant_roles", roles[1], roles[1] === "relative");
@@ -648,18 +654,30 @@ function exportGlxReport(db, options = {}) {
       })
     });
   }
-  const evidence = (kind, subjectKey, subjectId, scanId, segmentId, sourceId) => {
+  const evidence = (kind, subjectKey, subjectId, scanId, segmentId, claim, sourceId) => {
+    if (claim === void 0) return;
     archive.add("assertions", {
       id: `assertion-${kind}-${subjectId.slice(subjectId.indexOf("-") + 1)}`,
       body: obj({
         subject: { [subjectKey]: subjectId },
+        property: claim.property,
+        value: claim.value,
         citations: [citationOf(scanId, segmentId)],
         sources: sourceId === void 0 || sourceId === null ? void 0 : [sourceIdOf(sourceId)]
       })
     });
   };
-  for (const person of persons)
-    evidence("person", "person", `person-${String(person.id)}`, person.scan_id, person.segment_id);
+  for (const person of persons) {
+    const name = [person.given, person.patronymic, person.surname].filter((part) => part !== null).join(" ");
+    evidence(
+      "person",
+      "person",
+      `person-${String(person.id)}`,
+      person.scan_id,
+      person.segment_id,
+      name === "" ? void 0 : { property: "name", value: name }
+    );
+  }
   for (const event of events.filter((event2) => !skipped.has(event2.id)))
     evidence(
       "event",
@@ -667,10 +685,14 @@ function exportGlxReport(db, options = {}) {
       `event-${String(event.id)}`,
       event.scan_id,
       event.segment_id,
+      { property: "type", value: (EVENT_TYPES[event.type] ?? [event.type])[0] },
       event.source_id
     );
   for (const place of places)
-    evidence("place", "place", `place-${String(place.id)}`, place.scan_id, place.segment_id);
+    evidence("place", "place", `place-${String(place.id)}`, place.scan_id, place.segment_id, {
+      property: "name",
+      value: place.name
+    });
   for (const tie of ties) {
     if (tie.event_id !== null && EVENT_ROLE_TIES.has(tie.type)) continue;
     evidence(
@@ -678,7 +700,8 @@ function exportGlxReport(db, options = {}) {
       "relationship",
       `relationship-${String(tie.id)}`,
       tie.scan_id,
-      tie.segment_id
+      tie.segment_id,
+      relationshipType.get(tie.id) === void 0 ? void 0 : { property: "type", value: relationshipType.get(tie.id) ?? "" }
     );
   }
   for (const attribute of attributes) {
