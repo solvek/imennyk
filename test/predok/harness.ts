@@ -85,7 +85,10 @@ export async function startMachine(): Promise<Machine> {
           return root === undefined ? undefined : loadWorkspace(root, home);
         },
         workspaceMcp: () => undefined,
-        fetch: (input, init) => fetch(input, init),
+        fetch: (input, init) =>
+          options.unreachable === true
+            ? Promise.reject(new TypeError("fetch failed"))
+            : fetch(input, init),
         startLoopback,
         openBrowser: fakeBrowser,
         randomBytes: counterBytes(),

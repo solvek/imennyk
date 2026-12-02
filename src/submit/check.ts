@@ -50,6 +50,8 @@ export interface BankFacts {
   };
   /** The last run that left data: the one the manifest describes. */
   readonly run: RunFacts | undefined;
+  /** True when the case was taken from Predok (`ddb_map` has a `source` row). */
+  readonly knownSource: boolean;
   /** The measure of the bank, as the server sums it; undefined while a run is not sound. */
   readonly sample: SampleFacts | undefined;
 }
@@ -117,6 +119,7 @@ export function checkBank(
     counts: { scans: 0, persons: 0, events: 0, ties: 0 },
     case: { title: "" },
     run: undefined,
+    knownSource: false,
     sample: undefined,
   };
 
@@ -335,6 +338,7 @@ export function checkBank(
             sample_size: run.sample_size,
             sample_errors: run.sample_errors,
           },
+    knownSource: hasKnownSource(db),
     sample,
   };
   return { facts, problems, unverified };
@@ -346,7 +350,21 @@ const PRIVATE_V4 = /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./
  * Whether a scan address can be a public one, by the rule of the server: `http` or `https`, a host
  * name with a dot that is not of a local network, no user or password in it.
  */
-export function isPublicUrl(text: string): boolean {
+export /** The warning for a case Predok already knows: what is already in it is not taken twice. */
+const KNOWN_SOURCE_NOTICE =
+  "справа цієї банки вже відома Предку: сторінки, які вже залито, вдруге не приймаються, " +
+  "тож записи на них (дочитані чи з новою розміткою) до Предка не потраплять. " +
+  "Які саме сторінки залито, Іменник не знає; внесок, де нових сканів немає, Предок відхилить як дубль.";
+
+/** Whether the case of the bank was taken from Predok (`indexing source <S…>`), not typed in. */
+export function hasKnownSource(db: DatabaseSync): boolean {
+  return (
+    hasTable(db, "ddb_map") &&
+    count(db, "select count(*) as n from ddb_map where kind = 'source'") > 0
+  );
+}
+
+function isPublicUrl(text: string): boolean {
   if (!URL.canParse(text)) return false;
   const url = new URL(text);
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;

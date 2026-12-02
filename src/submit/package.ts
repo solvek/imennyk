@@ -13,6 +13,8 @@ export interface ReadPackage {
   readonly manifest: Manifest;
   readonly sha256: string;
   readonly size: number;
+  /** The bank file, checked against the manifest. */
+  readonly bank: Uint8Array;
 }
 
 /** Checks the archive and returns its manifest and the checksum of the whole file. */
@@ -44,5 +46,5 @@ export function readPackage(bytes: Uint8Array): ReadPackage {
   ) {
     throw new PackageError(`${BANK_ENTRY} не збігається з розміром чи сумою в маніфесті`);
   }
-  return { manifest: manifest.data, sha256: sha256Hex(bytes), size: bytes.length };
+  return { manifest: manifest.data, sha256: sha256Hex(bytes), size: bytes.length, bank: bank.data };
 }

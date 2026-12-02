@@ -5,7 +5,13 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Accept, checkBank, type Problem, type SampleFacts } from "./check.ts";
+import {
+  type Accept,
+  checkBank,
+  KNOWN_SOURCE_NOTICE,
+  type Problem,
+  type SampleFacts,
+} from "./check.ts";
 import {
   BANK_ENTRY,
   MANIFEST_FILE,
@@ -37,6 +43,8 @@ export type PackResult =
       readonly manifest: Manifest;
       /** The measure of the bank, summed over the runs that left data. */
       readonly sample: SampleFacts | undefined;
+      /** What the person should know before sending; not a refusal. */
+      readonly notices: readonly string[];
       /** Problems that were let pass (a weak sample). */
       readonly warnings: readonly Problem[];
       readonly unverified: readonly string[];
@@ -155,6 +163,7 @@ export function packBank(input: PackInput): PackResult {
       zip,
       manifest,
       sample: check.facts.sample,
+      notices: check.facts.knownSource ? [KNOWN_SOURCE_NOTICE] : [],
       warnings,
       unverified: check.unverified,
     };

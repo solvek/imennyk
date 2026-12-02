@@ -1,7 +1,10 @@
 // `imennyk submit <package>`: the consent of the person, a new submission, the file straight into
 // the storage by the signed address, the confirmation (docs/changes/contracts/predok-api.md, 4).
-import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { hasKnownSource, KNOWN_SOURCE_NOTICE } from "../../submit/check.ts";
 import { PackageError, readPackage } from "../../submit/package.ts";
 import { PredokError } from "../errors.ts";
 import { type CommandContext, type CommandSpec, UsageError } from "../io.ts";
@@ -46,6 +49,8 @@ async function run(context: CommandContext): Promise<number> {
   }
 
   const client = context.client();
+  // Without a login there is nothing to send: say so before the terms are shown.
+  await client.mcp();
   const consent = await readConsent(client, lang);
   if (!consent.uploadsEnabled) {
     throw new PredokError("rejected", "Предок зараз не приймає внески", {
@@ -77,6 +82,9 @@ async function run(context: CommandContext): Promise<number> {
       { reason: "too_large", max_unpacked_bytes: unpacked },
     );
   }
+
+  const notices = knownSourceNotices(pack.bank);
+  for (const line of notices) out.note(`! ${line}`);
 
   out.say(`Умови надсилання (версія ${consent.version}):`);
   out.say(consent.text);
@@ -125,8 +133,27 @@ async function run(context: CommandContext): Promise<number> {
     ...(done.message === undefined ? {} : { message: done.message }),
     ...(done.page === undefined ? {} : { page: done.page }),
     consent_version: consent.version,
+    notices,
+    known_source: notices.length > 0,
   });
   return 0;
+}
+
+/** Opens the bank of the package (a copy in a scratch folder) and warns about a case Predok knows. */
+function knownSourceNotices(bank: Uint8Array): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "imennyk-submit-"));
+  try {
+    const file = join(dir, "case.sqlite");
+    writeFileSync(file, bank);
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return hasKnownSource(db) ? [KNOWN_SOURCE_NOTICE] : [];
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export const submitCommand: CommandSpec = {

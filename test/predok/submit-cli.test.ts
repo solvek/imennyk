@@ -131,6 +131,40 @@ describe("imennyk pack", () => {
     expect((await m.run(["pack", "ВОА-1-77-1235", "--offline"])).code).toBe(1);
   });
 
+  it("warns, without refusing, when the case is one Predok already knows", async () => {
+    const plain = await m.run(["pack", "ВОА-1-77-1234", "--json"]).then(async () => {
+      caseBank();
+      return m.run(["pack", "ВОА-1-77-1234", "--json"]);
+    });
+    expect(plain.code).toBe(0);
+    expect(jsonOf(plain.stdout)).toMatchObject({ known_source: false, notices: [] });
+    expect(plain.stderr + plain.stdout).not.toContain("вже відома Предку");
+
+    const known = caseBank("ВОА-1-77-1235");
+    sql(known, "insert into ddb_map (kind, local_id, ddb_id) values ('source', 1, 77)");
+    const result = await m.run(["pack", "ВОА-1-77-1235", "--json"]);
+    expect(result.code).toBe(0);
+    const out = jsonOf(result.stdout);
+    expect(out).toMatchObject({ packed: true, known_source: true });
+    expect(String(out.notices)).toContain("вдруге не приймаються");
+    expect(result.stderr).toContain("вже відома Предку");
+
+    // A person's own case (`source-add`) has no such row: nothing to warn about, and a place is not a source.
+    const placed = caseBank("ВОА-1-77-1236");
+    sql(placed, "insert into ddb_map (kind, local_id, ddb_id) values ('place', 1, 5)");
+    expect(jsonOf((await m.run(["pack", "ВОА-1-77-1236", "--json"])).stdout)).toMatchObject({
+      known_source: false,
+    });
+
+    // The package made earlier gets the same warning at sending.
+    await m.login();
+    const zip = String(out.file);
+    const sent = await m.run(["submit", zip, "--accept-terms", "2026-12-01", "--json"]);
+    expect(sent.code).toBe(0);
+    expect(jsonOf(sent.stdout)).toMatchObject({ known_source: true });
+    expect(sent.stderr).toContain("вже відома Предку");
+  });
+
   it("with --offline does not go to the network at all", async () => {
     await m.login();
     caseBank();
@@ -182,6 +216,8 @@ describe("imennyk submit", () => {
       message: "Внесок №1 отримано. Стан видно тут: http://x/account",
       page: `${m.predok.origin}/account`,
       consent_version: "2026-12-01",
+      notices: [],
+      known_source: false,
     });
     expect(result.stderr).toContain("Умови надсилання (версія 2026-12-01)");
     expect(result.stderr).toContain("Внесок №1 отримано");
@@ -366,6 +402,21 @@ describe("imennyk submit", () => {
     const result = await m.run(["submit", file, "--accept-terms", "2026-12-01", "--json"]);
     expect(result.code).toBe(5);
     expect(jsonOf(result.stdout)).toMatchObject({ reason: "checksum", id: 1, state: "rejected" });
+  });
+
+  it("exits with 3 without a login, before the terms, and with 1 without the network", async () => {
+    const file = await packed();
+    const noTerminal = await m.run(["submit", file, "--json"]);
+    expect(noTerminal.code).toBe(3);
+    expect(jsonOf(noTerminal.stdout)).toMatchObject({ error: "login_required" });
+    expect(noTerminal.stdout + noTerminal.stderr).not.toContain("Умови надсилання");
+    await m.login();
+    const down = await m.run(["submit", file, "--accept-terms", "2026-12-01", "--json"], {
+      unreachable: true,
+    });
+    expect(down.code).toBe(1);
+    expect(jsonOf(down.stdout)).toMatchObject({ error: "failed" });
+    expect((await m.run(["units", "--json"], { unreachable: true })).code).toBe(1);
   });
 
   it("exits with 3 without a login and with 2 without a file", async () => {

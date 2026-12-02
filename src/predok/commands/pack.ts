@@ -113,6 +113,7 @@ async function run(context: CommandContext): Promise<number> {
   );
   for (const warning of result.warnings)
     out.say(`! пропущено за --allow-weak-sample: ${describe(warning)}`);
+  for (const line of result.notices) out.say(`! ${line}`);
   for (const line of unverified) out.say(`? не звірено: ${line}`);
   out.result({
     packed: true,
@@ -121,6 +122,8 @@ async function run(context: CommandContext): Promise<number> {
     manifest,
     ...(result.sample === undefined ? {} : { sample: result.sample }),
     warnings: result.warnings,
+    notices: result.notices,
+    known_source: result.notices.length > 0,
     unverified,
   });
   return 0;

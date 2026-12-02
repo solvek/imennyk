@@ -17,6 +17,7 @@
   ```bash
   npm install --prefix ~/.cache/imennyk/runtime onnxruntime-node@1.31.1 sharp@0.35.6
   ```
+  npm 11 може при цьому попередити, що `postinstall` пакета `onnxruntime-node` заблоковано: розмітка працює й без нього, попередження можна ігнорувати.
   Тека середовища — `--runtime`, далі `$IMENNYK_RUNTIME`, далі `$XDG_CACHE_HOME/imennyk/runtime`. `lines` і `--help` пакетів не потребують.
 - Скан має бути в теці сирих сканів справи ([workspace.md](workspace.md)) як `<ім'я скана>.jpg` (`.jpeg`, `.png`, `.webp`).
 
