@@ -184,4 +184,36 @@ describe("exportGlx", () => {
     expect(exportGlx(db).get("events/event-2.glx")).toContain('"EST 1870-01-01"');
     expect(exportGlx(db).get("events/event-1.glx")).toContain('"ABT 1862-03-04"');
   });
+
+  it("gives a scan with no case to the only case of the bank", () => {
+    const db = fictionalBank();
+    const one = exportGlx(db);
+    expect(one.has("sources/source-unsourced.glx")).toBe(false);
+    expect(one.get("citations/citation-scan-2.glx")).toContain('"source-1"');
+    db.exec("insert into source (type, title) values ('book', 'Друга вигадана книга')");
+    const two = exportGlx(db);
+    expect(two.has("sources/source-unsourced.glx")).toBe(true);
+    expect(two.get("citations/citation-scan-2.glx")).toContain('"source-unsourced"');
+  });
+
+  it("writes no assertion without a property: each states what the line says", () => {
+    const files = exportGlx(fictionalBank());
+    for (const [path, content] of files) {
+      if (!path.startsWith("assertions/")) continue;
+      expect(content, path).toMatch(/\n {4}property: /u);
+    }
+    expect(parse(files.get("assertions/assertion-person-1.glx") ?? "")).toMatchObject({
+      assertions: { "assertion-person-1": { property: "name", value: "Марія Іванівна Ковальчук" } },
+    });
+    expect(files.has("assertions/assertion-person-6.glx")).toBe(false);
+    expect(parse(files.get("assertions/assertion-event-1.glx") ?? "")).toMatchObject({
+      assertions: { "assertion-event-1": { property: "type", value: "baptism" } },
+    });
+    expect(parse(files.get("assertions/assertion-place-1.glx") ?? "")).toMatchObject({
+      assertions: { "assertion-place-1": { property: "name", value: "Хворостів" } },
+    });
+    expect(parse(files.get("assertions/assertion-relationship-1.glx") ?? "")).toMatchObject({
+      assertions: { "assertion-relationship-1": { property: "type", value: "parent_child" } },
+    });
+  });
 });
