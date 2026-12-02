@@ -192,6 +192,8 @@ document.addEventListener("DOMContentLoaded", () => {
     let has = d.w !== undefined;
     let bx = has ? +d.x : 0, by = has ? +d.y : 0, bw = has ? +d.w : sw, bh = has ? +d.h : sh;
     let scale = 1, tx = 0, ty = 0;
+    // Until the reviewer moves or zooms, the view follows the size of the viewport.
+    let touched = false;
     const apply = () => {
       inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")";
       if (frame) frame.style.borderWidth = 2 / scale + "px";
@@ -204,6 +206,7 @@ document.addEventListener("DOMContentLoaded", () => {
       apply();
     };
     const zoom = (k, cx, cy) => {
+      touched = true;
       const next = Math.min(8, Math.max(0.05, scale * k));
       tx = cx - (cx - tx) * next / scale;
       ty = cy - (cy - ty) * next / scale;
@@ -219,6 +222,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     vp.addEventListener("pointermove", (e) => {
       if (!last) return;
+      touched = true;
       tx += e.clientX - last[0];
       ty += e.clientY - last[1];
       last = [e.clientX, e.clientY];
@@ -244,6 +248,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Another script of the page moves the view to a place: x, y, w, h in pixels of the scan.
     vp.gFocus = (x, y, w, h) => { has = true; bx = x; by = y; bw = w; bh = h; home(); };
     home();
+    new ResizeObserver(() => { if (!touched) home(); }).observe(vp);
     load.observe(vp);
   }
 });

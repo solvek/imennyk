@@ -2,6 +2,8 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 
 // src/indexing/markup.ts
+var SEGMENT_KINDS = ["record", "line", "word"];
+var LAYOUT_ORIGINS = ["model", "reading", "manual"];
 var MILLION = 1e6;
 function layoutOriginOf(origin) {
   switch (origin) {
@@ -62,6 +64,8 @@ function framePixels(frame, width, height) {
 }
 
 export {
+  SEGMENT_KINDS,
+  LAYOUT_ORIGINS,
   layoutOriginOf,
   fractionText,
   rectShape,

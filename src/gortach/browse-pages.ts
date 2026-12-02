@@ -707,7 +707,7 @@ export function scanPage(data: ScanPageData): string {
     <p class="fine">${num(width)} × ${num(height)}${original}</p>
     ${layoutPicker(caseName, view)}${noImage}
     <div class="g-scan">
-      <div>${viewport}${failed}</div>
+      <div>${failed}${viewport}</div>
       <aside class="g-scan-side">
         ${view.layout === null ? "" : `<div class="g-layers">${layers}</div>`}
         <h2>Транскрипція</h2>${transcription(caseName, view, names)}
