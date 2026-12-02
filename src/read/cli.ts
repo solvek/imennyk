@@ -226,8 +226,13 @@ async function main(argv: string[]): Promise<void> {
       new: { type: "boolean" },
       "dry-run": { type: "boolean" },
       workspace: { type: "string" },
+      help: { type: "boolean", short: "h" },
     },
   });
+  if (values.help === true) {
+    console.log(USAGE);
+    return;
+  }
   if (values.case === undefined || values.from === undefined) {
     console.log(USAGE);
     process.exitCode = 1;

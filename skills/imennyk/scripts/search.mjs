@@ -9,15 +9,15 @@ import {
   caseState,
   diskIndexStore,
   searchCases
-} from "./chunk-WDVNDJGR.mjs";
-import "./chunk-4BHDBNV4.mjs";
+} from "./chunk-N6F5UEOO.mjs";
+import "./chunk-MO7PCADM.mjs";
 import {
   localWorkspace,
   processPlace,
   resolveCaseArg,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-CRSMNZ72.mjs";
+} from "./chunk-DPMAV2L7.mjs";
 
 // src/search/cli.ts
 import { performance } from "node:perf_hooks";
