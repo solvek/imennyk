@@ -5,7 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { selectRows } from "../indexing/db.ts";
-import { periodOf } from "../indexing/source.ts";
+import { periodOf, takeSnapshotRepository } from "../indexing/source.ts";
 import { foldName } from "../read/dictionary.ts";
 import type { BaseDictionary } from "./base.ts";
 import { ddbNumber, type SnapshotPlace } from "./snapshot.ts";
@@ -85,6 +85,8 @@ export interface AdoptedSource {
   readonly repository: number | null;
   /** False when the source was already in the bank with this id of Predok. */
   readonly added: boolean;
+  /** A repository of the bank with the same name that is another one of Predok (a new one was written). */
+  readonly namesake?: number;
 }
 
 /**
@@ -118,27 +120,15 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
       { cause: error },
     );
   }
-  let repositoryId: number | null = null;
   const repository =
     source.repository === null
       ? undefined
       : base.repositories.find((candidate) => candidate.id === source.repository);
-  const repositoryNumber = repository === undefined ? undefined : ddbNumber(repository.id);
-  if (repository !== undefined && repositoryNumber !== undefined) {
-    repositoryId = localByNumber(db, "repository", repositoryNumber) ?? null;
-    if (repositoryId === null) {
-      repositoryId = Number(
-        db
-          .prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)")
-          .run(repository.type ?? "archive", repository.form, repository.abbr, repository.url)
-          .lastInsertRowid,
-      );
-      db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
-        repositoryId,
-        repositoryNumber,
-      );
-    }
-  }
+  const taken =
+    repository === undefined || ddbNumber(repository.id) === undefined
+      ? undefined
+      : takeSnapshotRepository(db, repository);
+  const repositoryId = taken?.id ?? null;
   const sourceId = Number(
     db
       .prepare(
@@ -159,5 +149,6 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
     sourceId,
     sourceNumber,
   );
-  return { source: sourceId, repository: repositoryId, added: true };
+  const adopted = { source: sourceId, repository: repositoryId, added: true };
+  return taken?.namesake === undefined ? adopted : { ...adopted, namesake: taken.namesake };
 }

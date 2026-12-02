@@ -225,6 +225,39 @@ describe("ids of Predok in ddb_map", () => {
     expect(() => adoptSource(db, base, "S9")).toThrow(/no source S9/);
   });
 
+  it("takes the repository the bank already has by name and maps it, without a twin (Z2-06)", () => {
+    const { db } = freshCase();
+    // As `indexing:pull` of Grapa leaves it: the repository without a mapping, the abbreviation
+    // in another case.
+    db.exec(
+      "insert into repository (type, name, abbr) values ('archive', 'державний архів вигаданої області', 'Даво')",
+    );
+    const adopted = adoptSource(db, loadBase(allThree()), "S812");
+    expect(adopted).toEqual({ source: 1, repository: 1, added: true });
+    expect(selectRows(db, z.object({ id: z.number() }), "select id from repository")).toEqual([
+      { id: 1 },
+    ]);
+    expect(ddbMap(db)).toEqual([
+      { kind: "repository", local_id: 1, ddb_id: 3 },
+      { kind: "source", local_id: 1, ddb_id: 812 },
+    ]);
+  });
+
+  it("writes a new repository when the namesake of the bank is another one of Predok", () => {
+    const { db } = freshCase();
+    db.exec(
+      "insert into repository (type, name, abbr) values ('archive', 'Державний архів Вигаданої області', null)",
+    );
+    db.exec("insert into ddb_map (kind, local_id, ddb_id) values ('repository', 1, 7)");
+    const adopted = adoptSource(db, loadBase(allThree()), "S812");
+    expect(adopted).toEqual({ source: 1, repository: 2, added: true, namesake: 1 });
+    expect(ddbMap(db)).toEqual([
+      { kind: "repository", local_id: 1, ddb_id: 7 },
+      { kind: "repository", local_id: 2, ddb_id: 3 },
+      { kind: "source", local_id: 1, ddb_id: 812 },
+    ]);
+  });
+
   it("writes the period of a snapshot in days and a repository without a type as an archive", () => {
     const { db } = freshCase();
     const base = loadBase(

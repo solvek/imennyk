@@ -172,6 +172,23 @@ describe("addSource", () => {
     ).toEqual([{ kind: "repository", ddb_id: 3 }]);
   });
 
+  it("maps a repository of a snapshot the bank already has, whatever the case of the letters", () => {
+    const db = openCaseDb(":memory:");
+    db.exec(
+      "insert into repository (type, name, abbr) values ('archive', 'державний архів вигаданої області', null)",
+    );
+    const added = addSource(db, loadBase(allThree()), { ...NEW_CASE, callno: "1/77/9999" });
+    expect(added).toEqual({ source: 1, repository: 1, added: true });
+    expect(repositories(db)).toHaveLength(1);
+    expect(
+      selectRows(
+        db,
+        z.object({ kind: z.string(), local_id: z.number(), ddb_id: z.number() }),
+        "select kind, local_id, ddb_id from ddb_map",
+      ),
+    ).toEqual([{ kind: "repository", local_id: 1, ddb_id: 3 }]);
+  });
+
   it("sends a case a snapshot already has to `source <S…>`", () => {
     const db = openCaseDb(":memory:");
     // The same case as S812, its call number written in the form of ddb.
