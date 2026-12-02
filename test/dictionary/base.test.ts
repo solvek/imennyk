@@ -240,7 +240,8 @@ describe("ids of Predok in ddb_map", () => {
               period: ["1851-03", "1852"],
               repository: "R4",
             },
-            { t: "source", id: "S901", form: "Без періоду", period: ["невідомо", null] },
+            { t: "source", id: "S901", form: "Від року", period: ["1852-02", null] },
+            { t: "source", id: "S902", form: "Нечитний період", period: ["невідомо", "1853"] },
           ]),
           kind: "sources",
         },
@@ -248,6 +249,7 @@ describe("ids of Predok in ddb_map", () => {
     );
     adoptSource(db, base, "S900");
     adoptSource(db, base, "S901");
+    expect(() => adoptSource(db, base, "S902")).toThrow(/S902.*«невідомо»/s);
     expect(
       selectRows(
         db,
@@ -256,7 +258,7 @@ describe("ids of Predok in ddb_map", () => {
       ),
     ).toEqual([
       { period_from: "1851-03-01", period_to: "1852-12-31" },
-      { period_from: null, period_to: null },
+      { period_from: "1852-02-01", period_to: null },
     ]);
     expect(selectRows(db, z.object({ type: z.string() }), "select type from repository")).toEqual([
       { type: "archive" },
