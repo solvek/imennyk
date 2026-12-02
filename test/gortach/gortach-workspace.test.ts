@@ -7,6 +7,7 @@ import { openCaseDb } from "../../src/indexing/db.ts";
 import { ingestReading } from "../../src/indexing/ingest.ts";
 import { startRun } from "../../src/indexing/run.ts";
 import { formatWorkspaceConfig } from "../../src/workspace/config.ts";
+import { diskIndexStore } from "../../src/search/fs.ts";
 import { loadWorkspace, workspaceCatalog } from "../../src/workspace/fs.ts";
 
 const KEY = "ДАЖО-1-74-406";
@@ -42,6 +43,7 @@ beforeAll(async () => {
   writeFileSync(join(root, "scans", KEY, "603.jpg"), "fake-jpeg");
   server = await startGortach({
     catalog: workspaceCatalog(loadWorkspace(root, "/home/nobody")),
+    indexes: diskIndexStore((key) => join(root, "cases", key)),
     port: 0,
     host: "127.0.0.1",
   });

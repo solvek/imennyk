@@ -17,13 +17,46 @@ import {
   type ReviewSet,
   type RunSummary,
 } from "../indexing/review.ts";
+import type { SearchCases, IndexStore } from "../search/cases.ts";
+import { ENTRY_KINDS, type EntryKind } from "../search/index.ts";
 import type { CaseCatalog, RawStore } from "../workspace/store.ts";
 import { isRawName, wipeRaw } from "../workspace/store.ts";
+import {
+  eventCard,
+  listEvents,
+  listPersons,
+  listPlaces,
+  listScans,
+  listTies,
+  NotInBank,
+  personCard,
+  placeCard,
+  scanImage,
+  scanView,
+  tieCard,
+} from "./browse.ts";
+import {
+  eventCardPage,
+  eventsListPage,
+  personCardPage,
+  personsListPage,
+  placeCardPage,
+  placesListPage,
+  scanPage,
+  scansListPage,
+  searchPage,
+  tieCardPage,
+  tiesListPage,
+} from "./browse-pages.ts";
+import { findInCases } from "./find.ts";
+import { isBrowseSection, type BrowseSection } from "./nav.ts";
 import { caseHref, casePage, casesPage, errorPage, noDatabasePage } from "./pages.ts";
 
 export interface GortachOptions {
   /** The cases: their banks and raw scans (a root folder or a workspace, see ../workspace/fs.ts). */
   readonly catalog: CaseCatalog;
+  /** Where the search indexes of the cases are kept (see ../search/fs.ts for the disk one). */
+  readonly indexes: IndexStore;
   readonly port: number;
   readonly host: string;
 }
@@ -111,7 +144,7 @@ export async function startGortach(options: GortachOptions): Promise<Gortach> {
     void handle(options, req, res).catch((error: unknown) => {
       if (res.headersSent) {
         res.end();
-      } else if (error instanceof NotFound) {
+      } else if (error instanceof NotFound || error instanceof NotInBank) {
         send(res, 404, TEXT, errorPage("Не знайдено.", "/"));
       } else {
         const message = error instanceof Error ? error.message : String(error);
@@ -158,6 +191,10 @@ async function handle(
     send(res, 200, TEXT, casesPage([...options.catalog.list()]));
     return;
   }
+  if (path.length === 1 && path[0] === "search" && method === "GET") {
+    send(res, 200, TEXT, search(options, url.searchParams));
+    return;
+  }
   const [prefix, caseName, section, ...rest] = path;
   if (prefix !== "c" || caseName === undefined || section === undefined) throw new NotFound();
   // Only a sub-folder of the root is a case: `..`, `/` and unknown names stop here.
@@ -174,6 +211,21 @@ async function handle(
   if (section === "raw" && method === "POST" && rest.length === 1 && rest[0] === "wipe") {
     wipeRaw(raw);
     redirect(res, caseHref(caseName, "doubt"));
+    return;
+  }
+  if (isBrowseSection(section)) {
+    if (method !== "GET" || rest.length > 1) throw new NotFound();
+    if (!options.catalog.hasBank(caseName)) {
+      if (rest.length > 0) throw new NotFound();
+      send(res, 200, TEXT, noDatabasePage(caseName));
+      return;
+    }
+    const db = openCaseDb(options.catalog.bankPath(caseName));
+    try {
+      send(res, 200, TEXT, browse(db, raw, caseName, section, rest[0], url.searchParams));
+    } finally {
+      db.close();
+    }
     return;
   }
   const set = setOf(section);
@@ -276,4 +328,81 @@ function act(
   }
   // No anchor: a reviewed item moves below the open ones, so the next open one is at the top.
   return tab;
+}
+
+/** A whole number from a parameter, the default when it is missing; anything else is not found. */
+function wholeParam(value: string | null, fallback?: number): number | undefined {
+  if (value === null || value === "") return fallback;
+  const n = whole(value);
+  if (n === undefined) throw new NotFound();
+  return n;
+}
+
+/** A page of the browsing: a list (`id` missing) or a card. */
+function browse(
+  db: DatabaseSync,
+  raw: RawStore,
+  caseName: string,
+  section: BrowseSection,
+  id: string | undefined,
+  params: URLSearchParams,
+): string {
+  if (id === undefined) {
+    const page = wholeParam(params.get("page"), 1) ?? 1;
+    switch (section) {
+      case "scans":
+        return scansListPage(caseName, listScans(db, page));
+      case "persons":
+        return personsListPage(caseName, listPersons(db, page));
+      case "events":
+        return eventsListPage(caseName, listEvents(db, page));
+      case "ties":
+        return tiesListPage(caseName, listTies(db, page));
+      case "places":
+        return placesListPage(caseName, listPlaces(db, page));
+    }
+  }
+  const key = whole(id);
+  if (key === undefined) throw new NotFound();
+  switch (section) {
+    case "scans": {
+      const view = scanView(db, key, {
+        version: wholeParam(params.get("layout")),
+        segment: wholeParam(params.get("seg")),
+      });
+      return scanPage({ caseName, view, image: scanImage(view.scan, (file) => raw.has(file)) });
+    }
+    case "persons":
+      return personCardPage(caseName, personCard(db, key));
+    case "events":
+      return eventCardPage(caseName, eventCard(db, key));
+    case "ties":
+      return tieCardPage(caseName, tieCard(db, key));
+    case "places":
+      return placeCardPage(caseName, placeCard(db, key));
+  }
+}
+
+function kindOf(value: string | null): EntryKind | undefined {
+  if (value === null || value === "") return undefined;
+  const kind = ENTRY_KINDS.find((known) => known === value);
+  if (kind === undefined) throw new NotFound();
+  return kind;
+}
+
+/** The search page: all cases with banks, or the one named by `case`. */
+function search(options: GortachOptions, params: URLSearchParams): string {
+  const keys = options.catalog.list().filter((key) => options.catalog.hasBank(key));
+  const caseParam = params.get("case");
+  const caseName = caseParam === null || caseParam === "" ? undefined : caseParam;
+  if (caseName !== undefined && !keys.includes(caseName)) throw new NotFound();
+  const text = (params.get("q") ?? "").trim();
+  const kind = kindOf(params.get("kind"));
+  const cases: SearchCases = {
+    keys,
+    openBank: (key) => openCaseDb(options.catalog.bankPath(key)),
+    indexes: options.indexes,
+  };
+  const result = text === "" ? null : findInCases(cases, { text, kind, case: caseName });
+  return searchPage({ text, kind, caseName, result });
 }

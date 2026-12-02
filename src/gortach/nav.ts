@@ -1,0 +1,86 @@
+// Addresses of Gortach's pages and the navigation of a case: shared by the review and the browsing.
+import { esc } from "./html.ts";
+
+/** Sections of a case that list what the bank holds. */
+export const BROWSE_SECTIONS = ["scans", "persons", "events", "ties", "places"] as const;
+export type BrowseSection = (typeof BROWSE_SECTIONS)[number];
+
+export function isBrowseSection(value: string | undefined): value is BrowseSection {
+  return BROWSE_SECTIONS.some((section) => section === value);
+}
+
+const SECTION_LABELS: Readonly<Record<BrowseSection | "doubts" | "sample", string>> = {
+  doubts: "Сумніви",
+  sample: "Вибірка",
+  scans: "Скани",
+  persons: "Люди",
+  events: "Події",
+  ties: "Зв'язки",
+  places: "Місця",
+};
+
+function casePath(caseName: string): string {
+  return `/c/${encodeURIComponent(caseName)}`;
+}
+
+/** A list of a section (`page` > 1 adds `?page=`), or the card of `id`. */
+export function sectionHref(
+  caseName: string,
+  section: BrowseSection,
+  id?: number,
+  page = 1,
+): string {
+  const base = `${casePath(caseName)}/${section}`;
+  if (id !== undefined) return `${base}/${String(id)}`;
+  return page > 1 ? `${base}?page=${String(page)}` : base;
+}
+
+/** The page of a scan; with a segment, its layout is shown and the segment selected. */
+export function scanHref(
+  caseName: string,
+  scanId: number,
+  segment?: number | null,
+  version?: number,
+): string {
+  const params = new URLSearchParams();
+  if (version !== undefined) params.set("layout", String(version));
+  if (segment !== undefined && segment !== null) params.set("seg", String(segment));
+  const query = params.toString();
+  return `${sectionHref(caseName, "scans", scanId)}${query === "" ? "" : `?${query}`}`;
+}
+
+/** The search page; `caseName` limits it to one case. */
+export function searchHref(text: string, caseName?: string): string {
+  const params = new URLSearchParams({ q: text });
+  if (caseName !== undefined) params.set("case", caseName);
+  return `/search?${params.toString()}`;
+}
+
+/** The form that searches all cases, or one when `caseName` is given. */
+export function searchForm(caseName?: string, text = ""): string {
+  const scope =
+    caseName === undefined ? "" : `<input type="hidden" name="case" value="${esc(caseName)}">`;
+  const placeholder = caseName === undefined ? "шукати в усіх справах" : "шукати в цій справі";
+  return `<form class="g-search" method="get" action="/search">${scope}<input type="search" name="q" value="${esc(text)}" placeholder="${placeholder}" aria-label="${placeholder}"><button>знайти</button></form>`;
+}
+
+/**
+ * The sections of a case and its search. Review pages have their own tabs with progress, so
+ * `review: true` leaves «Сумніви» and «Вибірка» out.
+ */
+export function caseNav(
+  caseName: string,
+  active: BrowseSection | "doubts" | "sample" | null,
+  review = false,
+): string {
+  const sections = review ? BROWSE_SECTIONS : (["doubts", "sample", ...BROWSE_SECTIONS] as const);
+  const links = sections
+    .map((section) => {
+      const href = isBrowseSection(section)
+        ? sectionHref(caseName, section)
+        : `${casePath(caseName)}/${section}`;
+      return `<a href="${esc(href)}"${section === active ? ' aria-current="page"' : ""}>${SECTION_LABELS[section]}</a>`;
+    })
+    .join("");
+  return `<div class="g-nav"><nav class="g-sections" aria-label="Розділи справи">${links}</nav>${searchForm(caseName)}</div>`;
+}

@@ -1,5 +1,6 @@
 // HTML of Gortach: the list of cases and the two tabs of a case. Pure functions of their input.
 import { esc, page } from "./html.ts";
+import { caseNav, searchForm } from "./nav.ts";
 import { REVIEW_STATUSES } from "../indexing/enums.ts";
 import {
   reviewTone,
@@ -53,6 +54,13 @@ const STYLE = `<style>
   .g-wipe { margin: 0; }
   .g-wipe button { font: inherit; padding: 5px 12px; border: 1px solid var(--danger); border-radius: 6px; background: var(--card); color: var(--danger); cursor: pointer; }
   .g-cases a { display: block; padding: 8px 0; }
+  .g-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin: 4px 0 8px; }
+  .g-sections { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .g-sections a { color: inherit; text-decoration: none; padding: 2px 0; }
+  .g-sections a[aria-current="page"] { border-bottom: 2px solid var(--grape); font-weight: 600; }
+  .g-search { display: flex; gap: 6px; margin: 0; }
+  .g-search input, .g-search select, .g-search button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+  .g-search input[type="search"] { min-width: 16em; }
 </style>
 `;
 
@@ -89,13 +97,14 @@ export function caseHref(caseName: string, set: ReviewSet, query = ""): string {
   return `/c/${encodeURIComponent(caseName)}/${routeOf(set)}${query}`;
 }
 
-function shell(title: string, body: string): string {
+/** The frame of every page of Gortach; `head` adds styles or scripts of one kind of page. */
+export function shell(title: string, body: string, head = ""): string {
   const bar = `<div class="g-bar"><a class="brand" href="/">Гортач-Виправляч</a><span class="fine">перегляд індексування</span></div>`;
   return page(
     "uk",
     `${title} · Гортач-Виправляч`,
     `<div class="wrap">${bar}${body}</div>`,
-    STYLE + VIEWPORT_SCRIPT,
+    STYLE + VIEWPORT_SCRIPT + head,
   );
 }
 
@@ -106,7 +115,7 @@ export function casesPage(cases: readonly string[]): string {
       : `<div class="g-cases">${cases
           .map((name) => `<a href="/c/${encodeURIComponent(name)}/doubts">${esc(name)}</a>`)
           .join("")}</div>`;
-  return shell("Справи", `<h1>Справи</h1>${list}`);
+  return shell("Справи", `<h1>Справи</h1>${searchForm()}${list}`);
 }
 
 export function noDatabasePage(caseName: string): string {
@@ -180,8 +189,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const frame = vp.querySelector(".vp-box");
     const d = vp.dataset;
     const sw = +d.sw, sh = +d.sh;
-    const has = d.w !== undefined;
-    const bx = has ? +d.x : 0, by = has ? +d.y : 0, bw = has ? +d.w : sw, bh = has ? +d.h : sh;
+    let has = d.w !== undefined;
+    let bx = has ? +d.x : 0, by = has ? +d.y : 0, bw = has ? +d.w : sw, bh = has ? +d.h : sh;
     let scale = 1, tx = 0, ty = 0;
     const apply = () => {
       inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")";
@@ -232,6 +241,8 @@ document.addEventListener("DOMContentLoaded", () => {
         else home();
       });
     }
+    // Another script of the page moves the view to a place: x, y, w, h in pixels of the scan.
+    vp.gFocus = (x, y, w, h) => { has = true; bx = x; by = y; bw = w; bh = h; home(); };
     home();
     load.observe(vp);
   }
@@ -374,6 +385,7 @@ export function casePage(data: CasePage): string {
       ? ""
       : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('Витерти всі скани (${String(data.rawCount)}) з raw/ цієї справи? Скачати їх знову можна, але це довго.')"><button class="bad">Витерти скани (${String(data.rawCount)})</button></form>`;
   const body = `<div class="g-title"><h1>${esc(data.caseName)}</h1>${wipe}</div>
+    ${caseNav(data.caseName, routeOf(data.set), true)}
     ${runPicker(data)}
     ${tabs(data.caseName, data.set, data.doubts, data.sample, data.context.run)}
     <div class="g-meter">${meter(active.reviewed, active.total)}</div>

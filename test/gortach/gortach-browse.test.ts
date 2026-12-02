@@ -1,0 +1,224 @@
+// Gortach's browsing over HTTP, in the test process: every list and card, a scan with its markup,
+// the search over cases (also after Gortach wrote a fix into a bank), and `--help`.
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { GORTACH_HELP, parseGortachArgs } from "../../src/gortach/command.ts";
+import { startGortach, type Gortach } from "../../src/gortach/server.ts";
+import { openCaseDb } from "../../src/indexing/db.ts";
+import { diskIndexStore } from "../../src/search/fs.ts";
+import { folderCatalog } from "../../src/workspace/fs.ts";
+import { fillMarkupCase, type MarkupCase } from "./browse-fixture.ts";
+
+const A = "ДАЖО-1-1-1";
+const B = "ДАЖО-1-1-2";
+const EMPTY = "notes";
+
+let root: string;
+let server: Gortach;
+let base: string;
+let ids: MarkupCase;
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), "gortach-browse-"));
+  for (const key of [A, B]) {
+    mkdirSync(join(root, key), { recursive: true });
+    const db = openCaseDb(join(root, key, "case.sqlite"));
+    ids = fillMarkupCase(db, key === A ? "Ковальчук" : "Ковальчукъ");
+    db.close();
+  }
+  mkdirSync(join(root, EMPTY));
+  mkdirSync(join(root, A, "raw"));
+  writeFileSync(join(root, A, "raw", "n_1.jpg"), "fake-jpeg");
+  server = await startGortach({
+    catalog: folderCatalog(root),
+    indexes: diskIndexStore((key) => join(root, key)),
+    port: 0,
+    host: "127.0.0.1",
+  });
+  base = `http://127.0.0.1:${String(server.port)}`;
+});
+
+afterAll(async () => {
+  await server.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const at = (key: string, path: string): string => `${base}/c/${encodeURIComponent(key)}${path}`;
+
+async function page(url: string): Promise<string> {
+  const response = await fetch(url);
+  expect(response.status).toBe(200);
+  return response.text();
+}
+
+async function status(url: string): Promise<number> {
+  return (await fetch(url)).status;
+}
+
+describe("lists and cards", () => {
+  it("has the sections and the search of the case on every page, also on the review", async () => {
+    for (const path of ["/scans", "/persons", "/doubts"]) {
+      const html = await page(at(A, path));
+      for (const section of ["scans", "persons", "events", "ties", "places"])
+        expect(html).toContain(`/c/${encodeURIComponent(A)}/${section}"`);
+      expect(html).toContain(`name="case" value="${A}"`);
+    }
+  });
+
+  it("lists each kind with links to its cards", async () => {
+    const scans = await page(at(A, "/scans"));
+    expect(scans).toContain(
+      `href="/c/${encodeURIComponent(A)}/scans/${String(ids.scans.n1)}">n_1<`,
+    );
+    const persons = await page(at(A, "/persons"));
+    expect(persons).toContain(`/persons/${String(ids.persons.child)}">Марія<`);
+    expect(persons).toContain("хрещення № 14, 1862");
+    const events = await page(at(A, "/events"));
+    expect(events).toContain("двір (сповідь) № 7, 1870");
+    const ties = await page(at(A, "/ties"));
+    expect(ties).toContain("хрещений");
+    expect(ties).toContain(`/persons/${String(ids.persons.godfather)}">Гнат Коваль<`);
+    const places = await page(at(A, "/places"));
+    expect(places).toContain(`/places/${String(ids.place)}">Хворостів<`);
+  });
+
+  it("shows a person card with her line, event, ties and the place on the scan", async () => {
+    const html = await page(at(A, `/persons/${String(ids.persons.child)}`));
+    expect(html).toContain("Родилась Марія дочь Івана Ковальчук");
+    expect(html).toContain(`/events/${String(ids.events.baptism)}"`);
+    expect(html).toContain(`/persons/${String(ids.persons.father)}">Іван Ковальчук<`);
+    expect(html).toMatch(new RegExp(`/scans/${String(ids.scans.n1)}\\?seg=\\d+`, "u"));
+  });
+
+  it("shows the cards of an event, a tie, a place and the members of a household", async () => {
+    const household = await page(at(A, `/events/${String(ids.events.household)}`));
+    for (const name of ["Тарас Петренко", "Соломонія Петренко", "Петро Петренко"])
+      expect(household).toContain(`>${name}<`);
+    expect(household).toContain("Місця на скані немає.");
+    const tie = await page(at(A, "/ties/1"));
+    expect(tie).toContain("Марія — дитина — Іван Ковальчук");
+    const place = await page(at(A, `/places/${String(ids.place)}`));
+    expect(place).toContain("хрещення № 14, 1862");
+  });
+
+  it("says «not found» for an unknown id, a page past the end, a write and a bad parameter", async () => {
+    expect(await status(at(A, "/persons/999"))).toBe(404);
+    expect(await status(at(A, "/persons?page=2"))).toBe(404);
+    expect(await status(at(A, "/persons/abc"))).toBe(404);
+    expect(await status(at(A, "/persons/1/edit"))).toBe(404);
+    expect(await status(at(A, `/scans/${String(ids.scans.n1)}?layout=9`))).toBe(404);
+    expect(await status(at(A, `/scans/${String(ids.scans.n2)}?seg=1`))).toBe(404);
+    const post = await fetch(at(A, "/persons/1"), { method: "POST" });
+    expect(post.status).toBe(404);
+  });
+
+  it("explains a case folder without a bank and does not create one", async () => {
+    const html = await page(at(EMPTY, "/scans"));
+    expect(html).toContain("немає бази справи");
+    expect(await status(at(EMPTY, "/persons/1"))).toBe(404);
+    expect(existsSync(join(root, EMPTY, "case.sqlite"))).toBe(false);
+  });
+});
+
+describe("a scan with its markup", () => {
+  it("lays the segments of the default layout over the image from the raw store", async () => {
+    const html = await page(at(A, `/scans/${String(ids.scans.n1)}`));
+    expect(html).toContain(`data-src="/c/${encodeURIComponent(A)}/raw/n_1.jpg"`);
+    expect(html).toContain('viewBox="0 0 600 800"');
+    // The first line of the reading: 0.1–0.9 × 0.25–0.29 of 600 × 800 pixels.
+    expect(html).toContain('class="k-line" data-seg="5" points="60,200 540,200 540,232 60,232"');
+    expect(html.match(/<polygon /gu)).toHaveLength(6);
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("v2 читання");
+    expect(html).toContain("· типова");
+    // The transcription and the persons point to the same segments.
+    expect(html).toContain(
+      'data-seg="5" style="margin-left:12px">Родилась Марія дочь Івана Ковальчук',
+    );
+    expect(html).toMatch(/data-own="5" data-segs="5[^"]*"><a href="[^"]*\/persons\/1">Марія</u);
+    expect(html).toContain("хрещення № 14, 1862");
+  });
+
+  it("opens the layout and selects the segment asked for", async () => {
+    const html = await page(at(A, `/scans/${String(ids.scans.n1)}?seg=2`));
+    expect(html).toContain('data-sel="2"');
+    expect(html).toContain("v1 модель (fictional-seg 1)");
+    expect(html).toContain("У цій розмітці тексту немає");
+    // The persons point to segments of another layout and say which.
+    expect(html).toContain("розмітка v2");
+  });
+
+  it("shows a scan without markup with its persons, and without an image when there is none", async () => {
+    const html = await page(at(A, `/scans/${String(ids.scans.n2)}`));
+    expect(html).toContain("Розмітки в цього скана немає.");
+    expect(html).toContain("Зображення скана немає");
+    expect(html).not.toContain("<img ");
+    expect(html).toContain(">Тарас Петренко<");
+  });
+
+  it("loads the image of a scan from its address when the raw store has no file", async () => {
+    const html = await page(at(A, `/scans/${String(ids.scans.n3)}`));
+    expect(html).toContain('data-src="https://example.org/n_3.jpg"');
+    expect(html).toContain("onerror=");
+  });
+});
+
+describe("search", () => {
+  it("finds a Cyrillic surname in Latin letters in every case, with the card and the place", async () => {
+    const html = await page(`${base}/search?q=Kowalczuk&kind=person`);
+    expect(html).toContain(`/c/${encodeURIComponent(A)}/persons/${String(ids.persons.father)}"`);
+    expect(html).toContain(`/c/${encodeURIComponent(B)}/persons/${String(ids.persons.father)}"`);
+    expect(html).toContain("на скані n_1");
+    const list = await page(`${base}/`);
+    expect(list).toContain('action="/search"');
+  });
+
+  it("searches only the case it is asked from", async () => {
+    const html = await page(`${base}/search?q=Kowalczuk&case=${encodeURIComponent(A)}`);
+    expect(html).toContain(`/c/${encodeURIComponent(A)}/`);
+    expect(html).not.toContain(`/c/${encodeURIComponent(B)}/persons`);
+    expect(await status(`${base}/search?q=x&case=${EMPTY}`)).toBe(404);
+    expect(await status(`${base}/search?q=x&kind=dog`)).toBe(404);
+  });
+
+  it("leads a line of text to its segment on the scan", async () => {
+    const html = await page(`${base}/search?q=Восприемник&case=${encodeURIComponent(A)}`);
+    expect(html).toContain(`/scans/${String(ids.scans.n1)}?seg=6"`);
+  });
+
+  it("builds the index again after Gortach writes a fix, and finds the new name", async () => {
+    await page(`${base}/search?q=Ковальчук&case=${encodeURIComponent(A)}`);
+    const fix = await fetch(at(A, "/doubts/1/fix"), {
+      method: "POST",
+      body: new URLSearchParams({ value: "Ковальський" }),
+      redirect: "manual",
+    });
+    expect(fix.status).toBe(303);
+    const html = await page(`${base}/search?q=Ковальський&case=${encodeURIComponent(A)}`);
+    expect(html).toContain("Пошуковий індекс відбудовано");
+    expect(html).toContain(">Іван Ковальський<");
+    const again = await page(`${base}/search?q=Ковальський&case=${encodeURIComponent(A)}`);
+    expect(again).not.toContain("Пошуковий індекс відбудовано");
+  });
+});
+
+describe("the command", () => {
+  it("prints help without starting, and refuses a wrong port or option", () => {
+    expect(parseGortachArgs(["--help"])).toEqual({ kind: "help" });
+    for (const option of ["--root", "--workspace", "--port", "--ssh"])
+      expect(GORTACH_HELP).toContain(option);
+    expect(parseGortachArgs(["--port", "70000"])).toMatchObject({ kind: "error" });
+    expect(parseGortachArgs(["--port", "x"])).toMatchObject({ kind: "error" });
+    expect(parseGortachArgs(["--colour"])).toMatchObject({ kind: "error" });
+    expect(parseGortachArgs(["--root", "cases", "--port", "0"])).toEqual({
+      kind: "run",
+      root: "cases",
+      workspace: undefined,
+      port: 0,
+      ssh: undefined,
+    });
+    expect(parseGortachArgs([])).toMatchObject({ kind: "run", port: 8090 });
+  });
+});
