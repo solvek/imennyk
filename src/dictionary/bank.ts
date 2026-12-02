@@ -109,7 +109,15 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
   }
 
   // The loading of Grapa reads a period in full days; Predok gives a year or a month.
-  const period = source.period === null ? undefined : periodOf(source.period[0], source.period[1]);
+  let period: ReturnType<typeof periodOf> | undefined;
+  try {
+    period = source.period === null ? undefined : periodOf(source.period[0], source.period[1]);
+  } catch (error) {
+    throw new Error(
+      `the period of ${source.id} in the snapshot cannot be written: ${error instanceof Error ? error.message : "?"}`,
+      { cause: error },
+    );
+  }
   let repositoryId: number | null = null;
   const repository =
     source.repository === null

@@ -107,15 +107,20 @@ function parsePeriod(text2) {
   return { from: from.from, to: to.to };
 }
 function periodOf(from, to) {
-  try {
-    if (from === null && to === null) return void 0;
-    const start = parsePeriod(from ?? to ?? "");
-    const end = parsePeriod(to ?? from ?? "");
-    if (start.from > end.to) return void 0;
-    return { from: start.from, to: end.to };
-  } catch {
-    return void 0;
+  const bound = (text2) => {
+    if (text2 === null) return void 0;
+    const days = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u.test(text2) ? bounds(text2) : void 0;
+    if (days === void 0) {
+      throw new Error(`a bound of the period is not a year, a month or a day: \xAB${text2}\xBB`);
+    }
+    return days;
+  };
+  const start = bound(from)?.from ?? null;
+  const end = bound(to)?.to ?? null;
+  if (start !== null && end !== null && start > end) {
+    throw new Error(`the period ends before it starts: ${String(from)}..${String(to)}`);
   }
+  return { from: start, to: end };
 }
 function normalizeCallno(text2) {
   const parts = text2.split("/");
@@ -340,7 +345,15 @@ function adoptSource(db, base, id) {
     )[0];
     return { source: known, repository: repo?.repo_id ?? null, added: false };
   }
-  const period = source.period === null ? void 0 : periodOf(source.period[0], source.period[1]);
+  let period;
+  try {
+    period = source.period === null ? void 0 : periodOf(source.period[0], source.period[1]);
+  } catch (error) {
+    throw new Error(
+      `the period of ${source.id} in the snapshot cannot be written: ${error instanceof Error ? error.message : "?"}`,
+      { cause: error }
+    );
+  }
   let repositoryId = null;
   const repository = source.repository === null ? void 0 : base.repositories.find((candidate) => candidate.id === source.repository);
   const repositoryNumber = repository === void 0 ? void 0 : ddbNumber(repository.id);

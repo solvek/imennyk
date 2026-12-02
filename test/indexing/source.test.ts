@@ -8,7 +8,7 @@ import { EMPTY_BASE, loadBase } from "../../src/dictionary/base.ts";
 import { caseSnapshotStore } from "../../src/dictionary/fs.ts";
 import { openCaseDb, selectRows } from "../../src/indexing/db.ts";
 import { runIndexing } from "../../src/indexing/command.ts";
-import { addSource, normalizeCallno, parsePeriod } from "../../src/indexing/source.ts";
+import { addSource, normalizeCallno, parsePeriod, periodOf } from "../../src/indexing/source.ts";
 import { checkBank } from "../../src/submit/check.ts";
 import { allThree, buildSnapshot, SOURCES, storeWith } from "../dictionary/fixtures.ts";
 
@@ -60,6 +60,16 @@ describe("the period", () => {
     for (const bad of ["1850-13", "1850-02-30", "185", "1852..1850", "1850 р.", "1850..", ""]) {
       expect(() => parsePeriod(bad), bad).toThrow(/period/);
     }
+  });
+});
+
+describe("the period of a snapshot", () => {
+  it("keeps an open bound open and refuses a bound that is not a date", () => {
+    expect(periodOf("1852-02", null)).toEqual({ from: "1852-02-01", to: null });
+    expect(periodOf(null, "1852-02")).toEqual({ from: null, to: "1852-02-29" });
+    expect(periodOf("1850", "1850")).toEqual({ from: "1850-01-01", to: "1850-12-31" });
+    expect(() => periodOf("1850..1852", null)).toThrow(/«1850..1852»/);
+    expect(() => periodOf("1853", "1850")).toThrow(/ends before/);
   });
 });
 

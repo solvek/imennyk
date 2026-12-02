@@ -84,17 +84,29 @@ export function parsePeriod(text: string): Period {
   return { from: from.from, to: to.to };
 }
 
-/** The period of a pair of texts as Predok writes them, or none when either end is not a date. */
-export function periodOf(from: string | null, to: string | null): Period | undefined {
-  try {
-    if (from === null && to === null) return undefined;
-    const start = parsePeriod(from ?? to ?? "");
-    const end = parsePeriod(to ?? from ?? "");
-    if (start.from > end.to) return undefined;
-    return { from: start.from, to: end.to };
-  } catch {
-    return undefined;
+/**
+ * The bounds of a period as Predok writes them (a year, a month or a day; null = no bound) in full
+ * days: the lower bound to its first day, the upper one to its last. A bound that is not a date, or
+ * a period that ends before it starts, is refused: it is not guessed and not written broken.
+ */
+export function periodOf(
+  from: string | null,
+  to: string | null,
+): { readonly from: string | null; readonly to: string | null } {
+  const bound = (text: string | null): Period | undefined => {
+    if (text === null) return undefined;
+    const days = /^\d{4}(?:-\d{2}(?:-\d{2})?)?$/u.test(text) ? bounds(text) : undefined;
+    if (days === undefined) {
+      throw new Error(`a bound of the period is not a year, a month or a day: «${text}»`);
+    }
+    return days;
+  };
+  const start = bound(from)?.from ?? null;
+  const end = bound(to)?.to ?? null;
+  if (start !== null && end !== null && start > end) {
+    throw new Error(`the period ends before it starts: ${String(from)}..${String(to)}`);
   }
+  return { from: start, to: end };
 }
 
 /**
