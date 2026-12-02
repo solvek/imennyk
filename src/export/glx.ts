@@ -20,8 +20,8 @@ export type GlxFiles = ReadonlyMap<string, string>;
 export interface GlxOptions {
   /**
    * The type of a tie «child». GLX has `parent_child` (as written, the default) and
-   * `biological_parent_child` (what the fan chart of Predok reads); a register does not say which
-   * the tie is, so the second is the owner's choice, not a default.
+   * `biological_parent_child` (the only one the fan chart of Predok read before its skill 0.5.0); a
+   * register does not say which the tie is, so the second is the owner's choice, not a default.
    */
   readonly parentChildType?: "parent_child" | "biological_parent_child";
 }

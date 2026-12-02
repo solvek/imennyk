@@ -766,8 +766,9 @@ var HELP = {
   a GLX archive (a multi-file archive, like \`glx init\` makes) into <folder>, which must be missing
   or empty. The bank is opened read-only and never migrated: a bank of another version is refused.
   The same bank gives the same files. Check the result with \`glx validate <folder>\`.
-  --biological-parents   write a tie \xABchild\xBB as biological_parent_child, the type the fan chart of
-                         Predok reads (a register does not say it, so it is not the default)
+  --biological-parents   write a tie \xABchild\xBB as biological_parent_child (a register does not say
+                         it, so it is not the default); the fan chart of Predok reads both types
+                         from its skill 0.5.0 on, older ones read only this one
   What is not carried over: the dictionary of the case, the review sample, settings of the bank,
   the hierarchy of places (the bank has none), the shape of a region (GLX keeps a rectangle in
   pixels; the polygon is in the notes of the citation).
