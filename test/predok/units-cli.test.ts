@@ -95,6 +95,23 @@ describe("imennyk units", () => {
     expect(jsonOf(json.stdout).submissions).toEqual([returned]);
   });
 
+  it("names a reversed submission with the word the site uses", async () => {
+    await m.login();
+    const reversed = {
+      id: 15,
+      kind: "bank",
+      state: "reversed",
+      sent_at: "2026-11-29T10:00:00Z",
+      title: "a.zip",
+    };
+    m.predok.tool = (name) => ({
+      content: [{ type: "text", text: "Ліміт." }],
+      structuredContent: name === "units" ? { ...UNITS, submissions: [reversed] } : {},
+    });
+    const human = await m.run(["units"]);
+    expect(human.stdout).toContain("№15 банка, відкликано, 2026-11-29 a.zip");
+  });
+
   it("says nothing about earning units of its own: only what the text of Predok says", async () => {
     await m.login();
     m.predok.tool = () => ({

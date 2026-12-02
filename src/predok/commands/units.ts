@@ -5,7 +5,8 @@ import type { CommandContext, CommandSpec } from "../io.ts";
 
 const HELP = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states (and the reason of a rejected or returned one). The text of the state is Predok's own, as it came.
+and lists your submissions with their states (and the reason of a rejected or returned one). The
+text about the units is Predok's own, as it came; the states of the submissions are put in words.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -54,7 +55,7 @@ const STATES: Readonly<Record<string, string>> = {
   returned: "повернуто",
   rejected: "відхилено",
   resolved: "розв'язано",
-  reversed: "скасовано",
+  reversed: "відкликано",
 };
 const KINDS: Readonly<Record<string, string>> = { bank: "банка", tree: "дерево" };
 
