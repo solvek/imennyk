@@ -244,6 +244,7 @@ describe("commands of the command lines", () => {
         "indexing sample",
         "indexing hints",
         "indexing source",
+        "indexing source-add",
         "indexing run-report",
         "indexing households",
         "indexing compact",
