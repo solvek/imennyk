@@ -172,14 +172,55 @@ function snapshotRepository(base, name) {
   );
   return hits.length === 1 ? hits[0] : void 0;
 }
-function bankRepository(db, name) {
+var bankRepositoryRow = external_exports.object({
+  id: external_exports.number(),
+  name: external_exports.string(),
+  abbr: external_exports.string().nullable(),
+  ddb_id: external_exports.number().nullable()
+});
+function bankRepositories(db, names) {
   return selectRows(
     db,
-    external_exports.object({ id: external_exports.number() }),
-    `select id from repository where lower(name) = lower(?) or lower(abbr) = lower(?)
-      order by id limit 1`,
-    [name, name]
-  )[0]?.id;
+    bankRepositoryRow,
+    `select r.id, r.name, r.abbr,
+            (select min(m.ddb_id) from ddb_map m where m.kind = 'repository' and m.local_id = r.id)
+              as ddb_id
+       from repository r order by r.id`
+  ).filter(
+    (row) => names.some((name) => same(row.name, name) || row.abbr !== null && same(row.abbr, name))
+  );
+}
+function takeSnapshotRepository(db, repository) {
+  const number = ddbNumber(repository.id);
+  const mapped = number === void 0 ? void 0 : selectRows(
+    db,
+    external_exports.object({ local_id: external_exports.number() }),
+    "select local_id from ddb_map where kind = 'repository' and ddb_id = ? order by local_id",
+    [number]
+  )[0]?.local_id;
+  if (mapped !== void 0) return { id: mapped };
+  const map = (id2) => {
+    if (number === void 0) return;
+    db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
+      id2,
+      number
+    );
+  };
+  const namesakes = bankRepositories(
+    db,
+    repository.abbr === null ? [repository.form] : [repository.form, repository.abbr]
+  );
+  const free = namesakes.find((row) => row.ddb_id === null || number === void 0);
+  if (free !== void 0) {
+    map(free.id);
+    return { id: free.id };
+  }
+  const id = Number(
+    db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(repository.type ?? "archive", repository.form, repository.abbr, repository.url).lastInsertRowid
+  );
+  map(id);
+  const namesake = namesakes[0]?.id;
+  return namesake === void 0 ? { id } : { id, namesake };
 }
 function addSource(db, base, input) {
   const parsed = SourceInput.safeParse(input);
@@ -206,36 +247,14 @@ function addSource(db, base, input) {
     }
   }
   return inTransaction(db, () => {
-    const repositoryNumber = known === void 0 ? void 0 : ddbNumber(known.id);
-    const mapped = repositoryNumber === void 0 ? void 0 : selectRows(
-      db,
-      external_exports.object({ local_id: external_exports.number() }),
-      "select local_id from ddb_map where kind = 'repository' and ddb_id = ?",
-      [repositoryNumber]
-    )[0]?.local_id;
-    let repository = mapped ?? bankRepository(db, wanted.repository) ?? (known === void 0 ? void 0 : bankRepository(db, known.form));
-    if (repository === void 0) {
-      const fields = known === void 0 ? {
-        type: wanted.repositoryType,
-        name: wanted.repository,
-        abbr: wanted.abbr ?? null,
-        url: wanted.repositoryUrl ?? null
-      } : {
-        type: known.type ?? "archive",
-        name: known.form,
-        abbr: known.abbr,
-        url: known.url
-      };
-      repository = Number(
-        db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(fields.type, fields.name, fields.abbr, fields.url).lastInsertRowid
-      );
-      if (repositoryNumber !== void 0) {
-        db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
-          repository,
-          repositoryNumber
-        );
-      }
-    }
+    const repository = known === void 0 ? bankRepositories(db, [wanted.repository])[0]?.id ?? Number(
+      db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(
+        wanted.repositoryType,
+        wanted.repository,
+        wanted.abbr ?? null,
+        wanted.repositoryUrl ?? null
+      ).lastInsertRowid
+    ) : takeSnapshotRepository(db, known).id;
     const existing = selectRows(
       db,
       storedSource,
@@ -354,21 +373,9 @@ function adoptSource(db, base, id) {
       { cause: error }
     );
   }
-  let repositoryId = null;
   const repository = source.repository === null ? void 0 : base.repositories.find((candidate) => candidate.id === source.repository);
-  const repositoryNumber = repository === void 0 ? void 0 : ddbNumber(repository.id);
-  if (repository !== void 0 && repositoryNumber !== void 0) {
-    repositoryId = localByNumber(db, "repository", repositoryNumber) ?? null;
-    if (repositoryId === null) {
-      repositoryId = Number(
-        db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(repository.type ?? "archive", repository.form, repository.abbr, repository.url).lastInsertRowid
-      );
-      db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
-        repositoryId,
-        repositoryNumber
-      );
-    }
-  }
+  const taken = repository === void 0 || ddbNumber(repository.id) === void 0 ? void 0 : takeSnapshotRepository(db, repository);
+  const repositoryId = taken?.id ?? null;
   const sourceId = Number(
     db.prepare(
       `insert into source (repo_id, type, period_from, period_to, title, callno, url)
@@ -387,7 +394,8 @@ function adoptSource(db, base, id) {
     sourceId,
     sourceNumber
   );
-  return { source: sourceId, repository: repositoryId, added: true };
+  const adopted = { source: sourceId, repository: repositoryId, added: true };
+  return taken?.namesake === void 0 ? adopted : { ...adopted, namesake: taken.namesake };
 }
 
 // src/dictionary/base.ts

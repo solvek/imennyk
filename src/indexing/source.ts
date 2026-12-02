@@ -194,14 +194,83 @@ function snapshotRepository(base: BaseDictionary, name: string): SnapshotReposit
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-function bankRepository(db: DatabaseSync, name: string): number | undefined {
+const bankRepositoryRow = z.object({
+  id: z.number(),
+  name: z.string(),
+  abbr: z.string().nullable(),
+  ddb_id: z.number().nullable(),
+});
+
+/**
+ * The repositories of the bank whose name or abbreviation is one of `names` (the case of letters
+ * does not matter, also in Cyrillic, which `lower()` of SQLite does not fold), oldest first, each
+ * with its id of Predok when it has one.
+ */
+function bankRepositories(db: DatabaseSync, names: readonly string[]) {
   return selectRows(
     db,
-    z.object({ id: z.number() }),
-    `select id from repository where lower(name) = lower(?) or lower(abbr) = lower(?)
-      order by id limit 1`,
-    [name, name],
-  )[0]?.id;
+    bankRepositoryRow,
+    `select r.id, r.name, r.abbr,
+            (select min(m.ddb_id) from ddb_map m where m.kind = 'repository' and m.local_id = r.id)
+              as ddb_id
+       from repository r order by r.id`,
+  ).filter((row) =>
+    names.some((name) => same(row.name, name) || (row.abbr !== null && same(row.abbr, name))),
+  );
+}
+
+export interface TakenRepository {
+  readonly id: number;
+  /** A repository of the bank with the same name that is another one of Predok, when there is one. */
+  readonly namesake?: number;
+}
+
+/**
+ * The local id of a repository of the snapshots. Taken in this order: the one mapped to its id of
+ * Predok; one of the bank with the same name or abbreviation and no mapping (the mapping is added);
+ * a new one. A repository of the same name mapped to another id of Predok is another repository:
+ * a new one is written and that one is named as its namesake.
+ */
+export function takeSnapshotRepository(
+  db: DatabaseSync,
+  repository: SnapshotRepository,
+): TakenRepository {
+  const number = ddbNumber(repository.id);
+  const mapped =
+    number === undefined
+      ? undefined
+      : selectRows(
+          db,
+          z.object({ local_id: z.number() }),
+          "select local_id from ddb_map where kind = 'repository' and ddb_id = ? order by local_id",
+          [number],
+        )[0]?.local_id;
+  if (mapped !== undefined) return { id: mapped };
+  const map = (id: number): void => {
+    if (number === undefined) return;
+    db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
+      id,
+      number,
+    );
+  };
+  const namesakes = bankRepositories(
+    db,
+    repository.abbr === null ? [repository.form] : [repository.form, repository.abbr],
+  );
+  const free = namesakes.find((row) => row.ddb_id === null || number === undefined);
+  if (free !== undefined) {
+    map(free.id);
+    return { id: free.id };
+  }
+  const id = Number(
+    db
+      .prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)")
+      .run(repository.type ?? "archive", repository.form, repository.abbr, repository.url)
+      .lastInsertRowid,
+  );
+  map(id);
+  const namesake = namesakes[0]?.id;
+  return namesake === undefined ? { id } : { id, namesake };
 }
 
 /**
@@ -239,47 +308,20 @@ export function addSource(db: DatabaseSync, base: BaseDictionary, input: SourceI
   }
 
   return inTransaction(db, () => {
-    const repositoryNumber = known === undefined ? undefined : ddbNumber(known.id);
-    const mapped =
-      repositoryNumber === undefined
-        ? undefined
-        : selectRows(
-            db,
-            z.object({ local_id: z.number() }),
-            "select local_id from ddb_map where kind = 'repository' and ddb_id = ?",
-            [repositoryNumber],
-          )[0]?.local_id;
-    let repository =
-      mapped ??
-      bankRepository(db, wanted.repository) ??
-      (known === undefined ? undefined : bankRepository(db, known.form));
-    if (repository === undefined) {
-      const fields =
-        known === undefined
-          ? {
-              type: wanted.repositoryType,
-              name: wanted.repository,
-              abbr: wanted.abbr ?? null,
-              url: wanted.repositoryUrl ?? null,
-            }
-          : {
-              type: known.type ?? "archive",
-              name: known.form,
-              abbr: known.abbr,
-              url: known.url,
-            };
-      repository = Number(
-        db
-          .prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)")
-          .run(fields.type, fields.name, fields.abbr, fields.url).lastInsertRowid,
-      );
-      if (repositoryNumber !== undefined) {
-        db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
-          repository,
-          repositoryNumber,
-        );
-      }
-    }
+    const repository =
+      known === undefined
+        ? (bankRepositories(db, [wanted.repository])[0]?.id ??
+          Number(
+            db
+              .prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)")
+              .run(
+                wanted.repositoryType,
+                wanted.repository,
+                wanted.abbr ?? null,
+                wanted.repositoryUrl ?? null,
+              ).lastInsertRowid,
+          ))
+        : takeSnapshotRepository(db, known).id;
 
     const existing = selectRows(
       db,
