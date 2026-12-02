@@ -5,7 +5,7 @@ import type { CommandContext, CommandSpec } from "../io.ts";
 
 const HELP = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states. The text of the state is Predok's own, as it came.
+and lists your submissions with their states (and the reason of a rejected or returned one). The text of the state is Predok's own, as it came.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -40,9 +40,23 @@ const Units = z.looseObject({
       sent_at: z.string(),
       title: z.string(),
       units: z.number().int().optional(),
+      reason: z.string().optional(),
+      reason_text: z.string().optional(),
     }),
   ),
 });
+
+/** The words for the states and kinds a person reads; a code the table lacks is printed as it came. */
+const STATES: Readonly<Record<string, string>> = {
+  uploading: "вивантажується",
+  received: "отримано",
+  accepted: "прийнято",
+  returned: "повернуто",
+  rejected: "відхилено",
+  resolved: "розв'язано",
+  reversed: "скасовано",
+};
+const KINDS: Readonly<Record<string, string>> = { bank: "банка", tree: "дерево" };
 
 async function run(context: CommandContext): Promise<number> {
   const { out, values } = context;
@@ -52,9 +66,12 @@ async function run(context: CommandContext): Promise<number> {
     out.say("Внески:");
     for (const item of data.submissions) {
       out.say(
-        `  №${String(item.id)} ${item.kind} ${item.state} ${item.sent_at.slice(0, 10)} ${item.title}` +
+        `  №${String(item.id)} ${KINDS[item.kind] ?? item.kind}, ${STATES[item.state] ?? item.state}, ` +
+          `${item.sent_at.slice(0, 10)} ${item.title}` +
           (item.units === undefined ? "" : ` — нараховано юнітів: ${String(item.units)}`),
       );
+      const why = item.reason_text ?? item.reason;
+      if (why !== undefined) out.say(`    Причина: ${why}`);
     }
   }
   if (values.days === true) {

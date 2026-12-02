@@ -48,7 +48,16 @@ export interface BankFacts {
     readonly callno?: string;
     readonly title: string;
   };
+  /** The last run that left data: the one the manifest describes. */
   readonly run: RunFacts | undefined;
+  /** The measure of the bank, as the server sums it; undefined while a run is not sound. */
+  readonly sample: SampleFacts | undefined;
+}
+
+export interface SampleFacts {
+  readonly size: number;
+  readonly errors: number;
+  readonly percent: number;
 }
 
 export interface BankCheck {
@@ -108,6 +117,7 @@ export function checkBank(
     counts: { scans: 0, persons: 0, events: 0, ties: 0 },
     case: { title: "" },
     run: undefined,
+    sample: undefined,
   };
 
   if (Buffer.from(header.subarray(0, 16)).toString("latin1") !== SQLITE_HEADER) {
@@ -196,28 +206,24 @@ export function checkBank(
             id in (select run_id from person union select run_id from event union select run_id from tie) as used
        from run order by started_at desc, id desc`,
   );
-  const run = runs[0];
   const measure = (r: (typeof runs)[number]): Measured | undefined =>
     r.wer !== null && r.sample_size !== null && r.sample_errors !== null && r.sample_size > 0
       ? { id: r.id, wer: r.wer, sample_size: r.sample_size, sample_errors: r.sample_errors }
       : undefined;
-  if (run === undefined) {
+  // The manifest describes the last run that left data; a run that left nothing is skipped.
+  const withData = runs.filter((r) => r.used === 1);
+  const run = withData[0];
+  let sample: SampleFacts | undefined;
+  if (runs.length === 0) {
     add("content", "у банці немає жодного прогону");
+  } else if (run === undefined) {
+    add("content", "жоден прогін не залишив у банці людини, події чи зв'язку");
   } else {
-    if (measure(run) === undefined) {
-      add("quality", `останній прогін (№${String(run.id)}) не виміряний: перевірте вибірку`);
-    }
-    const withData = runs.filter((r) => r.used === 1);
-    if (withData.length === 0) {
-      add("content", "жоден прогін не залишив у банці людини, події чи зв'язку");
-    }
     const sound: Measured[] = [];
     for (const r of withData) {
       const m = measure(r);
       if (m === undefined) {
-        if (r.id !== run.id) {
-          add("quality", `прогін №${String(r.id)} залишив дані, а його вибірка не виміряна`);
-        }
+        add("quality", `прогін №${String(r.id)} залишив дані, а його вибірка не виміряна`);
       } else if (
         m.sample_errors > m.sample_size ||
         Math.abs(m.wer - errorPercent(m.sample_errors, m.sample_size)) >= 0.05
@@ -230,26 +236,28 @@ export function checkBank(
         sound.push(m);
       }
     }
+    if (sound.length === withData.length) {
+      const size = sound.reduce((sum, r) => sum + r.sample_size, 0);
+      const errors = sound.reduce((sum, r) => sum + r.sample_errors, 0);
+      sample = { size, errors, percent: errorPercent(errors, size) };
+    }
     if (accept === undefined) {
       unverified.push("поріг вибірки: Предок не назвав його");
-    } else if (sound.length > 0 && sound.length === withData.length) {
+    } else if (sample !== undefined) {
       if (accept.minSample === undefined || accept.maxWer === undefined) {
         unverified.push("поріг вибірки: Предок його поки не віддає");
       }
-      const size = sound.reduce((sum, r) => sum + r.sample_size, 0);
-      const errors = sound.reduce((sum, r) => sum + r.sample_errors, 0);
-      const percent = errorPercent(errors, size);
-      if (accept.minSample !== undefined && size < accept.minSample) {
+      if (accept.minSample !== undefined && sample.size < accept.minSample) {
         add(
           "quality",
-          `вибірка замала: ${String(size)} місць при мінімумі ${String(accept.minSample)}`,
+          `вибірка замала: ${String(sample.size)} місць при мінімумі ${String(accept.minSample)}`,
           true,
         );
       }
-      if (accept.maxWer !== undefined && percent > accept.maxWer) {
+      if (accept.maxWer !== undefined && sample.percent > accept.maxWer) {
         add(
           "quality",
-          `частка помилок ${String(percent)}% (${String(errors)} з ${String(size)}) більша за поріг ${String(accept.maxWer)}%`,
+          `частка помилок ${String(sample.percent)}% (${String(sample.errors)} з ${String(sample.size)}) більша за поріг ${String(accept.maxWer)}%`,
           true,
         );
       }
@@ -327,6 +335,7 @@ export function checkBank(
             sample_size: run.sample_size,
             sample_errors: run.sample_errors,
           },
+    sample,
   };
   return { facts, problems, unverified };
 }

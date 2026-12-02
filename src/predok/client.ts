@@ -3,7 +3,8 @@
 // points, and requests to the upload routes with the same token.
 import { z } from "zod";
 import { accessFresh, type CredentialStore, type Credentials } from "./credentials.ts";
-import { MCP_PROTOCOL_VERSION, submissionsUrl } from "./discovery.ts";
+import { VERSION } from "../version.ts";
+import { DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION, submissionsUrl } from "./discovery.ts";
 import { loginRequired, PredokError } from "./errors.ts";
 import { type Fetch, readJson, send } from "./http.ts";
 import { OAuthError, refreshTokens } from "./oauth.ts";
@@ -42,6 +43,11 @@ export interface PredokClient {
     path: string,
     init: { readonly method: string; readonly body?: unknown },
   ): Promise<Response>;
+  /**
+   * A request to a route the server leaves open (the consent): no token, no login needed. The
+   * address is the one asked for, else the one of the login, else the default.
+   */
+  publicRequest(path: string): Promise<Response>;
 }
 
 /** How many times a call refused for too many concurrent calls is repeated. */
@@ -173,7 +179,7 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
     await rpc("initialize", {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "imennyk", version: "0.0.0" },
+      clientInfo: { name: "imennyk", version: VERSION },
     });
     initialized = true;
   }
@@ -221,6 +227,18 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
         }
         return { data: data.data, text };
       }
+    },
+
+    async publicRequest(path) {
+      let mcp = deps.mcp;
+      if (mcp === undefined) {
+        const stored = await deps.store.read();
+        mcp = stored.kind === "ok" ? stored.credentials.mcp : DEFAULT_MCP_URL;
+      }
+      return send(deps.fetch, `${submissionsUrl(mcp)}${path}`, {
+        method: "GET",
+        headers: { accept: "application/json" },
+      });
     },
 
     async request(path, init) {

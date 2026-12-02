@@ -44,4 +44,4 @@ Claude Code:
 Інші агенти, що ставлять скіли з GitHub, беруть теку `skills/imennyk/` (наприклад, `npx skills add solvek/imennyk`). Можна й скопіювати її в теку скілів агента (`~/.claude/skills/imennyk/`).
 
 ## Версії
-Версія — `version` у `.claude-plugin/plugin.json`; її піднімають, коли змінюється поведінка скіла чи схема банки.
+Версія Іменника — одне число в `package.json`, те саме в `.claude-plugin/plugin.json` і `.claude-plugin/marketplace.json` (тест стежить, щоб вони збігались). Її несе маніфест пакета (`tool.version`) і зібрані скрипти скіла (`src/version.ts`). Піднімають, коли змінюється поведінка скіла чи схема банки; перша спільна версія — 0.3.0.

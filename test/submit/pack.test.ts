@@ -7,6 +7,7 @@ import type { Accept } from "../../src/submit/check.ts";
 import { packBank, type PackInput } from "../../src/submit/pack.ts";
 import { readPackage } from "../../src/submit/package.ts";
 import { readZip } from "../../src/submit/zip.ts";
+import { VERSION } from "../../src/version.ts";
 import { makeBank, sql, tempDir } from "./fixtures.ts";
 
 const NOW = new Date("2026-11-30T12:00:00.123Z");
@@ -19,7 +20,7 @@ function pack(bank: string, overrides: Partial<PackInput> = {}): ReturnType<type
     accept: ACCEPT,
     allowWeakSample: false,
     now: NOW,
-    tool: { name: "imennyk", version: "0.0.0" },
+    tool: { name: "imennyk", version: VERSION },
     credit: "[Олена Вигадана](mailto:olena@example.org)",
     ...overrides,
   });
@@ -44,7 +45,7 @@ describe("pack", () => {
       format: "imennyk-submission",
       format_version: 1,
       created_at: "2026-11-30T12:00:00Z",
-      tool: { name: "imennyk", version: "0.0.0" },
+      tool: { name: "imennyk", version: VERSION },
       bank: {
         file: "case.sqlite",
         user_version: 19,
@@ -170,6 +171,23 @@ describe("pack", () => {
     expect(pack(sums, { allowWeakSample: true }).ok).toBe(true);
   });
 
+  it("describes the last run that left data and skips a run that left nothing", () => {
+    const path = bankIn();
+    sql(
+      path,
+      `update run set started_at = '2026-11-29T09:00:00Z' where id = 1;
+       insert into run (id, started_at, model) values (2, '2026-11-30T10:00:00Z', 'idle');`,
+    );
+    const result = pack(path);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.manifest.run).toMatchObject({ id: 1, sample_size: 50 });
+    expect(result.sample).toEqual({ size: 50, errors: 2, percent: 4 });
+    // No run left data: the bank is refused as before.
+    sql(path, "delete from person; delete from tie; delete from event");
+    expect(problems(pack(path))).toContain("content");
+  });
+
   it("refuses a bank bigger than the server unpacks", () => {
     const result = pack(bankIn(), { accept: { ...ACCEPT, maxUnpackedBytes: 1000 } });
     expect(problems(result)).toEqual(["format"]);
@@ -272,5 +290,16 @@ describe("pack", () => {
     expect(pack(path, { scratchDir: scratch }).ok).toBe(true);
     expect(readdirSync(scratch)).toEqual([]);
     expect(readdirSync(join(path, ".."))).toEqual(["case.sqlite"]);
+  });
+});
+
+describe("the version of Imennyk", () => {
+  it("is the same in package.json and in the plugin, and the package carries it", () => {
+    const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
+    const root = join(import.meta.dirname, "../..");
+    const pkg = read(join(root, "package.json"));
+    const plugin = read(join(root, ".claude-plugin/plugin.json"));
+    expect(pkg).toMatchObject({ version: VERSION });
+    expect(plugin).toMatchObject({ version: VERSION });
   });
 });
