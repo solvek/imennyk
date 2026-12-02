@@ -15,7 +15,7 @@ license: Apache-2.0
 - **банкувати** — підготувати банку для задачі: отримати скани, прочитати, записати.
 - **прогін** — одне читання в банці: одна модель, одна частина справи (парафія).
 - **сумнів** — прочитане слово (ім'я, по батькові, прізвище, місце), у якому агент не певен; його переглядає людина.
-- **Гортач** — локальний веб для перегляду банки: сумніви, вибірка, відсоток помилок.
+- **Гортач** — локальний веб для перегляду й пошуку в банках: скани з розміткою й транскрипцією, люди, події, зв'язки, місця, сумніви, вибірка, відсоток помилок.
 - **криниця** — база Grapa, куди банки заливають; Іменник у неї не пише.
 
 ## Шлях від справи до банки: що прочитати на якому кроці
@@ -30,11 +30,11 @@ license: Apache-2.0
 | — дерево FamilySearch у банку (замість сканів) | [references/familysearch-tree.md](references/familysearch-tree.md) |
 | — скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
 | 5. Перегляд людиною: сумніви, вибірка, відсоток помилок | [references/review.md](references/review.md) |
-| 6. Пошук у справах | [references/search.md](references/search.md) |
+| 6. Пошук у справах; експорт справи в GLX (проба) | [references/search.md](references/search.md), [references/export.md](references/export.md) |
 | 7. Вхід у Предок, надсилання банки, юніти | [references/predok-login.md](references/predok-login.md), [references/submit.md](references/submit.md) |
 | Що працює без Предка, а що ні | [references/offline.md](references/offline.md) |
 
-**Предок необов'язковий.** Без входу й мережі працюють кроки 0–6: справа індексується, переглядається й шукається без жодного знімка словника. Предок потрібен лише для словників, надсилання й юнітів — [references/offline.md](references/offline.md).
+**Предок необов'язковий.** Без входу й мережі працюють кроки 0–6 (Гортач із пошуком і експорт у GLX теж): справа індексується, переглядається й шукається без жодного знімка словника. Предок потрібен лише для словників, надсилання й юнітів — [references/offline.md](references/offline.md).
 
 ## Скрипти
 Кожна можливість — команда зі `--help`; усі, що друкують результат, мають `--json` (один об'єкт JSON на stdout). Скрипт без аргументів чи з `--help` друкує, як ним користуватися. `<справа>` — ключ справи робочої теки або тека справи. Усі скрипти потребують лише Node.js 24 або новішого; розмітці потрібні ще два пакети ([references/markup.md](references/markup.md)).
@@ -44,7 +44,8 @@ license: Apache-2.0
 | `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека, шляхи й ключі справ | [workspace.md](references/workspace.md) |
 | `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `sample`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
 | `node <скіл>/scripts/markup.mjs <run\|lines\|crop> <справа> …` | рядки сканів моделлю; рядки скана з id для читання; вирізка сегмента | [markup.md](references/markup.md) |
-| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач — локальний веб для перегляду банки; довготривалий сервер, `--json` не має | [review.md](references/review.md) |
+| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач (довідка — `references/review.md`) — перегляд і пошук усіх даних банок робочої теки: скани з накладеною розміткою й транскрипцією, люди, події, зв'язки, місця; плюс сумніви й вибірка. `--help` друкує параметри. Довготривалий сервер, `--json` не має | [review.md](references/review.md) |
+| `node <скіл>/scripts/export.mjs glx <справа> <тека>` | ПРОБА: пише банку справи як архів GLX (GenealogiX) у нову теку; лише читає банку; `--json`, `--biological-parents`; не для банки дерева FamilySearch | [export.md](references/export.md) |
 | `node <скіл>/scripts/search.mjs <build\|status\|find\|remove> …` | пошук у справах | [search.md](references/search.md) |
 | `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина | [predok-login.md](references/predok-login.md) |
 | `node <скіл>/scripts/imennyk.mjs dictionary <pull\|list> <справа> …` | знімки словників Предка для справи | [dictionaries.md](references/dictionaries.md) |

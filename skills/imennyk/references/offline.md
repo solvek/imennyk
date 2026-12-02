@@ -8,8 +8,9 @@
 | робоча тека, ключі справ, автор індексування | [workspace.md](workspace.md) |
 | розмітка сканів (`markup.mjs`; потрібні лише локальна модель і два пакети) | [markup.md](markup.md) |
 | читання, `ingest`, `compact`, `hints`, `sample`, `run-report`, `merge`, `dump` | [workflow.md](workflow.md) |
-| Гортач — перегляд банки, сумніви, вибірка, відсоток помилок | [review.md](review.md) |
+| Гортач — перегляд і пошук у банках, розмітка на скані, сумніви, вибірка, відсоток помилок | [review.md](review.md) |
 | пошук по справах | [search.md](search.md) |
+| експорт справи в GLX (проба) | [export.md](export.md) |
 | скани й дерева FamilySearch (потрібні Chrome і ImageMagick, не Предок) | [familysearch-scans.md](familysearch-scans.md), [familysearch-tree.md](familysearch-tree.md) |
 
 ## Що потребує входу в Предок

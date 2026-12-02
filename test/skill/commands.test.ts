@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 import { runTree } from "../../src/familysearch/tree/command.ts";
 import { runIndexing } from "../../src/indexing/command.ts";
 import { runMarkup } from "../../src/markup/command.ts";
+import { parseGortachArgs } from "../../src/gortach/command.ts";
+import { runExport } from "../../src/export/command.ts";
 import { runImennyk } from "../../src/predok/command.ts";
 import { runSearch } from "../../src/search/command.ts";
 import { runWorkspace } from "../../src/workspace/command.ts";
@@ -134,6 +136,20 @@ const CLIS: readonly Cli[] = [
     },
   },
   {
+    name: "export",
+    script: "export",
+    noJson: {},
+    run: (argv) => {
+      const c = capture();
+      const code = runExport(argv, {
+        ...machine(),
+        stdout: (t) => c.out.push(t),
+        stderr: (t) => c.err.push(t),
+      });
+      return Promise.resolve(finish(code, c));
+    },
+  },
+  {
     name: "familysearch-tree",
     script: "familysearch-tree",
     noJson: {},
@@ -157,15 +173,12 @@ const SCRIPT_CLIS: readonly {
   readonly file: string;
   /** Why it has no --json: it prints no result, it works until it is stopped. */
   readonly noJson: string;
-  /** A rule of the work, not of the code: who edits this file now. */
-  readonly helpPending?: string;
 }[] = [
   {
     name: "gortach",
     script: "gortach",
     file: "src/gortach/cli.ts",
     noJson: "a server that works until it is stopped; it prints its address and nothing else",
-    helpPending: "src/gortach/ belongs to the change of the Gortach (G2): it adds --help there",
   },
   {
     name: "read",
@@ -255,6 +268,7 @@ describe("commands of the command lines", () => {
         "imennyk units",
         "imennyk dictionary pull",
         "imennyk dictionary list",
+        "export glx",
         "familysearch-tree fetch",
         "familysearch-tree ingest",
       ].toSorted(),
@@ -301,9 +315,9 @@ describe("commands of the command lines", () => {
   it("keep the command lines that no function runs honest about --help and --json", () => {
     for (const cli of SCRIPT_CLIS) {
       const source = readFileSync(join(ROOT, cli.file), "utf8");
-      if (cli.helpPending === undefined) {
-        expect(source, `${cli.name} takes --help`).toMatch(/help: \{ type: "boolean"/);
-      }
+      // The Gortach reads its arguments in a function of its own, so it is asked in the process.
+      if (cli.name === "gortach") expect(parseGortachArgs(["--help"]).kind).toBe("help");
+      else expect(source, `${cli.name} takes --help`).toMatch(/help: \{ type: "boolean"/);
       expect(cli.noJson.length, `${cli.name}: the reason it has no --json`).toBeGreaterThan(20);
       expect(source, `${cli.name} has no --json`).not.toMatch(/json: \{ type: "boolean"/);
     }
