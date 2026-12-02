@@ -22,6 +22,7 @@ import type {
   TieCard,
   TieRow,
 } from "./browse.ts";
+import { defaultLayouts } from "./browse.ts";
 import type { FindResult } from "./find.ts";
 import { esc } from "./html.ts";
 import { caseNav, scanHref, sectionHref, type BrowseSection } from "./nav.ts";
@@ -49,6 +50,7 @@ const STYLE = `<style>
   .g-layers { display: flex; gap: 12px; font-size: 14px; color: var(--muted); }
   .g-tr { list-style: none; margin: 0; padding: 0; }
   .g-tr li, .g-ents li { padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  .g-tr li.g-tr-run { margin-top: 12px; color: var(--grape); font-size: 13px; font-weight: 600; cursor: default; }
   .g-tr li.k-record { margin-top: 8px; color: var(--muted); font-size: 13px; }
   .g-tr li.k-line { font: 17px var(--serif); }
   .g-tr li.k-word { font-size: 14px; color: var(--muted); }
@@ -136,19 +138,54 @@ const EVENT_LABELS: Readonly<Record<string, string>> = {
   property: "майно",
 };
 
-const TIE_LABELS: Readonly<Record<string, string>> = {
-  child: "дитина",
-  spouse: "подружжя",
-  godparent: "хрещений",
-  friend: "друг",
-  witness: "свідок",
-  officiant: "священник",
-  midwife: "повитуха",
-  informant: "повідомив",
-  mentioned: "згаданий",
-  kin: "родич",
-  relative: "родич",
+/** Names of tie types: [a man, a woman, gender unknown]. */
+const TIE_LABELS: Readonly<Record<string, readonly [string, string, string]>> = {
+  child: ["дитина", "дитина", "дитина"],
+  spouse: ["подружжя", "подружжя", "подружжя"],
+  godparent: ["хрещений", "хрещена", "хрещений чи хрещена"],
+  friend: ["друг", "подруга", "друг чи подруга"],
+  witness: ["свідок", "свідок", "свідок"],
+  officiant: ["священник", "священник", "священник"],
+  midwife: ["повитуха", "повитуха", "повитуха"],
+  informant: ["повідомив", "повідомила", "повідомив чи повідомила"],
+  mentioned: ["згаданий", "згадана", "згаданий чи згадана"],
+  kin: ["родич", "родичка", "родич чи родичка"],
+  relative: ["родич", "родичка", "родич чи родичка"],
 };
+
+const QUAL_LABELS: Readonly<Record<string, string>> = {
+  calculated: "обчислено",
+  estimated: "за оцінкою",
+  about: "близько",
+};
+
+/** The last day of the month of an ISO date `YYYY-MM-DD`. */
+function lastDay(date: string): string {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${date.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * A date as it was written: a year (`1874-01-01`–`1874-12-31` → «1874»), a month, a day or a span
+ * of days; a qualifier in words, none for an exact date.
+ */
+export function datePhrase(
+  from: string | null,
+  to: string | null,
+  qual: string | null,
+): string | null {
+  if (from === null) return null;
+  const end = to ?? from;
+  let text: string;
+  if (end === from) text = from;
+  else if (from.endsWith("-01-01") && end === `${from.slice(0, 4)}-12-31`) text = from.slice(0, 4);
+  else if (from.endsWith("-01") && end === lastDay(from)) text = from.slice(0, 7);
+  else text = `${from} – ${end}`;
+  const how = qual === null || qual === "exact" ? "" : ` (${QUAL_LABELS[qual] ?? qual})`;
+  return `${text}${how}`;
+}
 
 const PLACE_LABELS: Readonly<Record<string, string>> = {
   country: "країна",
@@ -342,7 +379,7 @@ export function eventsListPage(caseName: string, page: Page<EventRow>): string {
   const rows = page.items.map((e) => [
     num(e.id),
     eventLink(caseName, e),
-    esc(e.date ?? "—"),
+    esc(datePhrase(e.dateFrom, e.dateTo, e.dateQual) ?? "—"),
     esc(e.place ?? "—"),
     e.main === null ? "—" : personLink(caseName, e.main),
     num(e.members),
@@ -356,8 +393,16 @@ export function eventsListPage(caseName: string, page: Page<EventRow>): string {
   );
 }
 
-function tieWords(tie: { readonly type: string; readonly relation: string | null }): string {
-  return `${word(TIE_LABELS, tie.type)}${tie.relation === null ? "" : ` (${tie.relation})`}`;
+/** The type of a tie in the words for the person it is said of: «хрещена» for a woman. */
+export function tieWords(tie: {
+  readonly type: string;
+  readonly relation: string | null;
+  readonly personGender: string | null;
+}): string {
+  const names = TIE_LABELS[tie.type];
+  const index = tie.personGender === "male" ? 0 : tie.personGender === "female" ? 1 : 2;
+  const name = names === undefined ? tie.type : names[index];
+  return `${name}${tie.relation === null ? "" : ` (${tie.relation})`}`;
 }
 
 export function tiesListPage(caseName: string, page: Page<TieRow>): string {
@@ -399,14 +444,17 @@ export function personCardPage(caseName: string, card: PersonCard): string {
   const birth =
     card.birth.from === null && card.birth.to === null
       ? null
-      : `${card.birth.from === card.birth.to ? String(card.birth.from) : `${String(card.birth.from ?? "?")}–${String(card.birth.to ?? "?")}`}${card.birth.qual === null ? "" : ` (${esc(card.birth.qual)})`}`;
+      : `${card.birth.from === card.birth.to ? String(card.birth.from) : `${String(card.birth.from ?? "?")}–${String(card.birth.to ?? "?")}`}${card.birth.qual === null || card.birth.qual === "exact" ? "" : ` (${esc(QUAL_LABELS[card.birth.qual] ?? card.birth.qual)})`}`;
   const ties =
     card.ties.length === 0
       ? `<p class="g-note">Зв'язків немає.</p>`
       : `<ul class="g-list">${card.ties
           .map((t) => {
-            const role = t.side === "person" ? `${tieWords(t)} для` : `${tieWords(t)}:`;
-            return `<li>${link(sectionHref(caseName, "ties", t.id), role)} ${personLink(caseName, t.other)}</li>`;
+            // «людина — вид — інша людина» in the order of the tie: no name needs a case ending.
+            const self = esc(card.label);
+            const kind = link(sectionHref(caseName, "ties", t.id), tieWords(t));
+            const other = personLink(caseName, t.other);
+            return `<li>${t.side === "person" ? `${self} — ${kind} — ${other}` : `${other} — ${kind} — ${self}`}</li>`;
           })
           .join("")}</ul>`;
   const mentions =
@@ -446,10 +494,8 @@ export function personCardPage(caseName: string, card: PersonCard): string {
 }
 
 export function eventCardPage(caseName: string, card: EventCard): string {
-  const date =
-    card.dateFrom === null
-      ? null
-      : `${esc(card.dateFrom)}${card.dateTo !== null && card.dateTo !== card.dateFrom ? ` – ${esc(card.dateTo)}` : ""}${card.dateQual === null ? "" : ` (${esc(card.dateQual)})`}`;
+  const written = datePhrase(card.dateFrom, card.dateTo, card.dateQual);
+  const date = written === null ? null : esc(written);
   const members =
     card.members.length === 0
       ? `<p class="g-note">Учасників немає.</p>`
@@ -530,15 +576,26 @@ function points(segment: SegmentView, width: number, height: number): string {
     .join(" ");
 }
 
+/**
+ * Every layout of the scan; with two readings or more, «усе прочитане» comes first and is the
+ * default, otherwise the one default layout is marked so.
+ */
 function layoutPicker(caseName: string, view: ScanView): string {
   if (view.layouts.length === 0) return `<p class="g-note">Розмітки в цього скана немає.</p>`;
+  const defaults = defaultLayouts(view.layouts);
+  const together =
+    defaults.length < 2
+      ? ""
+      : `<a href="${esc(scanHref(caseName, view.scan.id))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`усе прочитане (${defaults.map((l) => `v${num(l.version)}`).join(" + ")}) · типова`)}</a>`;
   const links = view.layouts
     .map((l: LayoutSummary) => {
-      const label = `v${num(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} · ${num(l.segments)}${l.version === view.defaultVersion ? " · типова" : ""}`;
-      return `<a href="${esc(scanHref(caseName, view.scan.id, null, l.version))}"${l.id === view.layout?.id ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
+      const isDefault = defaults.length === 1 && defaults[0]?.id === l.id;
+      const current = view.shown.length === 1 && view.shown[0]?.id === l.id;
+      const label = `v${num(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} · ${num(l.segments)}${isDefault ? " · типова" : ""}`;
+      return `<a href="${esc(scanHref(caseName, view.scan.id, null, l.version))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
     })
     .join("");
-  return `<div class="g-layouts"><span class="fine">Розмітки:</span>${links}</div>`;
+  return `<div class="g-layouts"><span class="fine">Розмітки:</span>${together}${links}</div>`;
 }
 
 /** Ids of the segments that point to each person and event, for highlighting from both sides. */
@@ -568,14 +625,20 @@ function transcription(
   view: ScanView,
   names: ReadonlyMap<number, string>,
 ): string {
-  if (view.layout === null)
+  if (view.shown.length === 0)
     return `<p class="g-note">Транскрипції в розмітці немає: розмітки немає.</p>`;
+  const headed = view.shown.length > 1;
   const anyText = view.segments.some((s) => s.text !== null);
   const note = anyText
     ? ""
     : `<p class="g-note">У цій розмітці тексту немає (лише місця рядків).</p>`;
   const items = view.segments
-    .map((s) => {
+    .map((s, i) => {
+      const previous = view.segments[i - 1];
+      const head =
+        headed && previous?.layoutVersion !== s.layoutVersion
+          ? `<li class="g-tr-run">читання v${num(s.layoutVersion)}</li>`
+          : "";
       const persons = [...new Set(s.links.filter((l) => l.kind === "person").map((l) => l.id))];
       const who =
         persons.length === 0
@@ -590,7 +653,7 @@ function transcription(
           ? esc(s.text)
           : `<span class="g-note">${esc(word(SEGMENT_LABELS, s.kind))} ${num(s.ord)}</span>`;
       const place = s.polygon === null ? ' <span class="fine">(без місця на скані)</span>' : "";
-      return `<li class="k-${s.kind}" data-seg="${num(s.id)}" style="margin-left:${num(s.depth * 12)}px">${text}${place}${who}</li>`;
+      return `${head}<li class="k-${s.kind}" data-seg="${num(s.id)}" style="margin-left:${num(s.depth * 12)}px">${text}${place}${who}</li>`;
     })
     .join("");
   return `${note}<ol class="g-tr">${items}</ol>`;
@@ -604,18 +667,18 @@ function entityList(
   }[],
   label: (id: number) => string,
   linked: ReadonlyMap<number, number[]>,
-  shownVersion: number | null,
+  shownVersions: readonly number[],
   otherHref: (segment: number) => string,
   empty: string,
 ): string {
   if (items.length === 0) return `<p class="g-note">${esc(empty)}</p>`;
   return `<ul class="g-ents">${items
     .map((item) => {
-      const own =
-        item.segment !== null && item.layoutVersion === shownVersion ? item.segment : null;
+      const shown = item.layoutVersion !== null && shownVersions.includes(item.layoutVersion);
+      const own = item.segment !== null && shown ? item.segment : null;
       const segs = [...new Set([...(own === null ? [] : [own]), ...(linked.get(item.id) ?? [])])];
       const other =
-        item.segment !== null && item.layoutVersion !== shownVersion
+        item.segment !== null && !shown
           ? ` <a class="other" href="${esc(otherHref(item.segment))}">розмітка v${String(item.layoutVersion)}</a>`
           : "";
       const attrs = `${own === null ? "" : ` data-own="${num(own)}"`}${segs.length === 0 ? "" : ` data-segs="${segs.join(" ")}"`}`;
@@ -672,13 +735,13 @@ export function scanPage(data: ScanPageData): string {
     <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; Ctrl + колесо — масштаб; клік по сегменту — вибір</span></div>`;
   const names = new Map(view.persons.map((p) => [p.id, p.label]));
   const linked = linkedSegments(view);
-  const shownVersion = view.layout?.version ?? null;
+  const shownVersions = view.shown.map((l) => l.version);
   const otherHref = (segment: number): string => scanHref(caseName, view.scan.id, segment);
   const persons = entityList(
     view.persons,
     (id) => personLink(caseName, { id, label: names.get(id) ?? `людина ${num(id)}` }),
     linked.persons,
-    shownVersion,
+    shownVersions,
     otherHref,
     "Людей на цьому скані не прочитано.",
   );
@@ -690,7 +753,7 @@ export function scanPage(data: ScanPageData): string {
       return event === undefined ? num(id) : eventLink(caseName, event);
     },
     linked.events,
-    shownVersion,
+    shownVersions,
     otherHref,
     "Подій на цьому скані не прочитано.",
   );
@@ -709,7 +772,7 @@ export function scanPage(data: ScanPageData): string {
     <div class="g-scan">
       <div>${failed}${viewport}</div>
       <aside class="g-scan-side">
-        ${view.layout === null ? "" : `<div class="g-layers">${layers}</div>`}
+        ${view.shown.length === 0 ? "" : `<div class="g-layers">${layers}</div>`}
         <h2>Транскрипція</h2>${transcription(caseName, view, names)}
         <h2>Люди</h2>${persons}
         <h2>Події</h2>${events}

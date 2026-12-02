@@ -171,3 +171,85 @@ export function fillMarkupCase(db: DatabaseSync, surname = "Ковальчук")
     place: id(db, "select id from place where name = 'Хворостів'"),
   };
 }
+
+export interface TwoReadings {
+  readonly scan: number;
+  /** The person read by the first run (record on lines 1–2) and by the second (line 3). */
+  readonly first: number;
+  readonly second: number;
+  /** The line of the first reading with text. */
+  readonly firstLine: number;
+}
+
+/**
+ * Scan `n_4`: a model layout of three lines read by two runs, as a case read in parts — the first
+ * run reads a birth on lines 1–2 (reading layout 2), the second a death on line 3 (layout 3).
+ */
+export function readTwice(db: DatabaseSync): TwoReadings {
+  db.prepare("insert into scan (name, url, width, height) values ('n_4', 'local', 600, 800)").run();
+  const scan = id(db, "select id from scan where name = 'n_4'");
+  writeModelLayout(db, {
+    scanId: scan,
+    md5: MD5,
+    width: 600,
+    height: 800,
+    createdAt: AT,
+    result: {
+      tool: "fictional-seg 1",
+      segments: [0.25, 0.5, 0.75].map((y, i) => ({
+        key: `s${String(i + 1)}`,
+        kind: "line" as const,
+        parentKey: null,
+        ord: i + 1,
+        polygon: rect(0.1, y, 0.9, y + 0.04),
+      })),
+    },
+  });
+  const [a, b, c] = modelLines(db, "n_4").map((line) => line.id);
+  if (a === undefined || b === undefined || c === undefined) throw new Error("no model lines");
+  const first = startRun(db, { startedAt: "2026-12-02T09:00:00Z", model: "fictional-model" });
+  ingestReading(db, first, {
+    scan: "n_4",
+    year: 1874,
+    lines: [
+      { key: "a", segment: a, text: "Родился Олекса сынъ Дениса Вигаданого" },
+      { key: "b", segment: b, text: "Восприемница Ксенія Вигадана" },
+    ],
+    events: [
+      {
+        key: "e1",
+        type: "birth",
+        date: "1874",
+        lines: ["a", "b"],
+        members: [
+          { key: "child", main: true, gender: "male", given: "Олекса", line: "a" },
+          { key: "godmother", gender: "female", given: "Ксенія", surname: "Вигадана", line: "b" },
+        ],
+        ties: [{ person: "godmother", other: "child", type: "godparent" }],
+      },
+    ],
+  });
+  const second = startRun(db, { startedAt: "2026-12-02T10:00:00Z", model: "fictional-model" });
+  ingestReading(db, second, {
+    scan: "n_4",
+    year: 1874,
+    lines: [{ key: "c", segment: c, text: "умеръ Тимофій Вигаданий" }],
+    events: [
+      {
+        key: "e2",
+        type: "death",
+        lines: ["c"],
+        members: [{ key: "dead", main: true, gender: "male", given: "Тимофій" }],
+      },
+    ],
+  });
+  return {
+    scan,
+    first: id(db, "select id from person where given = 'Олекса'"),
+    second: id(db, "select id from person where given = 'Тимофій'"),
+    firstLine: id(
+      db,
+      "select id from segment where text = 'Родился Олекса сынъ Дениса Вигаданого'",
+    ),
+  };
+}

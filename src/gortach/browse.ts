@@ -277,7 +277,9 @@ export interface EventRow {
   readonly id: number;
   readonly type: string;
   readonly year: number | null;
-  readonly date: string | null;
+  readonly dateFrom: string | null;
+  readonly dateTo: string | null;
+  readonly dateQual: string | null;
   readonly number: string | null;
   readonly place: string | null;
   readonly main: PersonRef | null;
@@ -290,6 +292,8 @@ const eventListRow = z.object({
   type: z.string(),
   year: z.number().nullable(),
   date_from: z.string().nullable(),
+  date_to: z.string().nullable(),
+  date_qual: z.string().nullable(),
   number: z.string().nullable(),
   place: z.string().nullable(),
   main_id: z.number().nullable(),
@@ -306,7 +310,7 @@ export function listEvents(db: DatabaseSync, page: number): Page<EventRow> {
   const rows = selectRows(
     db,
     eventListRow,
-    `select e.id, e.type, e.year, e.date_from, e.number, pl.name as place, m.id as main_id,
+    `select e.id, e.type, e.year, e.date_from, e.date_to, e.date_qual, e.number, pl.name as place, m.id as main_id,
             m.given, m.patronymic, m.surname, e.scan_id, s.name as scan_name
        from event e
        join scan s on s.id = e.scan_id
@@ -326,7 +330,9 @@ export function listEvents(db: DatabaseSync, page: number): Page<EventRow> {
       id: row.id,
       type: row.type,
       year: row.year,
-      date: row.date_from,
+      dateFrom: row.date_from,
+      dateTo: row.date_to,
+      dateQual: row.date_qual,
       number: row.number,
       place: row.place,
       main: row.main_id === null ? null : { id: row.main_id, label: personLabel(row) },
@@ -344,6 +350,8 @@ export interface TieRow {
   readonly type: string;
   readonly relation: string | null;
   readonly person: PersonRef;
+  /** The gender of `person`: the type of a tie is said of that person (a godmother, a godfather). */
+  readonly personGender: string | null;
   readonly other: PersonRef;
   readonly event: number | null;
   readonly scan: ScanRef;
@@ -360,6 +368,7 @@ const tieListRow = z.object({
   scan_id: z.number(),
   scan_name: z.string(),
   person_id: z.number(),
+  p_gender: z.string().nullable(),
   p_given: z.string().nullable(),
   p_patronymic: z.string().nullable(),
   p_surname: z.string().nullable(),
@@ -372,7 +381,7 @@ const tieListRow = z.object({
 const TIE_SELECT = `
   select t.id, t.type, t.relation, t.up, t.down, t.event_id, t.segment_id, t.scan_id,
          s.name as scan_name,
-         t.person_id, p.given as p_given, p.patronymic as p_patronymic, p.surname as p_surname,
+         t.person_id, p.gender as p_gender, p.given as p_given, p.patronymic as p_patronymic, p.surname as p_surname,
          t.other_id, o.given as o_given, o.patronymic as o_patronymic, o.surname as o_surname
     from tie t
     join scan s on s.id = t.scan_id
@@ -392,6 +401,7 @@ function toTieRow(row: z.infer<typeof tieListRow>): TieRow {
         surname: row.p_surname,
       }),
     },
+    personGender: row.p_gender,
     other: {
       id: row.other_id,
       label: personLabel({
@@ -546,6 +556,8 @@ export interface PersonTie {
   /** `person`: this person is `person_id` of the tie (the child of `child`); `other`: the other side. */
   readonly side: "person" | "other";
   readonly other: PersonRef;
+  /** The gender of the person the type is said of (`person_id` of the tie). */
+  readonly personGender: string | null;
   readonly event: number | null;
 }
 
@@ -626,6 +638,7 @@ export function personCard(db: DatabaseSync, id: number): PersonCard {
       relation: tie.relation,
       side,
       other: side === "person" ? shown.other : shown.person,
+      personGender: tie.p_gender,
       event: tie.event_id,
     };
   });
@@ -854,6 +867,8 @@ export interface SegmentView {
   } | null;
   readonly text: string | null;
   readonly links: readonly SegmentLink[];
+  /** The version of the layout the segment belongs to. */
+  readonly layoutVersion: number;
 }
 
 /** Where an entity read on the scan points: its segment and the version of that segment's layout. */
@@ -874,11 +889,14 @@ export interface ScanView {
     readonly height: number;
   };
   readonly layouts: readonly LayoutSummary[];
-  /** The layout shown; null when the scan has none. */
-  readonly layout: LayoutSummary | null;
-  /** The version the scan shows when none is asked for. */
-  readonly defaultVersion: number | null;
-  /** The segments of the layout shown, in reading order: a parent before its children. */
+  /**
+   * The layouts shown, by version: every `reading` layout together in the default view, else one
+   * layout; empty for a scan without layouts.
+   */
+  readonly shown: readonly LayoutSummary[];
+  /** Whether this is the default view (everything read on the scan), not one version asked for. */
+  readonly combined: boolean;
+  /** The segments shown, layout after layout, each in reading order: a parent before its children. */
   readonly segments: readonly SegmentView[];
   /** The segment asked for, when one was. */
   readonly selected: number | null;
@@ -889,15 +907,18 @@ export interface ScanView {
 const ORIGIN_RANK: Readonly<Record<LayoutOrigin, number>> = { reading: 0, model: 1, manual: 2 };
 
 /**
- * The layout a scan shows by default: the latest `reading`, else the latest `model`, else the
- * latest `manual`. Undefined for a scan without layouts.
+ * The layouts a scan shows by default, by version: every `reading` layout (everything read on the
+ * scan, run after run), else the latest `model`, else the latest `manual`; none without layouts.
  */
-export function defaultLayout<
+export function defaultLayouts<
   T extends { readonly version: number; readonly origin: LayoutOrigin },
->(layouts: readonly T[]): T | undefined {
-  return layouts.toSorted(
+>(layouts: readonly T[]): T[] {
+  const readings = layouts.filter((l) => l.origin === "reading");
+  if (readings.length > 0) return readings.toSorted((a, b) => a.version - b.version);
+  const latest = layouts.toSorted(
     (a, b) => ORIGIN_RANK[a.origin] - ORIGIN_RANK[b.origin] || b.version - a.version,
   )[0];
+  return latest === undefined ? [] : [latest];
 }
 
 export interface ScanQuery {
@@ -962,7 +983,7 @@ function segmentLinks(db: DatabaseSync, layoutId: number): Map<number, SegmentLi
   return links;
 }
 
-function layoutSegments(db: DatabaseSync, layoutId: number): SegmentView[] {
+function layoutSegments(db: DatabaseSync, layoutId: number, version: number): SegmentView[] {
   const rows = selectRows(
     db,
     z.object({
@@ -1006,6 +1027,7 @@ function layoutSegments(db: DatabaseSync, layoutId: number): SegmentView[] {
             : { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 },
         text: r.text,
         links: links.get(r.id) ?? [],
+        layoutVersion: version,
       });
       walk(r.id, depth + 1);
     }
@@ -1079,26 +1101,32 @@ export function scanView(db: DatabaseSync, scanId: number, query: ScanQuery = {}
   )[0];
   if (scan === undefined) throw new NotInBank();
   const layouts = scanLayouts(db, scanId);
-  const fallback = defaultLayout(layouts);
-  let layout: LayoutSummary | undefined;
+  const fallback = defaultLayouts(layouts);
+  let shown: readonly LayoutSummary[] = fallback;
+  let combined = true;
   let selected: number | null = null;
   if (query.segment !== undefined) {
     const segment = segmentRow(db, query.segment);
-    layout = segment === undefined ? undefined : layouts.find((l) => l.id === segment.layout_id);
-    if (layout === undefined) throw new NotInBank();
+    const own = segment === undefined ? undefined : layouts.find((l) => l.id === segment.layout_id);
+    if (own === undefined) throw new NotInBank();
+    // A segment of the default view is selected there; one of another layout opens that layout.
+    if (!fallback.includes(own)) {
+      shown = [own];
+      combined = false;
+    }
     selected = query.segment;
   } else if (query.version !== undefined) {
-    layout = layouts.find((l) => l.version === query.version);
-    if (layout === undefined) throw new NotInBank();
-  } else {
-    layout = fallback;
+    const one = layouts.find((l) => l.version === query.version);
+    if (one === undefined) throw new NotInBank();
+    shown = [one];
+    combined = false;
   }
   return {
     scan,
     layouts,
-    layout: layout ?? null,
-    defaultVersion: fallback?.version ?? null,
-    segments: layout === undefined ? [] : layoutSegments(db, layout.id),
+    shown,
+    combined,
+    segments: shown.flatMap((layout) => layoutSegments(db, layout.id, layout.version)),
     selected,
     ...scanEntities(db, scanId),
   };
@@ -1121,8 +1149,8 @@ export function scanImage(
 }
 
 /**
- * Of the given segments, those in the layout their scan shows by default. Search hits of other
- * layouts repeat the text of a newer reading and are left out.
+ * Of the given segments, those the default view of their scan shows (see {@link defaultLayouts}):
+ * a hit elsewhere would lead to a segment the scan page does not show.
  */
 export function shownSegments(db: DatabaseSync, segmentIds: readonly number[]): Set<number> {
   if (segmentIds.length === 0) return new Set();
@@ -1133,10 +1161,10 @@ export function shownSegments(db: DatabaseSync, segmentIds: readonly number[]): 
       where g.id in (${placeholders(segmentIds)})`,
     segmentIds,
   );
-  const shown = new Map<number, number | undefined>();
+  const shown = new Set<number>();
   for (const scan of new Set(rows.map((r) => r.scan_id))) {
     const layouts = selectRows(db, layoutRow, "select * from layout where scan_id = ?", [scan]);
-    shown.set(scan, defaultLayout(layouts)?.id);
+    for (const layout of defaultLayouts(layouts)) shown.add(layout.id);
   }
-  return new Set(rows.filter((r) => shown.get(r.scan_id) === r.layout_id).map((r) => r.id));
+  return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }

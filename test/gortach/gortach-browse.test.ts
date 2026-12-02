@@ -9,7 +9,7 @@ import { startGortach, type Gortach } from "../../src/gortach/server.ts";
 import { openCaseDb } from "../../src/indexing/db.ts";
 import { diskIndexStore } from "../../src/search/fs.ts";
 import { folderCatalog } from "../../src/workspace/fs.ts";
-import { fillMarkupCase, type MarkupCase } from "./browse-fixture.ts";
+import { fillMarkupCase, readTwice, type MarkupCase, type TwoReadings } from "./browse-fixture.ts";
 
 const A = "ДАЖО-1-1-1";
 const B = "ДАЖО-1-1-2";
@@ -19,6 +19,7 @@ let root: string;
 let server: Gortach;
 let base: string;
 let ids: MarkupCase;
+let two: TwoReadings;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "gortach-browse-"));
@@ -26,6 +27,7 @@ beforeAll(async () => {
     mkdirSync(join(root, key), { recursive: true });
     const db = openCaseDb(join(root, key, "case.sqlite"));
     ids = fillMarkupCase(db, key === A ? "Ковальчук" : "Ковальчукъ");
+    if (key === A) two = readTwice(db);
     db.close();
   }
   mkdirSync(join(root, EMPTY));
@@ -165,6 +167,53 @@ describe("a scan with its markup", () => {
   });
 });
 
+describe("a scan read by two runs", () => {
+  it("shows every reading by default, and each version alone on request", async () => {
+    const html = await page(at(A, `/scans/${String(two.scan)}`));
+    expect(html).toContain("усе прочитане (v2 + v3) · типова");
+    expect(html).toContain("читання v2");
+    expect(html).toContain("читання v3");
+    expect(html).toContain(">Родился Олекса сынъ Дениса Вигаданого");
+    expect(html).toContain(">умеръ Тимофій Вигаданий");
+    // Both runs' persons point to segments shown: none is marked with another layout.
+    expect(html).not.toContain("розмітка v2");
+    expect(html).toMatch(/data-own="\d+" data-segs="[^"]*"><a [^>]*>Олекса</u);
+    const third = await page(at(A, `/scans/${String(two.scan)}?layout=3`));
+    expect(third).not.toContain(">Родился Олекса");
+    expect(third).toContain("розмітка v2");
+  });
+
+  it("finds a line of the first reading and leads to the view of all readings", async () => {
+    const html = await page(`${base}/search?q=Олекса&kind=segment&case=${encodeURIComponent(A)}`);
+    expect(html).toContain(`/scans/${String(two.scan)}?seg=${String(two.firstLine)}"`);
+    const scan = await page(at(A, `/scans/${String(two.scan)}?seg=${String(two.firstLine)}`));
+    expect(scan).toContain(`data-sel="${String(two.firstLine)}"`);
+    expect(scan).toContain(">умеръ Тимофій Вигаданий");
+  });
+});
+
+describe("labels", () => {
+  it("names a godmother «хрещена» and a tie on a person card without declension", async () => {
+    const godmother = await page(at(A, `/ties`));
+    expect(godmother).toContain(">хрещена<");
+    const card = await page(at(A, `/persons/${String(ids.persons.child)}`));
+    expect(card).not.toContain(" для ");
+    expect(card).toMatch(/Марія — <a [^>]*>дитина<\/a> — <a [^>]*>Іван Ковальчук<\/a>/u);
+    expect(card).toMatch(/<a [^>]*>Гнат Коваль<\/a> — <a [^>]*>хрещений<\/a> — Марія/u);
+  });
+
+  it("shows a date as it is written: a year as the year, without «exact»", async () => {
+    const events = await page(at(A, "/events"));
+    expect(events).toContain("<td>1874</td>");
+    expect(events).toContain("<td>1862-03-04</td>");
+    const birth = await page(at(A, `/persons/${String(two.first)}`));
+    expect(birth).toContain("народження, 1874");
+    const card = await page(at(A, `/events/${String(ids.events.baptism)}`));
+    expect(card).not.toContain("exact");
+    expect(card).toContain("<dd>1862-03-04</dd>");
+  });
+});
+
 describe("search", () => {
   it("finds a Cyrillic surname in Latin letters in every case, with the card and the place", async () => {
     const html = await page(`${base}/search?q=Kowalczuk&kind=person`);
@@ -192,7 +241,8 @@ describe("search", () => {
     await page(`${base}/search?q=Ковальчук&case=${encodeURIComponent(A)}`);
     const fix = await fetch(at(A, "/doubts/1/fix"), {
       method: "POST",
-      body: new URLSearchParams({ value: "Ковальський" }),
+      // The case has three runs (two read scan n_4): the doubt is of run 1.
+      body: new URLSearchParams({ value: "Ковальський", run: "1" }),
       redirect: "manual",
     });
     expect(fix.status).toBe(303);
