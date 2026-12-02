@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   external_exports
-} from "./chunk-CRSMNZ72.mjs";
+} from "./chunk-DPMAV2L7.mjs";
 
 // src/dictionary/fs.ts
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

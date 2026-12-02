@@ -2,10 +2,61 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   selectRows
-} from "./chunk-4BHDBNV4.mjs";
+} from "./chunk-MO7PCADM.mjs";
 import {
   external_exports
-} from "./chunk-CRSMNZ72.mjs";
+} from "./chunk-DPMAV2L7.mjs";
+
+// src/indexing/enums.ts
+var EVENT_TYPES = [
+  "birth",
+  "baptism",
+  "marriage",
+  "banns",
+  "divorce",
+  "death",
+  "burial",
+  "census",
+  "confession",
+  "residence",
+  "occupation",
+  "military",
+  "emigration",
+  "education",
+  "property"
+];
+var TIE_TYPES = [
+  "child",
+  "spouse",
+  "godparent",
+  "friend",
+  "witness",
+  "officiant",
+  "midwife",
+  "informant",
+  "mentioned",
+  "kin",
+  "relative"
+];
+var DATE_QUALS = ["exact", "calculated", "estimated", "about"];
+var GENDERS = ["male", "female"];
+var PLACE_TYPES = [
+  "country",
+  "region",
+  "district",
+  "volost",
+  "parish",
+  "settlement",
+  "colony",
+  "hamlet",
+  "church",
+  "cemetery",
+  "street",
+  "building"
+];
+var BOX_ORIGINS = ["crop", "htr_line", "manual"];
+var DOUBT_ELEMENTS = ["surname", "given", "patronymic", "place"];
+var REVIEW_STATUSES = ["open", "confirmed", "fixed", "unknown"];
 
 // src/indexing/run.ts
 function startRun(db, info) {
@@ -83,57 +134,6 @@ function writeRunErrorRate(db, runId, rate) {
 function readRunErrorRate(db, runId) {
   return errorRateOf(loadRun(db, runId));
 }
-
-// src/indexing/enums.ts
-var EVENT_TYPES = [
-  "birth",
-  "baptism",
-  "marriage",
-  "banns",
-  "divorce",
-  "death",
-  "burial",
-  "census",
-  "confession",
-  "residence",
-  "occupation",
-  "military",
-  "emigration",
-  "education",
-  "property"
-];
-var TIE_TYPES = [
-  "child",
-  "spouse",
-  "godparent",
-  "friend",
-  "witness",
-  "officiant",
-  "midwife",
-  "informant",
-  "mentioned",
-  "kin",
-  "relative"
-];
-var DATE_QUALS = ["exact", "calculated", "estimated", "about"];
-var GENDERS = ["male", "female"];
-var PLACE_TYPES = [
-  "country",
-  "region",
-  "district",
-  "volost",
-  "parish",
-  "settlement",
-  "colony",
-  "hamlet",
-  "church",
-  "cemetery",
-  "street",
-  "building"
-];
-var BOX_ORIGINS = ["crop", "htr_line", "manual"];
-var DOUBT_ELEMENTS = ["surname", "given", "patronymic", "place"];
-var REVIEW_STATUSES = ["open", "confirmed", "fixed", "unknown"];
 
 export {
   EVENT_TYPES,

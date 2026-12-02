@@ -18,54 +18,49 @@ license: Apache-2.0
 - **Гортач** — локальний веб для перегляду банки: сумніви, вибірка, відсоток помилок.
 - **криниця** — база Grapa, куди банки заливають; Іменник у неї не пише.
 
-## Що прочитати
-| Задача | Документ |
+## Шлях від справи до банки: що прочитати на якому кроці
+| Крок | Документ |
 |---|---|
-| прочитати скани справи в банку (головне) | [references/workflow.md](references/workflow.md) |
-| тип документа: будова сторінки, колонки, пастки — **перед** читанням нового типу | [references/document-types/](references/document-types/README.md) |
-| переглянути банку, виміряти помилки | [references/review.md](references/review.md) |
-| скачати скани з FamilySearch | [references/familysearch-scans.md](references/familysearch-scans.md) |
-| дерево FamilySearch у банку | [references/familysearch-tree.md](references/familysearch-tree.md) |
-| запакувати банку, надіслати її в Предок, подивитись юніти | [references/submit.md](references/submit.md) |
-| скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
+| 0. Де працюємо, хто індексує (автор у кожному прогоні) | [references/workspace.md](references/workspace.md) |
+| 1. Скани: скачати з FamilySearch (за потреби) | [references/familysearch-scans.md](references/familysearch-scans.md) |
+| 2. Розмітка рядків моделлю (необов'язково) | [references/markup.md](references/markup.md) |
+| 3. Словники Предка для справи (необов'язково, потрібен вхід) | [references/dictionaries.md](references/dictionaries.md) |
+| 4. Читання й запис у банку (головне) | [references/workflow.md](references/workflow.md) |
+| — тип документа: будова сторінки, колонки, пастки — **перед** читанням нового типу | [references/document-types/](references/document-types/README.md) |
+| — дерево FamilySearch у банку (замість сканів) | [references/familysearch-tree.md](references/familysearch-tree.md) |
+| — скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
+| 5. Перегляд людиною: сумніви, вибірка, відсоток помилок | [references/review.md](references/review.md) |
+| 6. Пошук у справах | [references/search.md](references/search.md) |
+| 7. Вхід у Предок, надсилання банки, юніти | [references/predok-login.md](references/predok-login.md), [references/submit.md](references/submit.md) |
+| Що працює без Предка, а що ні | [references/offline.md](references/offline.md) |
 
-## Робоча тека
-Іменник запускають із **робочої теки** — теки з `imennyk.yaml` ([зразок](assets/workspace.sample.yaml)): автор внеску, тека справ (`cases/`, у ній `<архів>-<шифр>/case.sqlite`) і тека сирих сканів поза git (`raw/<архів>-<шифр>/`). Інструменти знаходять її самі (найближча тека вгору з `imennyk.yaml`, або `--workspace <тека>`, або `$IMENNYK_WORKSPACE`), і тоді справу задають ключем: `indexing.mjs init ДАЖО-1-74-406`. Шлях до теки справи (`./ДАЖО-1-74-406`) працює, як раніше.
-- Немає робочої теки — запропонувати людині створити: `node <скіл>/scripts/workspace.mjs init [тека]`; підпис автора переноситься з `operator.yaml` дослівно.
-- `workspace.mjs show` — теки, автор і справи; `workspace.mjs case <ключ> --create` — шляхи справи; `workspace.mjs key <архів> <шифр>` — ключ. Усі команди мають `--help` і `--json`.
-- Токенів і паролів у робочій теці немає.
-
-## Перед першим прогоном: хто індексує
-Кожен прогін записує автора індексування — того, хто запускає Іменник. У робочій теці це `contributor.credit` з `imennyk.yaml`; без неї — локальний файл, один на людину (`~/.config/imennyk/operator.yaml`, або `$XDG_CONFIG_HOME/imennyk/`, або файл з `$IMENNYK_OPERATOR`).
-1. `node <скіл>/scripts/indexing.mjs operator` — друкує автора; код виходу 3 — ще не налаштовано.
-2. Не налаштовано — **спитати людину**, як її підписати: ім'я і, за бажанням, посилання чи пошту. Не вигадувати й не брати з git чи облікового запису.
-3. Записати відповідь одним рядком Markdown: `node <скіл>/scripts/indexing.mjs operator --set "[Ім'я Прізвище](mailto:пошта)"` (або просто ім'я, або `[Ім'я](https://…)`). У робочій теці підпис іде в `imennyk.yaml`.
-
-`run-start` і `familysearch-tree.mjs ingest` без автора відмовляють з цим самим поясненням.
+**Предок необов'язковий.** Без входу й мережі працюють кроки 0–6: справа індексується, переглядається й шукається без жодного знімка словника. Предок потрібен лише для словників, надсилання й юнітів — [references/offline.md](references/offline.md).
 
 ## Скрипти
-| Скрипт | Що |
-|---|---|
-| `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека |
-| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `hints`, `ingest`, `compact`, `source`, `sample`, `run-report`, `merge`, `dump`; `<справа>` — тека справи або ключ справи робочої теки |
-| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач; без `--root` — справи робочої теки |
-| `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку |
-| `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина; `logout` відкликає дозвіл на сервері, коли може |
-| `node <скіл>/scripts/imennyk.mjs <pack\|submit\|units> …` | `pack <справа>` — перевірити банку й зібрати пакет; `submit <пакет>` — надіслати в Предок (умови показує людині); `units` — стан юнітів і внески; [references/submit.md](references/submit.md) |
-| `node <скіл>/scripts/imennyk.mjs dictionary <pull\|list> <справа> …` | знімки словників Предка для справи: `pull <справа> <P…>` — прізвища, місця й справи місця (безкоштовно, але не більше 20 нових пар на добу, далі код 5); `list` — що є; [references/workflow.md](references/workflow.md#звірка-з-криницею-перед-читанням) |
-| `node <скіл>/scripts/search.mjs <build\|status\|find\|remove> …` | пошук у справах: люди (і за варіантом написання кирилицею чи латинкою), місця, події, рядки транскрипції; `find <слова…>` без справ шукає в усіх справах робочої теки й спершу добудовує застарілі індекси; індекс лежить у `<тека справи>/.index/` і відбудовується з банки |
-| `node <скіл>/scripts/markup.mjs <run\|lines\|crop> <справа> …` | розмітка моделлю: рядки сканів справи в банку (`run`), рядки скана з id для читання (`lines`, без пакетів), вирізка сегмента в JPEG (`crop`); модель іде зі скілом (`assets/blla.onnx`); потрібні ще `onnxruntime-node` і `sharp` у теці середовища — без них скрипт друкує, яку команду виконати |
-| `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) |
-| `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick |
+Кожна можливість — команда зі `--help`; усі, що друкують результат, мають `--json` (один об'єкт JSON на stdout). Скрипт без аргументів чи з `--help` друкує, як ним користуватися. `<справа>` — ключ справи робочої теки або тека справи. Усі скрипти потребують лише Node.js 24 або новішого; розмітці потрібні ще два пакети ([references/markup.md](references/markup.md)).
 
-Скрипт без аргументів друкує, як ним користуватися.
+| Скрипт | Що | Документ |
+|---|---|---|
+| `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека, шляхи й ключі справ | [workspace.md](references/workspace.md) |
+| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `sample`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
+| `node <скіл>/scripts/markup.mjs <run\|lines\|crop> <справа> …` | рядки сканів моделлю; рядки скана з id для читання; вирізка сегмента | [markup.md](references/markup.md) |
+| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач — локальний веб для перегляду банки; довготривалий сервер, `--json` не має | [review.md](references/review.md) |
+| `node <скіл>/scripts/search.mjs <build\|status\|find\|remove> …` | пошук у справах | [search.md](references/search.md) |
+| `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина | [predok-login.md](references/predok-login.md) |
+| `node <скіл>/scripts/imennyk.mjs dictionary <pull\|list> <справа> …` | знімки словників Предка для справи | [dictionaries.md](references/dictionaries.md) |
+| `node <скіл>/scripts/imennyk.mjs <pack\|submit\|units> …` | пакет банки, надсилання в Предок, юніти | [submit.md](references/submit.md) |
+| `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку | [familysearch-tree.md](references/familysearch-tree.md) |
+| `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) | [workflow.md](references/workflow.md) |
+| `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick | [familysearch-scans.md](references/familysearch-scans.md) |
 
 ## Правила
 - **Агент не пише SQL.** Читання скана — JSON (або компактна нотація сповідки), який перевіряє й пише `indexing.mjs ingest`. Помилку схеми виправляють у читанні, а не обходять.
 - **Читати зі скана**, збільшеними фрагментами; нічого не домислювати; написання — як у документі.
 - **Сумнів — лише про слово**, з варіантами; у полях імен — найімовірніший повний варіант, без `?` і `…`.
 - **Розмічений скан — читання з розміткою:** подія вказує на запис із рядків моделі, особа — на свій рядок, ім'я з боксом — на слово ([workflow.md](references/workflow.md#читання-з-розміткою)).
-- **Словники — лише свої для справи.** Словник справи — у банці; під ним — знімки Предка в теці справи (`dictionaries/`), якщо їх узяли; глобальних словників немає. Підказки — `indexing.mjs hints`; слово справи перекриває слово знімка.
+- **Словники — лише свої для справи.** Словник справи — у банці; під ним — знімки Предка в теці справи, якщо їх узяли ([dictionaries.md](references/dictionaries.md)); глобальних словників немає. Слово справи перекриває слово знімка.
+- **Автор у кожному прогоні.** `indexing.mjs operator` ще не налаштовано (код 3) — спитай людину, як її підписати; не вигадуй ([workspace.md](references/workspace.md#хто-індексує)).
 - **З дерев живих не пишемо.** Особа, про яку невідомо, чи вона жива, у банку не потрапляє й називається у звіті.
-- **Банки й скани справжніх справ** містять імена людей: вони лежать у теці справ користувача, а не в публічних репозиторіях.
-- **Автор у кожному прогоні.** Зразки — [assets/workspace.sample.yaml](assets/workspace.sample.yaml) (робоча тека) і [assets/operator.sample.yaml](assets/operator.sample.yaml) (файл автора без робочої теки).
+- **Банки й скани справжніх справ** містять імена людей: вони лежать у теках користувача, а не в публічних репозиторіях.
+- **Предок: слова сервера, не пам'ять скіла.** Версії банки, пороги вибірки, межі словників і юніти агент бере з відповіді команди чи сервера. Відмову за юнітами (код 4) і межу словників (код 5) не повторюй і не обходь — поясни людині за відповіддю. Юнітів за внески скіл не обіцяє. Токени й паролі не читай і не проси: вхід робить людина.
+- **Предок ще не приймає банки Іменника цієї версії** (`pack` відмовляє з причиною `version`): поясни це людині й продовжуй працювати з банкою без надсилання — [submit.md](references/submit.md).

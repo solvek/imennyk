@@ -5,9 +5,9 @@
 ## Що де
 | Де | Для кого | Що |
 |---|---|---|
-| `skills/imennyk/SKILL.md` | агент | вхід скіла: терміни, автор індексування, що читати, скрипти, правила |
-| `skills/imennyk/references/` | агент | порядок читання (`workflow.md`), типи документів, Гортач, FamilySearch, довідка для читання |
-| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`, `markup`) і спільні chunk-и; міграції банки поруч |
+| `skills/imennyk/SKILL.md` | агент | короткий вхід: терміни, що прочитати на якому кроці, таблиця скриптів, правила |
+| `skills/imennyk/references/` | агент | по файлу на тему: `workspace.md`, `predok-login.md`, `dictionaries.md`, `markup.md`, `workflow.md` (читання), `review.md` (Гортач), `search.md`, `submit.md` (надсилання й юніти), `offline.md` (робота без Предка), FamilySearch, типи документів, довідка для читання |
+| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`, `markup`, `search`) і спільні chunk-и; міграції банки поруч |
 | `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Grapa як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
 | `skills/imennyk/assets/` | людина, `markup.mjs` | зразки `imennyk.yaml` (робоча тека) і `operator.yaml`; модель розмітки `blla.onnx` з описом походження (`blla.onnx.md`) |
 | `.claude-plugin/` | Claude Code | `plugin.json` і `marketplace.json`: репозиторій — маркетплейс з одним плугіном `imennyk` |
@@ -17,7 +17,7 @@
 ```bash
 pnpm build:skill
 ```
-`src/skill/build.ts` збирає esbuild-ом шість CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
+`src/skill/build.ts` збирає esbuild-ом сім CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
 
 `sharp` і `onnxruntime-node` у збірку не входять (нативний код однієї платформи, десятки мегабайтів): їх потребує лише розмітка, і `markup.mjs` бере їх із теки середовища, яку людина ставить однією командою `npm install --prefix …` ([markup.md](markup.md)). Решта скриптів і довідка `markup.mjs` працюють без них.
 
@@ -31,6 +31,9 @@ pnpm build:skill
 
 ## Автор індексування
 Кожен прогін пише в банку автора (`run.operator`): у робочій теці — `contributor.credit` з `imennyk.yaml`, інакше рядок Markdown з `operator.yaml` людини, що запускає Іменник. Файл локальний, поза справами: `$IMENNYK_OPERATOR`, інакше `$XDG_CONFIG_HOME/imennyk/operator.yaml`, інакше `~/.config/imennyk/operator.yaml`. Коли підпису немає ніде, `run-start` і `familysearch-tree ingest` відмовляють з поясненням, а агент питає людину й пише відповідь `indexing operator --set "<підпис>"` (у робочій теці — в `imennyk.yaml`). Правила — `src/credits/operator.ts`.
+
+## Кожна можливість — команда
+Власного MCP-сервера в Іменнику немає: кожна можливість — команда CLI з `--help`, `--json` (на stdout один об'єкт JSON) і кодами виходу; скіл — один зі споживачів. Нову команду додають як функцію `run<Назва>(argv, io)` у `src/<модуль>/command.ts`, а `cli.ts` лише передає їй процес. Тест `test/skill/commands.test.ts` обходить команди всіх CLI в одному процесі й перевіряє: `--help` є в кожної, `--json` — у кожної, що друкує результат (виняток — довготривалі `gortach` і `read`, причина записана в тесті), кожну команду скрипта, що йде зі скілом, названо в `SKILL.md` чи `references/`, а скіл не називає команд, яких немає. Окремі тести скіла: посилання не виходять за теку скіла, у тексті немає слова «бали» й чисел юнітів чи меж Предка (їх бере з відповіді сервера агент, не з пам'яті скіла).
 
 ## Встановлення
 Claude Code:

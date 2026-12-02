@@ -2,27 +2,27 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-JFXVD6LH.mjs";
+} from "./chunk-HXRM2XPA.mjs";
 import {
   runSummary,
   startRun
-} from "./chunk-FDYHXAPY.mjs";
+} from "./chunk-U5EHR3VG.mjs";
 import {
   caseSnapshotStore,
   ddbNumber,
   parseSnapshot,
   pullIndex
-} from "./chunk-ZOUGF6TV.mjs";
+} from "./chunk-YVG7N32F.mjs";
 import {
   creditPath,
   readOperator,
   requireOperator,
   writeOperator
-} from "./chunk-O56SWXWH.mjs";
+} from "./chunk-GY5RVXHO.mjs";
 import {
   markupPlacer,
   modelLines
-} from "./chunk-5JPA3FUD.mjs";
+} from "./chunk-FOFAIZNR.mjs";
 import {
   layoutOriginOf,
   rectShape
@@ -31,20 +31,23 @@ import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-4BHDBNV4.mjs";
+} from "./chunk-MO7PCADM.mjs";
 import {
   __toESM,
   external_exports,
   localCase,
   localWorkspace,
+  processPlace,
   require_dist
-} from "./chunk-CRSMNZ72.mjs";
+} from "./chunk-DPMAV2L7.mjs";
 
 // src/indexing/cli.ts
-var import_yaml = __toESM(require_dist(), 1);
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+
+// src/indexing/command.ts
+var import_yaml = __toESM(require_dist(), 1);
 import { parseArgs } from "node:util";
+import { readFileSync } from "node:fs";
 
 // src/read/dictionary.ts
 function foldName(value) {
@@ -1509,7 +1512,7 @@ function addScans(db, input) {
   });
 }
 
-// src/indexing/cli.ts
+// src/indexing/command.ts
 var USAGE = `usage: indexing <command> <case> [options]
   <case> is a case folder, or the key <archive>-<call number> of a case of the workspace
   (--workspace DIR, IMENNYK_WORKSPACE, or the nearest folder above with imennyk.yaml)
@@ -1529,25 +1532,54 @@ var USAGE = `usage: indexing <command> <case> [options]
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
   merge <source case>                 add the bank of another case to this one (scans must differ)
-  dump <file.sqlite>                  text dump for git diff (the first argument is the file)`;
+  dump <file.sqlite>                  text dump for git diff (the first argument is the file)
+every command takes -h, --help; every command but dump takes --json (one JSON object on stdout)
+exit codes: 0 done, 1 error or unknown command, 3 operator not set up yet (operator)`;
+var COMMAND_HELP = {
+  operator: `usage: indexing operator [--set CREDIT] [--workspace DIR] [--json]
+  Prints who runs the indexing; exit code 3 when it is not set up yet. --set writes the credit:
+  one line of Markdown, in a workspace into contributor.credit of imennyk.yaml.`,
+  init: `usage: indexing init <case> [--workspace DIR] [--json]
+  Creates the case database (case.sqlite), or brings an existing one to the current schema.`,
+  scans: `usage: indexing scans <case> <scans.json> [--workspace DIR] [--json]
+  Adds scans from a file: [{name, url, width, height, md5?}].`,
+  "run-start": `usage: indexing run-start <case> --model M [--session S] [--effort E] [--sha SHA] [--note N] [--json]
+  Starts a run and prints its id. Needs the operator (see \`indexing operator\`).`,
+  ingest: `usage: indexing ingest <case> <run id> <reading.json> [--json]
+  Validates and writes the reading of one scan; prints what was written (JSON).`,
+  sample: `usage: indexing sample <case> <run id> [--json]
+  Builds, once per run, the sample of its surname places.`,
+  hints: `usage: indexing hints <case> [--kind given|patronymic|surname] [--json]
+  Prints the dictionary and the names already read in the case (with --json: {"hints": text}).`,
+  source: `usage: indexing source <case> <S\u2026> [--json]
+  Adds a source of the dictionary snapshots of the case to the bank; prints its local id (JSON).`,
+  "run-report": `usage: indexing run-report <case> <run id> [--json]
+  Prints what the bank says about the run: counts, sample, error rate (YAML; with --json, JSON).`,
+  households: `usage: indexing households <case> [--json]
+  Gives a household to the persons of an old bank that has none.`,
+  compact: `usage: indexing compact <case> <run id> <file> [--json]
+  Reads a scan from the compact notation and ingests it; prints {summary, result} (JSON).`,
+  merge: `usage: indexing merge <case> <source case> [--json]
+  Adds the bank of another case to this one (scans must differ).`,
+  dump: `usage: indexing dump <file.sqlite> [--help]
+  Prints the text dump of a bank for git diff. It has no --json: the dump is the output.`
+};
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
 }
-function procedureSha() {
-  try {
-    const sha = execFileSync(
-      "git",
-      ["log", "-1", "--format=%H", "--", ":/skills/imennyk/references/workflow.md"],
-      { encoding: "utf8", cwd: import.meta.dirname, stdio: ["ignore", "pipe", "ignore"] }
-    ).trim();
-    return sha === "" ? void 0 : sha;
-  } catch {
-    return void 0;
-  }
+function requireArg(value, name) {
+  if (value === void 0) throw new Error(`missing ${name}`);
+  return value;
 }
-function main(argv) {
+function runIdOf(value) {
+  const id = Number(requireArg(value, "run id"));
+  if (!Number.isInteger(id) || id < 1)
+    throw new Error(`run id must be a whole number: ${String(value)}`);
+  return id;
+}
+function main(argv, io) {
   const { positionals, values } = parseArgs({
-    args: argv,
+    args: [...argv],
     allowPositionals: true,
     options: {
       model: { type: "string" },
@@ -1557,54 +1589,76 @@ function main(argv) {
       note: { type: "string" },
       kind: { type: "string" },
       set: { type: "string" },
-      workspace: { type: "string" }
+      workspace: { type: "string" },
+      help: { type: "boolean", short: "h" },
+      json: { type: "boolean" }
     }
   });
-  const workspace = () => localWorkspace(values.workspace);
   const [command, caseDir, arg] = positionals;
+  if (values.help === true) {
+    const help = command === void 0 ? void 0 : COMMAND_HELP[command];
+    io.stdout(`${help ?? USAGE}
+`);
+    return 0;
+  }
+  const json = values.json === true;
+  const print = (text, data) => {
+    io.stdout(json ? `${JSON.stringify(data)}
+` : text);
+  };
+  const workspace = () => localWorkspace(values.workspace, io);
   if (command === "operator") {
     const here2 = workspace();
     if (values.set !== void 0) {
-      console.log(`operator written to ${writeOperator(values.set, here2)}`);
-      return;
+      const path = writeOperator(values.set, here2, io);
+      print(`operator written to ${path}
+`, { written: path });
+      return 0;
     }
-    const credit = readOperator(here2);
+    const credit = readOperator(here2, io);
     if (credit === void 0) {
-      console.log(`not set up: ${creditPath(here2)}`);
-      process.exitCode = 3;
-      return;
+      const path = creditPath(here2, io);
+      print(`not set up: ${path}
+`, { credit: null, path });
+      return 3;
     }
-    console.log(credit);
-    return;
+    print(`${credit}
+`, { credit });
+    return 0;
   }
   if (command === void 0 || caseDir === void 0) {
-    console.log(USAGE);
-    process.exitCode = 1;
-    return;
+    io.stdout(`${USAGE}
+`);
+    return 1;
   }
   if (command === "dump") {
-    process.stdout.write(dumpCaseDb(caseDir));
-    return;
+    if (json) throw new Error("dump has no --json: the dump is the output");
+    io.stdout(dumpCaseDb(caseDir));
+    return 0;
   }
   const here = workspace();
-  const location = localCase(caseDir, here);
+  const location = localCase(caseDir, here, io.cwd);
   const db = openCaseDb(location.bank);
   const seed = location.key;
   const base = () => loadBase(caseSnapshotStore(location.dir));
   switch (command) {
     case "init":
       db.prepare("insert or ignore into meta (key, value) values ('sample_seed', ?)").run(seed);
-      console.log(`case database ready: ${location.bank}`);
-      return;
-    case "scans":
-      console.log(`added ${String(addScans(db, readJson(requireArg(arg, "scans.json"))))} scans`);
-      return;
+      print(`case database ready: ${location.bank}
+`, { bank: location.bank });
+      return 0;
+    case "scans": {
+      const added = addScans(db, readJson(requireArg(arg, "scans.json")));
+      print(`added ${String(added)} scans
+`, { added });
+      return 0;
+    }
     case "run-start": {
       if (values.model === void 0) throw new Error("--model is required");
-      const operator = requireOperator(here);
-      const sha = values.sha ?? procedureSha();
+      const operator = requireOperator(here, io);
+      const sha = values.sha ?? io.procedureSha();
       const id = startRun(db, {
-        startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+        startedAt: io.now(),
         model: values.model,
         operator,
         ...values.session === void 0 ? {} : { session: values.session },
@@ -1612,22 +1666,21 @@ function main(argv) {
         ...sha === void 0 ? {} : { procedureSha: sha },
         ...values.note === void 0 ? {} : { note: values.note }
       });
-      console.log(id);
-      return;
+      print(`${String(id)}
+`, { run: id });
+      return 0;
     }
     case "ingest": {
       const file = positionals[3];
-      console.log(
-        JSON.stringify(
-          ingestReading(
-            db,
-            Number(requireArg(arg, "run id")),
-            readJson(requireArg(file, "reading.json")),
-            { base: base() }
-          )
-        )
+      const result = ingestReading(
+        db,
+        Number(requireArg(arg, "run id")),
+        readJson(requireArg(file, "reading.json")),
+        { base: base() }
       );
-      return;
+      io.stdout(`${JSON.stringify(result)}
+`);
+      return 0;
     }
     case "sample": {
       const stored = selectRows(
@@ -1636,8 +1689,9 @@ function main(argv) {
         "select value from meta where key = 'sample_seed'"
       )[0];
       const ids = buildSample(db, stored?.value ?? seed, runIdOf(arg));
-      console.log(`sample: ${String(ids.length)} places`);
-      return;
+      print(`sample: ${String(ids.length)} places
+`, { places: ids.length });
+      return 0;
     }
     case "compact": {
       const runId = Number(requireArg(arg, "run id"));
@@ -1656,47 +1710,79 @@ function main(argv) {
         markup: (scan) => modelLines(db, scan)
       });
       const result = ingestReading(db, runId, reading, { base: base() });
-      console.log(JSON.stringify({ summary, result }));
-      return;
+      io.stdout(`${JSON.stringify({ summary, result })}
+`);
+      return 0;
     }
     case "merge": {
-      const source = localCase(requireArg(arg, "source case"), here).bank;
+      const source = localCase(requireArg(arg, "source case"), here, io.cwd).bank;
       openCaseDb(source).close();
-      const result = mergeBanks(db, source);
-      console.log(JSON.stringify(result));
-      return;
+      io.stdout(`${JSON.stringify(mergeBanks(db, source))}
+`);
+      return 0;
     }
     case "hints": {
       const kind = parseNameKind(values.kind);
-      process.stdout.write(
-        formatHints(caseHints(db, kind === void 0 ? { base: base() } : { kind, base: base() }))
+      const text = formatHints(
+        caseHints(db, kind === void 0 ? { base: base() } : { kind, base: base() })
       );
-      return;
+      print(text, { hints: text });
+      return 0;
     }
     case "source": {
-      const adopted = adoptSource(db, base(), requireArg(arg, "source id (S\u2026)"));
-      console.log(JSON.stringify(adopted));
-      return;
+      io.stdout(`${JSON.stringify(adoptSource(db, base(), requireArg(arg, "source id (S\u2026)")))}
+`);
+      return 0;
     }
-    case "households":
-      console.log(`${String(fillHouseholds(db))} persons got a household`);
-      return;
-    case "run-report":
-      process.stdout.write((0, import_yaml.stringify)(runSummary(db, Number(requireArg(arg, "run id")))));
-      return;
+    case "households": {
+      const persons = fillHouseholds(db);
+      print(`${String(persons)} persons got a household
+`, { persons });
+      return 0;
+    }
+    case "run-report": {
+      const summary = runSummary(db, Number(requireArg(arg, "run id")));
+      print((0, import_yaml.stringify)(summary), summary);
+      return 0;
+    }
     default:
-      console.log(USAGE);
-      process.exitCode = 1;
+      io.stdout(`${USAGE}
+`);
+      return 1;
   }
 }
-function runIdOf(value) {
-  const id = Number(requireArg(value, "run id"));
-  if (!Number.isInteger(id) || id < 1)
-    throw new Error(`run id must be a whole number: ${String(value)}`);
-  return id;
+function runIndexing(argv, io) {
+  try {
+    return main(argv, io);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "failed";
+    io.stderr(`${message}
+`);
+    if (argv.includes("--json")) {
+      io.stdout(`${JSON.stringify({ error: "failed", message })}
+`);
+    }
+    return 1;
+  }
 }
-function requireArg(value, name) {
-  if (value === void 0) throw new Error(`missing ${name}`);
-  return value;
+
+// src/indexing/cli.ts
+function procedureSha() {
+  try {
+    const sha = execFileSync(
+      "git",
+      ["log", "-1", "--format=%H", "--", ":/skills/imennyk/references/workflow.md"],
+      { encoding: "utf8", cwd: import.meta.dirname, stdio: ["ignore", "pipe", "ignore"] }
+    ).trim();
+    return sha === "" ? void 0 : sha;
+  } catch {
+    return void 0;
+  }
 }
-main(process.argv.slice(2));
+process.exitCode = runIndexing(process.argv.slice(2), {
+  ...processPlace(),
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text),
+  now: () => (/* @__PURE__ */ new Date()).toISOString(),
+  procedureSha
+});

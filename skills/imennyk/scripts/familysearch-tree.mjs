@@ -4,23 +4,24 @@ import {
   DATE_QUALS,
   GENDERS,
   startRun
-} from "./chunk-FDYHXAPY.mjs";
+} from "./chunk-U5EHR3VG.mjs";
 import {
   requireOperator
-} from "./chunk-O56SWXWH.mjs";
+} from "./chunk-GY5RVXHO.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-4BHDBNV4.mjs";
+} from "./chunk-MO7PCADM.mjs";
 import {
   external_exports,
   folderRawStore,
   localCase,
-  localWorkspace
-} from "./chunk-CRSMNZ72.mjs";
+  localWorkspace,
+  processPlace
+} from "./chunk-DPMAV2L7.mjs";
 
-// src/familysearch/tree/cli.ts
+// src/familysearch/tree/command.ts
 import { parseArgs } from "node:util";
 
 // src/familysearch/tree/browser.ts
@@ -541,7 +542,7 @@ function ingestTree(db, runId, bundle) {
       if (facts.length > 0) attribute(scan, "note", "place_id", id, facts.join("; "));
       return id;
     };
-    const writeEvent = (type, main, scan, event) => {
+    const writeEvent = (type, main2, scan, event) => {
       const id = insert(
         db,
         `insert into event (run_id, scan_id, type, main_person_id, year, place_id, date_from, date_to, date_qual)
@@ -550,7 +551,7 @@ function ingestTree(db, runId, bundle) {
           runId,
           scan,
           type,
-          main,
+          main2,
           event.date === null ? null : year(event.date.from),
           placeOf(event.place, scan),
           event.date?.from ?? null,
@@ -720,32 +721,61 @@ var treeBundleSchema = external_exports.strictObject({
   excluded: external_exports.array(excludedSchema)
 });
 
-// src/familysearch/tree/cli.ts
-var USAGE = `usage: pnpm familysearch:tree <fetch|ingest> <case> [--workspace DIR] [options]
-  fetch  --root ID [--root ID \u2026] [--allow ID \u2026]
-  ingest --model M`;
-var { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: {
-    root: { type: "string", multiple: true, default: [] },
-    allow: { type: "string", multiple: true, default: [] },
-    model: { type: "string" },
-    workspace: { type: "string" }
+// src/familysearch/tree/command.ts
+var HELP = {
+  "": `usage: familysearch-tree <command> <case> [--workspace DIR] [options]
+  <case> is a case folder, or the key of a case of the workspace.
+  fetch <case>    --root ID [--root ID \u2026] [--allow ID \u2026]: ancestors of the roots \u2192 raw/tree-<ID>.json
+  ingest <case>   --model M: every raw/tree-*.json not yet read \u2192 case.sqlite
+  Every command takes --help and --json. Chrome of the host must be up for fetch
+  (references/familysearch-scans.md). Exit codes: 0 done, 1 error, 2 wrong arguments.`,
+  fetch: `usage: familysearch-tree fetch <case> --root ID [--root ID \u2026] [--allow ID \u2026] [--workspace DIR] [--json]
+  Fetches the ancestors of the roots from the logged-in Chrome of the host and writes
+  raw/tree-<ID>.json. Living persons and persons of unknown state are kept out and counted.
+  --allow names persons the owner has confirmed as dead.`,
+  ingest: `usage: familysearch-tree ingest <case> --model M [--workspace DIR] [--json]
+  Reads every raw/tree-*.json not yet read into the bank, one run each. Needs the operator
+  (see \`indexing operator\`).`
+};
+var UsageError = class extends Error {
+};
+async function main(argv, io) {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...argv],
+      allowPositionals: true,
+      options: {
+        root: { type: "string", multiple: true, default: [] },
+        allow: { type: "string", multiple: true, default: [] },
+        model: { type: "string" },
+        workspace: { type: "string" },
+        help: { type: "boolean", short: "h" },
+        json: { type: "boolean" }
+      }
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : "wrong arguments");
   }
-});
-var [command, caseDir] = positionals;
-if (command === void 0 || caseDir === void 0) {
-  console.error(USAGE);
-  process.exit(2);
-}
-var workspace = localWorkspace(values.workspace);
-var location = localCase(caseDir, workspace);
-var raw = folderRawStore(location.raw);
-switch (command) {
-  case "fetch": {
+  const { positionals, values } = parsed;
+  const [command, caseDir] = positionals;
+  if (values.help === true) {
+    io.stdout(`${HELP[command ?? ""] ?? HELP[""] ?? ""}
+`);
+    return 0;
+  }
+  if (command !== "fetch" && command !== "ingest") {
+    throw new UsageError(command === void 0 ? "no command" : `unknown command: ${command}`);
+  }
+  if (caseDir === void 0) throw new UsageError(`${command} needs a case`);
+  const json = values.json === true;
+  const workspace = localWorkspace(values.workspace, io);
+  const location = localCase(caseDir, workspace, io.cwd);
+  const raw = folderRawStore(location.raw);
+  if (command === "fetch") {
     const [first] = values.root;
-    if (first === void 0) throw new Error("--root is required");
-    const now = /* @__PURE__ */ new Date();
+    if (first === void 0) throw new UsageError("--root is required");
+    const now = io.now();
     const bundles = await withFamilySearch(
       first,
       (fetcher) => crawlTrees(fetcher, values.root, {
@@ -754,48 +784,91 @@ switch (command) {
         allow: new Set(values.allow)
       })
     );
-    for (const bundle of bundles) {
+    const trees = bundles.map((bundle) => {
       raw.write(`tree-${bundle.root}.json`, JSON.stringify(bundle, null, 1));
       const reasons = Object.groupBy(bundle.excluded, (e) => e.reason);
-      console.log(
-        `${bundle.root}: ${String(bundle.persons.length)} persons, kept out: ${String(reasons.living?.length ?? 0)} living, ${String(reasons.unknown?.length ?? 0)} unknown`
+      return {
+        root: bundle.root,
+        persons: bundle.persons.length,
+        living: reasons.living?.length ?? 0,
+        unknown: reasons.unknown?.length ?? 0
+      };
+    });
+    if (json) io.stdout(`${JSON.stringify({ trees })}
+`);
+    else {
+      for (const t of trees) {
+        io.stdout(
+          `${t.root}: ${String(t.persons)} persons, kept out: ${String(t.living)} living, ${String(t.unknown)} unknown
+`
+        );
+      }
+    }
+    return 0;
+  }
+  if (values.model === void 0) throw new UsageError("--model is required");
+  const operator = requireOperator(workspace, io);
+  const db = openCaseDb(location.bank);
+  db.prepare("insert or ignore into meta (key, value) values ('kind', 'familysearch-tree')").run();
+  const done = new Set(
+    selectRows(
+      db,
+      external_exports.object({ note: external_exports.string() }),
+      "select note from run where note is not null"
+    ).map((r) => r.note)
+  );
+  const files = raw.list().filter((f) => /^tree-.+\.json$/.test(f));
+  const results = [];
+  for (const file of files) {
+    const bundle = treeBundleSchema.parse(JSON.parse(new TextDecoder().decode(raw.read(file))));
+    const note = `FamilySearch tree of ${bundle.root}, fetched ${bundle.fetchedAt}`;
+    if (done.has(note)) {
+      results.push({ file });
+      continue;
+    }
+    const run = startRun(db, {
+      startedAt: io.now().toISOString(),
+      model: values.model,
+      operator,
+      note
+    });
+    results.push({ file, run, result: ingestTree(db, run, bundle) });
+  }
+  if (json) io.stdout(`${JSON.stringify({ files: results })}
+`);
+  else {
+    for (const r of results) {
+      io.stdout(
+        r.run === void 0 ? `${r.file}: already read
+` : `${r.file}: run ${String(r.run)} ${JSON.stringify(r.result)}
+`
       );
     }
-    break;
   }
-  case "ingest": {
-    if (values.model === void 0) throw new Error("--model is required");
-    const operator = requireOperator(workspace);
-    const db = openCaseDb(location.bank);
-    db.prepare(
-      "insert or ignore into meta (key, value) values ('kind', 'familysearch-tree')"
-    ).run();
-    const done = new Set(
-      selectRows(
-        db,
-        external_exports.object({ note: external_exports.string() }),
-        "select note from run where note is not null"
-      ).map((r) => r.note)
-    );
-    const files = raw.list().filter((f) => /^tree-.+\.json$/.test(f));
-    for (const file of files) {
-      const bundle = treeBundleSchema.parse(JSON.parse(new TextDecoder().decode(raw.read(file))));
-      const note = `FamilySearch tree of ${bundle.root}, fetched ${bundle.fetchedAt}`;
-      if (done.has(note)) {
-        console.log(`${file}: already read`);
-        continue;
-      }
-      const run = startRun(db, {
-        startedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        model: values.model,
-        operator,
-        note
-      });
-      console.log(`${file}: run ${String(run)} ${JSON.stringify(ingestTree(db, run, bundle))}`);
-    }
-    break;
-  }
-  default:
-    console.error(USAGE);
-    process.exit(2);
+  return 0;
 }
+async function runTree(argv, io) {
+  try {
+    return await main(argv, io);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "failed";
+    const usage = error instanceof UsageError;
+    io.stderr(`${message}
+`);
+    if (usage) io.stderr(`${HELP[""] ?? ""}
+`);
+    if (argv.includes("--json")) {
+      io.stdout(`${JSON.stringify({ error: usage ? "usage" : "failed", message })}
+`);
+    }
+    return usage ? 2 : 1;
+  }
+}
+
+// src/familysearch/tree/cli.ts
+process.exitCode = await runTree(process.argv.slice(2), {
+  ...processPlace(),
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text),
+  now: () => /* @__PURE__ */ new Date()
+});
