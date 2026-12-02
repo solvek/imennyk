@@ -115,6 +115,7 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
   } catch (error) {
     throw new Error(
       `the period of ${source.id} in the snapshot cannot be written: ${error instanceof Error ? error.message : "?"}`,
+      { cause: error },
     );
   }
   let repositoryId: number | null = null;

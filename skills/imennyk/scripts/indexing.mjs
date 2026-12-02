@@ -350,7 +350,8 @@ function adoptSource(db, base, id) {
     period = source.period === null ? void 0 : periodOf(source.period[0], source.period[1]);
   } catch (error) {
     throw new Error(
-      `the period of ${source.id} in the snapshot cannot be written: ${error instanceof Error ? error.message : "?"}`
+      `the period of ${source.id} in the snapshot cannot be written: ${error instanceof Error ? error.message : "?"}`,
+      { cause: error }
     );
   }
   let repositoryId = null;
