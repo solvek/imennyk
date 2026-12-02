@@ -381,6 +381,57 @@ async function pullSnapshot(input) {
 // src/predok/io.ts
 import { parseArgs } from "node:util";
 
+// package.json
+var package_default = {
+  name: "imennyk",
+  version: "0.3.0",
+  private: true,
+  description: "Indexing of people in archival documents: scans in, a bank (a local SQLite database of persons, events and ties) out",
+  license: "Apache-2.0",
+  type: "module",
+  packageManager: "pnpm@10.34.6",
+  engines: {
+    node: ">=24"
+  },
+  scripts: {
+    typecheck: "tsc --noEmit",
+    lint: "eslint . && prettier --check .",
+    format: "prettier --write .",
+    test: "vitest run --passWithNoTests",
+    indexing: "tsx src/indexing/cli.ts",
+    gortach: "tsx src/gortach/cli.ts",
+    "familysearch:tree": "tsx src/familysearch/tree/cli.ts",
+    read: "tsx src/read/cli.ts",
+    workspace: "tsx src/workspace/cli.ts",
+    "build:skill": "tsx src/skill/cli.ts",
+    markup: "tsx src/markup/cli.ts",
+    imennyk: "tsx src/predok/cli.ts",
+    search: "tsx src/search/cli.ts",
+    export: "tsx src/export/cli.ts"
+  },
+  dependencies: {
+    "onnxruntime-node": "1.31.1",
+    sharp: "0.35.6",
+    yaml: "^2.9.1",
+    zod: "^4.6.5"
+  },
+  devDependencies: {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.1",
+    esbuild: "0.28.2",
+    eslint: "^10.12.0",
+    "eslint-config-prettier": "^10.1.8",
+    prettier: "^3.9.9",
+    tsx: "^4.23.15",
+    typescript: "^6.0.3",
+    "typescript-eslint": "^8.71.1",
+    vitest: "^5.0.3"
+  }
+};
+
+// src/version.ts
+var VERSION = package_default.version;
+
 // src/predok/oauth.ts
 var REGISTERED_REDIRECT_URI = "http://127.0.0.1/callback";
 var CLIENT_NAME = "Imennyk CLI";
@@ -604,7 +655,7 @@ function createPredokClient(deps) {
     await rpc("initialize", {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "imennyk", version: "0.0.0" }
+      clientInfo: { name: "imennyk", version: VERSION }
     });
     initialized = true;
   }
@@ -1184,7 +1235,7 @@ var LOCAL = 67324752;
 var CENTRAL = 33639248;
 var END = 101010256;
 var UTF8 = 2048;
-var VERSION = 20;
+var VERSION2 = 20;
 function dosTime(at) {
   const year = Math.max(at.getUTCFullYear(), 1980);
   return {
@@ -1205,7 +1256,7 @@ function writeZip(files, at) {
     const body = deflated ? packed : raw;
     const header = Buffer.alloc(30);
     header.writeUInt32LE(LOCAL, 0);
-    header.writeUInt16LE(VERSION, 4);
+    header.writeUInt16LE(VERSION2, 4);
     header.writeUInt16LE(UTF8, 6);
     header.writeUInt16LE(deflated ? 8 : 0, 8);
     header.writeUInt16LE(time, 10);
@@ -1217,8 +1268,8 @@ function writeZip(files, at) {
     parts.push(header, name, body);
     const entry = Buffer.alloc(46);
     entry.writeUInt32LE(CENTRAL, 0);
-    entry.writeUInt16LE(VERSION, 4);
-    entry.writeUInt16LE(VERSION, 6);
+    entry.writeUInt16LE(VERSION2, 4);
+    entry.writeUInt16LE(VERSION2, 6);
     entry.writeUInt16LE(UTF8, 8);
     entry.writeUInt16LE(deflated ? 8 : 0, 10);
     entry.writeUInt16LE(time, 12);
@@ -1538,7 +1589,7 @@ async function completeSubmission(client, id, lang) {
 }
 
 // src/predok/commands/pack.ts
-var TOOL = { name: "imennyk", version: "0.0.0" };
+var TOOL = { name: "imennyk", version: VERSION };
 var HELP2 = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
                     [--workspace DIR] [--json]
 Checks the bank of the case (a case folder or the key of a case of the workspace) and builds the

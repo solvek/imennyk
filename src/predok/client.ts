@@ -3,6 +3,7 @@
 // points, and requests to the upload routes with the same token.
 import { z } from "zod";
 import { accessFresh, type CredentialStore, type Credentials } from "./credentials.ts";
+import { VERSION } from "../version.ts";
 import { DEFAULT_MCP_URL, MCP_PROTOCOL_VERSION, submissionsUrl } from "./discovery.ts";
 import { loginRequired, PredokError } from "./errors.ts";
 import { type Fetch, readJson, send } from "./http.ts";
@@ -178,7 +179,7 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
     await rpc("initialize", {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "imennyk", version: "0.0.0" },
+      clientInfo: { name: "imennyk", version: VERSION },
     });
     initialized = true;
   }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { VERSION } from "../../src/version.ts";
 import { makeBank, sql, tempDir } from "../submit/fixtures.ts";
 import { freshSubmissions, type FakeSubmissions } from "./fake-predok.ts";
 import { jsonOf, type Machine, startMachine } from "./harness.ts";
@@ -51,6 +52,7 @@ describe("imennyk pack", () => {
     expect(out.manifest).toMatchObject({
       contributor: { credit: "[Олена Вигадана](mailto:olena@example.org)" },
       bank: { user_version: 19 },
+      tool: { name: "imennyk", version: VERSION },
     });
     expect(statSync(String(out.file)).size).toBe(out.size);
     expect(out.sample).toEqual({ size: 50, errors: 2, percent: 4 });

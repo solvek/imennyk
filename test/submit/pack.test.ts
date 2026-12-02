@@ -7,6 +7,7 @@ import type { Accept } from "../../src/submit/check.ts";
 import { packBank, type PackInput } from "../../src/submit/pack.ts";
 import { readPackage } from "../../src/submit/package.ts";
 import { readZip } from "../../src/submit/zip.ts";
+import { VERSION } from "../../src/version.ts";
 import { makeBank, sql, tempDir } from "./fixtures.ts";
 
 const NOW = new Date("2026-11-30T12:00:00.123Z");
@@ -19,7 +20,7 @@ function pack(bank: string, overrides: Partial<PackInput> = {}): ReturnType<type
     accept: ACCEPT,
     allowWeakSample: false,
     now: NOW,
-    tool: { name: "imennyk", version: "0.0.0" },
+    tool: { name: "imennyk", version: VERSION },
     credit: "[Олена Вигадана](mailto:olena@example.org)",
     ...overrides,
   });
@@ -44,7 +45,7 @@ describe("pack", () => {
       format: "imennyk-submission",
       format_version: 1,
       created_at: "2026-11-30T12:00:00Z",
-      tool: { name: "imennyk", version: "0.0.0" },
+      tool: { name: "imennyk", version: VERSION },
       bank: {
         file: "case.sqlite",
         user_version: 19,
@@ -289,5 +290,16 @@ describe("pack", () => {
     expect(pack(path, { scratchDir: scratch }).ok).toBe(true);
     expect(readdirSync(scratch)).toEqual([]);
     expect(readdirSync(join(path, ".."))).toEqual(["case.sqlite"]);
+  });
+});
+
+describe("the version of Imennyk", () => {
+  it("is the same in package.json and in the plugin, and the package carries it", () => {
+    const read = (file: string): unknown => JSON.parse(readFileSync(file, "utf8"));
+    const root = join(import.meta.dirname, "../..");
+    const pkg = read(join(root, "package.json"));
+    const plugin = read(join(root, ".claude-plugin/plugin.json"));
+    expect(pkg).toMatchObject({ version: VERSION });
+    expect(plugin).toMatchObject({ version: VERSION });
   });
 });

@@ -5,13 +5,14 @@ import { dirname, join, resolve } from "node:path";
 import { readOperator } from "../../credits/local.ts";
 import type { Accept, Problem } from "../../submit/check.ts";
 import { packBank } from "../../submit/pack.ts";
+import { VERSION } from "../../version.ts";
 import { localCase } from "../../workspace/local.ts";
 import { PredokError } from "../errors.ts";
 import { type CommandContext, type CommandSpec, UsageError } from "../io.ts";
 import { readConsent } from "../submissions.ts";
 
 /** The name Imennyk puts into the manifest. */
-export const TOOL = { name: "imennyk", version: "0.0.0" } as const;
+export const TOOL = { name: "imennyk", version: VERSION } as const;
 
 const HELP = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
                     [--workspace DIR] [--json]
