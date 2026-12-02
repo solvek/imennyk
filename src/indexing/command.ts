@@ -159,6 +159,10 @@ function main(argv: readonly string[], io: IndexingIo): number {
   const print = (text: string, data: object): void => {
     io.stdout(json ? `${JSON.stringify(data)}\n` : text);
   };
+  /** Warnings go to stderr in the text; with --json they are in the object. */
+  const warn = (warnings: readonly string[]): void => {
+    if (!json) for (const warning of warnings) io.stderr(`warning: ${warning}\n`);
+  };
   const workspace = (): ReturnType<typeof localWorkspace> => localWorkspace(values.workspace, io);
   if (command === "operator") {
     const here = workspace();
@@ -226,6 +230,7 @@ function main(argv: readonly string[], io: IndexingIo): number {
         { base: base() },
       );
       io.stdout(`${JSON.stringify(result)}\n`);
+      warn(result.warnings);
       return 0;
     }
     case "sample": {
@@ -258,6 +263,7 @@ function main(argv: readonly string[], io: IndexingIo): number {
       });
       const result = ingestReading(db, runId, reading, { base: base() });
       io.stdout(`${JSON.stringify({ summary, result })}\n`);
+      warn(result.warnings);
       return 0;
     }
     case "merge": {

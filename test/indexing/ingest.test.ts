@@ -73,6 +73,12 @@ describe("ingestReading", () => {
       dictionary: 0,
       dictionarySkipped: [],
       attributes: 0,
+      // The bank has no case: the scan stays without one, and the result says so (Z2-04).
+      source: null,
+      sourceFrom: "none",
+      warnings: [
+        "scan «n_1» is not bound to a case: the bank has none; add it with `indexing source` or `indexing source-add` and give the reading `source`",
+      ],
     });
     const [event] = selectRows(
       db,
