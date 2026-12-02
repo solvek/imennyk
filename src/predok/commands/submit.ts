@@ -69,6 +69,15 @@ async function run(context: CommandContext): Promise<number> {
     );
   }
 
+  const unpacked = consent.accept.maxUnpackedBytes;
+  if (unpacked !== undefined && pack.manifest.bank.size > unpacked) {
+    throw new PredokError(
+      "rejected",
+      `банка завелика: ${String(pack.manifest.bank.size)} байтів при межі ${String(unpacked)}`,
+      { reason: "too_large", max_unpacked_bytes: unpacked },
+    );
+  }
+
   out.say(`Умови надсилання (версія ${consent.version}):`);
   out.say(consent.text);
   if (consent.url !== undefined) out.say(consent.url);

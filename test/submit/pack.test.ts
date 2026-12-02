@@ -170,6 +170,23 @@ describe("pack", () => {
     expect(pack(sums, { allowWeakSample: true }).ok).toBe(true);
   });
 
+  it("describes the last run that left data and skips a run that left nothing", () => {
+    const path = bankIn();
+    sql(
+      path,
+      `update run set started_at = '2026-11-29T09:00:00Z' where id = 1;
+       insert into run (id, started_at, model) values (2, '2026-11-30T10:00:00Z', 'idle');`,
+    );
+    const result = pack(path);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.manifest.run).toMatchObject({ id: 1, sample_size: 50 });
+    expect(result.sample).toEqual({ size: 50, errors: 2, percent: 4 });
+    // No run left data: the bank is refused as before.
+    sql(path, "delete from person; delete from tie; delete from event");
+    expect(problems(pack(path))).toContain("content");
+  });
+
   it("refuses a bank bigger than the server unpacks", () => {
     const result = pack(bankIn(), { accept: { ...ACCEPT, maxUnpackedBytes: 1000 } });
     expect(problems(result)).toEqual(["format"]);

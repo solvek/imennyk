@@ -381,10 +381,7 @@ export async function startFakePredok(): Promise<FakePredok> {
     }
     if (fake !== undefined && url.pathname.startsWith("/submissions")) {
       if (url.pathname === "/submissions/consent") {
-        if (!authorized) {
-          unauthorized();
-          return;
-        }
+        // The consent is open: no token is needed.
         json(response, 200, {
           ...fake.consent,
           url: `${origin}/contribute/consent`,

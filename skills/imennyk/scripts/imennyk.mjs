@@ -651,6 +651,17 @@ function createPredokClient(deps) {
         return { data: data.data, text };
       }
     },
+    async publicRequest(path) {
+      let mcp = deps.mcp;
+      if (mcp === void 0) {
+        const stored = await deps.store.read();
+        mcp = stored.kind === "ok" ? stored.credentials.mcp : DEFAULT_MCP_URL;
+      }
+      return send(deps.fetch, `${submissionsUrl(mcp)}${path}`, {
+        method: "GET",
+        headers: { accept: "application/json" }
+      });
+    },
     async request(path, init) {
       return authorized((credentials) => {
         const headers = {
@@ -914,7 +925,8 @@ function checkBank(db, header, accept) {
     userVersion,
     counts: { scans: 0, persons: 0, events: 0, ties: 0 },
     case: { title: "" },
-    run: void 0
+    run: void 0,
+    sample: void 0
   };
   if (Buffer.from(header.subarray(0, 16)).toString("latin1") !== SQLITE_HEADER) {
     add("format", "\u0444\u0430\u0439\u043B \u043D\u0435 \u0441\u0445\u043E\u0436\u0438\u0439 \u043D\u0430 \u0431\u0430\u0437\u0443 SQLite");
@@ -990,25 +1002,20 @@ function checkBank(db, header, accept) {
             id in (select run_id from person union select run_id from event union select run_id from tie) as used
        from run order by started_at desc, id desc`
   );
-  const run5 = runs[0];
   const measure = (r) => r.wer !== null && r.sample_size !== null && r.sample_errors !== null && r.sample_size > 0 ? { id: r.id, wer: r.wer, sample_size: r.sample_size, sample_errors: r.sample_errors } : void 0;
-  if (run5 === void 0) {
+  const withData = runs.filter((r) => r.used === 1);
+  const run5 = withData[0];
+  let sample;
+  if (runs.length === 0) {
     add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0433\u043E\u043D\u0443");
+  } else if (run5 === void 0) {
+    add("content", "\u0436\u043E\u0434\u0435\u043D \u043F\u0440\u043E\u0433\u0456\u043D \u043D\u0435 \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0443 \u0431\u0430\u043D\u0446\u0456 \u043B\u044E\u0434\u0438\u043D\u0438, \u043F\u043E\u0434\u0456\u0457 \u0447\u0438 \u0437\u0432'\u044F\u0437\u043A\u0443");
   } else {
-    if (measure(run5) === void 0) {
-      add("quality", `\u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u043F\u0440\u043E\u0433\u0456\u043D (\u2116${String(run5.id)}) \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0438\u0439: \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0432\u0438\u0431\u0456\u0440\u043A\u0443`);
-    }
-    const withData = runs.filter((r) => r.used === 1);
-    if (withData.length === 0) {
-      add("content", "\u0436\u043E\u0434\u0435\u043D \u043F\u0440\u043E\u0433\u0456\u043D \u043D\u0435 \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0443 \u0431\u0430\u043D\u0446\u0456 \u043B\u044E\u0434\u0438\u043D\u0438, \u043F\u043E\u0434\u0456\u0457 \u0447\u0438 \u0437\u0432'\u044F\u0437\u043A\u0443");
-    }
     const sound = [];
     for (const r of withData) {
       const m = measure(r);
       if (m === void 0) {
-        if (r.id !== run5.id) {
-          add("quality", `\u043F\u0440\u043E\u0433\u0456\u043D \u2116${String(r.id)} \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0434\u0430\u043D\u0456, \u0430 \u0439\u043E\u0433\u043E \u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0430`);
-        }
+        add("quality", `\u043F\u0440\u043E\u0433\u0456\u043D \u2116${String(r.id)} \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0434\u0430\u043D\u0456, \u0430 \u0439\u043E\u0433\u043E \u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0430`);
       } else if (m.sample_errors > m.sample_size || Math.abs(m.wer - errorPercent(m.sample_errors, m.sample_size)) >= 0.05) {
         add(
           "quality",
@@ -1018,26 +1025,28 @@ function checkBank(db, header, accept) {
         sound.push(m);
       }
     }
+    if (sound.length === withData.length) {
+      const size = sound.reduce((sum, r) => sum + r.sample_size, 0);
+      const errors = sound.reduce((sum, r) => sum + r.sample_errors, 0);
+      sample = { size, errors, percent: errorPercent(errors, size) };
+    }
     if (accept === void 0) {
       unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432 \u0439\u043E\u0433\u043E");
-    } else if (sound.length > 0 && sound.length === withData.length) {
+    } else if (sample !== void 0) {
       if (accept.minSample === void 0 || accept.maxWer === void 0) {
         unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0438 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0454");
       }
-      const size = sound.reduce((sum, r) => sum + r.sample_size, 0);
-      const errors = sound.reduce((sum, r) => sum + r.sample_errors, 0);
-      const percent = errorPercent(errors, size);
-      if (accept.minSample !== void 0 && size < accept.minSample) {
+      if (accept.minSample !== void 0 && sample.size < accept.minSample) {
         add(
           "quality",
-          `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
+          `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(sample.size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
           true
         );
       }
-      if (accept.maxWer !== void 0 && percent > accept.maxWer) {
+      if (accept.maxWer !== void 0 && sample.percent > accept.maxWer) {
         add(
           "quality",
-          `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(percent)}% (${String(errors)} \u0437 ${String(size)}) \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
+          `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(sample.percent)}% (${String(sample.errors)} \u0437 ${String(sample.size)}) \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
           true
         );
       }
@@ -1106,7 +1115,8 @@ function checkBank(db, header, accept) {
       wer: run5.wer,
       sample_size: run5.sample_size,
       sample_errors: run5.sample_errors
-    }
+    },
+    sample
   };
   return { facts, problems, unverified };
 }
@@ -1335,7 +1345,12 @@ function packBank(input) {
     const warnings = problems.filter((p) => p.weakSample === true && input.allowWeakSample);
     const run5 = check.facts.run;
     if (blocking.length > 0 || run5 === void 0 || run5.wer === null) {
-      return { ok: false, problems: blocking, unverified: check.unverified };
+      return {
+        ok: false,
+        problems: blocking,
+        unverified: check.unverified,
+        bankVersion: check.facts.userVersion
+      };
     }
     const manifest = {
       format: PACKAGE_FORMAT,
@@ -1379,10 +1394,18 @@ function packBank(input) {
             message: `\u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439: ${String(zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(input.accept.maxBytes)}`
           }
         ],
-        unverified: check.unverified
+        unverified: check.unverified,
+        bankVersion: check.facts.userVersion
       };
     }
-    return { ok: true, zip, manifest, warnings, unverified: check.unverified };
+    return {
+      ok: true,
+      zip,
+      manifest,
+      sample: check.facts.sample,
+      warnings,
+      unverified: check.unverified
+    };
   } finally {
     rmSync(file, { force: true });
   }
@@ -1436,9 +1459,7 @@ async function answer(response, schema, what) {
   );
 }
 async function readConsent(client, lang) {
-  const response = await client.request(`/consent?lang=${encodeURIComponent(lang)}`, {
-    method: "GET"
-  });
+  const response = await client.publicRequest(`/consent?lang=${encodeURIComponent(lang)}`);
   const body = await answer(response, ConsentResponse, "\u0442\u0435\u043A\u0441\u0442 \u0437\u0433\u043E\u0434\u0438");
   return {
     version: body.version,
@@ -1525,8 +1546,8 @@ package for Predok: one zip with manifest.json and case.sqlite. The bank is only
 migrated and not changed. The same checks the server makes are made here; a bank that fails one is
 not packed, and the reason is named.
 What Predok accepts (versions of the bank, the size, the threshold of the sample) is asked from
-Predok when you are logged in; without a login or a network the rest is checked and the output
-says what was not checked. --offline does not ask.
+Predok (no login needed); without a network, or with --offline, the rest is checked and the output
+says what was not checked.
 A sample worse than the threshold is packed only with --allow-weak-sample (Predok will reject it
 anyway unless the threshold changes). A version of the bank Predok does not accept is never packed.
 --out FILE   where to write the package (default: <case key>.imennyk.zip here)
@@ -1540,8 +1561,7 @@ async function acceptFromServer(context) {
     return { accept: consent.accept, why: void 0 };
   } catch (error) {
     if (!(error instanceof PredokError)) throw error;
-    const why = error.code === "login_required" ? "\u0432\u0438 \u043D\u0435 \u0432\u0432\u0456\u0439\u0448\u043B\u0438 \u0432 \u041F\u0440\u0435\u0434\u043E\u043A (`imennyk login`)" : `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432: ${error.message}`;
-    return { accept: void 0, why };
+    return { accept: void 0, why: `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432: ${error.message}` };
   }
 }
 function describe(problem) {
@@ -1581,6 +1601,16 @@ async function run2(context) {
   if (!result.ok) {
     for (const problem of result.problems) out.note(`\u2717 ${describe(problem)}`);
     for (const line of unverified) out.note(`? \u043D\u0435 \u0437\u0432\u0456\u0440\u0435\u043D\u043E: ${line}`);
+    const wrongVersion = result.problems.find((problem) => problem.code === "version");
+    if (wrongVersion !== void 0) {
+      throw new PredokError("rejected", wrongVersion.message, {
+        reason: "version",
+        ...accept === void 0 ? {} : { accepted_versions: accept.bankVersions },
+        bank_version: result.bankVersion,
+        problems: result.problems,
+        unverified
+      });
+    }
     throw new PredokError("failed", "\u0411\u0430\u043D\u043A\u0443 \u043D\u0435 \u0437\u0430\u043F\u0430\u043A\u043E\u0432\u0430\u043D\u043E: \u0432\u043E\u043D\u0430 \u043D\u0435 \u043F\u0440\u043E\u0445\u043E\u0434\u0438\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0443", {
       problems: result.problems,
       unverified
@@ -1590,7 +1620,7 @@ async function run2(context) {
   writeFileSync(target, result.zip);
   const { manifest } = result;
   out.say(
-    `\u041F\u0430\u043A\u0435\u0442 ${target}: ${String(result.zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432, \u0431\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(manifest.bank.user_version)}, ${String(manifest.counts.persons)} \u043B\u044E\u0434\u0435\u0439, ${String(manifest.counts.events)} \u043F\u043E\u0434\u0456\u0439, ${String(manifest.counts.ties)} \u0437\u0432'\u044F\u0437\u043A\u0456\u0432; \u0432\u0438\u0431\u0456\u0440\u043A\u0430 ${String(manifest.run.sample_size)} \u043C\u0456\u0441\u0446\u044C, \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(manifest.run.wer)}%.`
+    `\u041F\u0430\u043A\u0435\u0442 ${target}: ${String(result.zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432, \u0431\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(manifest.bank.user_version)}, ${String(manifest.counts.persons)} \u043B\u044E\u0434\u0435\u0439, ${String(manifest.counts.events)} \u043F\u043E\u0434\u0456\u0439, ${String(manifest.counts.ties)} \u0437\u0432'\u044F\u0437\u043A\u0456\u0432; ` + (result.sample === void 0 ? "" : `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0431\u0430\u043D\u043A\u0438 ${String(result.sample.size)} \u043C\u0456\u0441\u0446\u044C, \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(result.sample.percent)}%.`)
   );
   for (const warning of result.warnings)
     out.say(`! \u043F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E \u0437\u0430 --allow-weak-sample: ${describe(warning)}`);
@@ -1600,6 +1630,7 @@ async function run2(context) {
     file: target,
     size: result.zip.length,
     manifest,
+    ...result.sample === void 0 ? {} : { sample: result.sample },
     warnings: result.warnings,
     unverified
   });
@@ -1931,6 +1962,14 @@ async function run3(context) {
       { reason: "too_large", max_bytes: consent.accept.maxBytes }
     );
   }
+  const unpacked = consent.accept.maxUnpackedBytes;
+  if (unpacked !== void 0 && pack.manifest.bank.size > unpacked) {
+    throw new PredokError(
+      "rejected",
+      `\u0431\u0430\u043D\u043A\u0430 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0430: ${String(pack.manifest.bank.size)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(unpacked)}`,
+      { reason: "too_large", max_unpacked_bytes: unpacked }
+    );
+  }
   out.say(`\u0423\u043C\u043E\u0432\u0438 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F (\u0432\u0435\u0440\u0441\u0456\u044F ${consent.version}):`);
   out.say(consent.text);
   if (consent.url !== void 0) out.say(consent.url);
@@ -1990,7 +2029,7 @@ var submitCommand = {
 // src/predok/commands/units.ts
 var HELP4 = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states. The text of the state is Predok's own, as it came.
+and lists your submissions with their states (and the reason of a rejected or returned one). The text of the state is Predok's own, as it came.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -2022,10 +2061,22 @@ var Units = external_exports.looseObject({
       state: external_exports.string(),
       sent_at: external_exports.string(),
       title: external_exports.string(),
-      units: external_exports.number().int().optional()
+      units: external_exports.number().int().optional(),
+      reason: external_exports.string().optional(),
+      reason_text: external_exports.string().optional()
     })
   )
 });
+var STATES = {
+  uploading: "\u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u0442\u044C\u0441\u044F",
+  received: "\u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E",
+  accepted: "\u043F\u0440\u0438\u0439\u043D\u044F\u0442\u043E",
+  returned: "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E",
+  rejected: "\u0432\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E",
+  resolved: "\u0440\u043E\u0437\u0432'\u044F\u0437\u0430\u043D\u043E",
+  reversed: "\u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E"
+};
+var KINDS = { bank: "\u0431\u0430\u043D\u043A\u0430", tree: "\u0434\u0435\u0440\u0435\u0432\u043E" };
 async function run4(context) {
   const { out, values } = context;
   const { data, text } = await context.client().callTool("units", {}, Units);
@@ -2034,8 +2085,10 @@ async function run4(context) {
     out.say("\u0412\u043D\u0435\u0441\u043A\u0438:");
     for (const item of data.submissions) {
       out.say(
-        `  \u2116${String(item.id)} ${item.kind} ${item.state} ${item.sent_at.slice(0, 10)} ${item.title}` + (item.units === void 0 ? "" : ` \u2014 \u043D\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u044E\u043D\u0456\u0442\u0456\u0432: ${String(item.units)}`)
+        `  \u2116${String(item.id)} ${KINDS[item.kind] ?? item.kind}, ${STATES[item.state] ?? item.state}, ${item.sent_at.slice(0, 10)} ${item.title}` + (item.units === void 0 ? "" : ` \u2014 \u043D\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u044E\u043D\u0456\u0442\u0456\u0432: ${String(item.units)}`)
       );
+      const why = item.reason_text ?? item.reason;
+      if (why !== void 0) out.say(`    \u041F\u0440\u0438\u0447\u0438\u043D\u0430: ${why}`);
     }
   }
   if (values.days === true) {

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Accept, checkBank, type Problem } from "./check.ts";
+import { type Accept, checkBank, type Problem, type SampleFacts } from "./check.ts";
 import {
   BANK_ENTRY,
   MANIFEST_FILE,
@@ -35,6 +35,8 @@ export type PackResult =
       readonly ok: true;
       readonly zip: Uint8Array;
       readonly manifest: Manifest;
+      /** The measure of the bank, summed over the runs that left data. */
+      readonly sample: SampleFacts | undefined;
       /** Problems that were let pass (a weak sample). */
       readonly warnings: readonly Problem[];
       readonly unverified: readonly string[];
@@ -43,6 +45,8 @@ export type PackResult =
       readonly ok: false;
       readonly problems: readonly Problem[];
       readonly unverified: readonly string[];
+      /** The version of the bank (`pragma user_version`). */
+      readonly bankVersion: number;
     };
 
 export function sha256Hex(bytes: Uint8Array): string {
@@ -94,7 +98,12 @@ export function packBank(input: PackInput): PackResult {
     const warnings = problems.filter((p) => p.weakSample === true && input.allowWeakSample);
     const run = check.facts.run;
     if (blocking.length > 0 || run === undefined || run.wer === null) {
-      return { ok: false, problems: blocking, unverified: check.unverified };
+      return {
+        ok: false,
+        problems: blocking,
+        unverified: check.unverified,
+        bankVersion: check.facts.userVersion,
+      };
     }
     const manifest: Manifest = {
       format: PACKAGE_FORMAT,
@@ -138,9 +147,17 @@ export function packBank(input: PackInput): PackResult {
           },
         ],
         unverified: check.unverified,
+        bankVersion: check.facts.userVersion,
       };
     }
-    return { ok: true, zip, manifest, warnings, unverified: check.unverified };
+    return {
+      ok: true,
+      zip,
+      manifest,
+      sample: check.facts.sample,
+      warnings,
+      unverified: check.unverified,
+    };
   } finally {
     rmSync(file, { force: true });
   }

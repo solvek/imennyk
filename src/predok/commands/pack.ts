@@ -20,8 +20,8 @@ package for Predok: one zip with manifest.json and case.sqlite. The bank is only
 migrated and not changed. The same checks the server makes are made here; a bank that fails one is
 not packed, and the reason is named.
 What Predok accepts (versions of the bank, the size, the threshold of the sample) is asked from
-Predok when you are logged in; without a login or a network the rest is checked and the output
-says what was not checked. --offline does not ask.
+Predok (no login needed); without a network, or with --offline, the rest is checked and the output
+says what was not checked.
 A sample worse than the threshold is packed only with --allow-weak-sample (Predok will reject it
 anyway unless the threshold changes). A version of the bank Predok does not accept is never packed.
 --out FILE   where to write the package (default: <case key>.imennyk.zip here)
@@ -39,11 +39,7 @@ async function acceptFromServer(
     return { accept: consent.accept, why: undefined };
   } catch (error) {
     if (!(error instanceof PredokError)) throw error;
-    const why =
-      error.code === "login_required"
-        ? "ви не ввійшли в Предок (`imennyk login`)"
-        : `Предок не відповів: ${error.message}`;
-    return { accept: undefined, why };
+    return { accept: undefined, why: `Предок не відповів: ${error.message}` };
   }
 }
 
@@ -87,6 +83,16 @@ async function run(context: CommandContext): Promise<number> {
   if (!result.ok) {
     for (const problem of result.problems) out.note(`✗ ${describe(problem)}`);
     for (const line of unverified) out.note(`? не звірено: ${line}`);
+    const wrongVersion = result.problems.find((problem) => problem.code === "version");
+    if (wrongVersion !== undefined) {
+      throw new PredokError("rejected", wrongVersion.message, {
+        reason: "version",
+        ...(accept === undefined ? {} : { accepted_versions: accept.bankVersions }),
+        bank_version: result.bankVersion,
+        problems: result.problems,
+        unverified,
+      });
+    }
     throw new PredokError("failed", "Банку не запаковано: вона не проходить перевірку", {
       problems: result.problems,
       unverified,
@@ -99,8 +105,10 @@ async function run(context: CommandContext): Promise<number> {
   out.say(
     `Пакет ${target}: ${String(result.zip.length)} байтів, банка версії ${String(manifest.bank.user_version)}, ` +
       `${String(manifest.counts.persons)} людей, ${String(manifest.counts.events)} подій, ` +
-      `${String(manifest.counts.ties)} зв'язків; вибірка ${String(manifest.run.sample_size)} місць, ` +
-      `помилок ${String(manifest.run.wer)}%.`,
+      `${String(manifest.counts.ties)} зв'язків; ` +
+      (result.sample === undefined
+        ? ""
+        : `вибірка банки ${String(result.sample.size)} місць, помилок ${String(result.sample.percent)}%.`),
   );
   for (const warning of result.warnings)
     out.say(`! пропущено за --allow-weak-sample: ${describe(warning)}`);
@@ -110,6 +118,7 @@ async function run(context: CommandContext): Promise<number> {
     file: target,
     size: result.zip.length,
     manifest,
+    ...(result.sample === undefined ? {} : { sample: result.sample }),
     warnings: result.warnings,
     unverified,
   });

@@ -53,7 +53,8 @@ describe("imennyk pack", () => {
       bank: { user_version: 19 },
     });
     expect(statSync(String(out.file)).size).toBe(out.size);
-    // The check of the server was asked for with the token, once.
+    expect(out.sample).toEqual({ size: 50, errors: 2, percent: 4 });
+    expect(result.stderr + result.stdout).toContain("вибірка банки 50 місць, помилок 4%");
     expect(m.predok.requests.filter((r) => r.path === "/submissions/consent")).toHaveLength(1);
   });
 
@@ -80,28 +81,52 @@ describe("imennyk pack", () => {
     caseBank();
     for (const flags of [[], ["--allow-weak-sample"]]) {
       const result = await m.run(["pack", "ВОА-1-77-1234", ...flags]);
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain("version: Предок поки приймає банки версій 18");
+      expect(result.code).toBe(5);
+      expect(result.stderr).toContain("Предок поки приймає банки версій 18");
       expect(result.stderr).toContain("не знижує версію");
     }
+    const json = await m.run(["pack", "ВОА-1-77-1234", "--json"]);
+    expect(json.code).toBe(5);
+    const out = jsonOf(json.stdout);
+    expect(out).toMatchObject({
+      error: "rejected",
+      reason: "version",
+      accepted_versions: [18],
+      bank_version: 19,
+    });
+    expect(out).not.toHaveProperty("status");
     expect(existsSync(join(m.workspace, "ВОА-1-77-1234.imennyk.zip"))).toBe(false);
     // A bank Imennyk has not opened yet is still version 18, and that one is taken.
     caseBank("ВОА-1-77-1235", { version: 18 });
     expect((await m.run(["pack", "ВОА-1-77-1235"])).code).toBe(0);
   });
 
-  it("without a login checks the rest and says what it could not check", async () => {
+  it("asks the server for what it accepts without a login: the consent is open", async () => {
+    fake.consent.accept = { bank_versions: [18], max_bytes: 104857600, min_sample: 50, max_wer: 5 };
     caseBank();
+    const refused = await m.run(["pack", "ВОА-1-77-1234", "--json"]);
+    expect(refused.code).toBe(5);
+    expect(jsonOf(refused.stdout)).toMatchObject({ reason: "version" });
+    expect(m.predok.requests.some((r) => r.path === "/submissions/consent")).toBe(true);
+
+    fake.consent.accept = { bank_versions: [19], max_bytes: 104857600, min_sample: 50, max_wer: 5 };
     const result = await m.run(["pack", "ВОА-1-77-1234", "--json"]);
     expect(result.code).toBe(0);
+    expect(jsonOf(result.stdout).unverified).toEqual([]);
+  });
+
+  it("says what it could not check when the server cannot be asked", async () => {
+    caseBank();
+    const result = await m.run(["pack", "ВОА-1-77-1234", "--offline", "--json"]);
+    expect(result.code).toBe(0);
     const unverified = String(jsonOf(result.stdout).unverified);
-    expect(unverified).toContain("не ввійшли");
+    expect(unverified).toContain("--offline");
     expect(unverified).toContain("версія банки");
     expect(unverified).toContain("поріг вибірки");
     expect(result.stderr).toContain("не звірено");
     // The rest is checked: a bank with a local scan is not packed.
     caseBank("ВОА-1-77-1235", { url: "file:///home/me/0001.jpg" });
-    expect((await m.run(["pack", "ВОА-1-77-1235"])).code).toBe(1);
+    expect((await m.run(["pack", "ВОА-1-77-1235", "--offline"])).code).toBe(1);
   });
 
   it("with --offline does not go to the network at all", async () => {
@@ -256,6 +281,11 @@ describe("imennyk submit", () => {
     const big = await m.run(["submit", file, "--accept-terms", "2026-12-01", "--json"]);
     expect(big.code).toBe(5);
     expect(jsonOf(big.stdout)).toMatchObject({ reason: "too_large", max_bytes: 100 });
+    fake.consent.accept = { bank_versions: [19], max_bytes: 104857600, max_unpacked_bytes: 1000 };
+    const bigBank = await m.run(["submit", file, "--accept-terms", "2026-12-01", "--json"]);
+    expect(bigBank.code).toBe(5);
+    expect(jsonOf(bigBank.stdout)).toMatchObject({ reason: "too_large", max_unpacked_bytes: 1000 });
+    expect(fake.created).toEqual([]);
     fake.consent.accept = { bank_versions: [19], max_bytes: 104857600 };
     fake.consent.uploads_enabled = false;
     const off = await m.run(["submit", file, "--accept-terms", "2026-12-01", "--json"]);

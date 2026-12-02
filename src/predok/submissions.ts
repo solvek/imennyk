@@ -75,9 +75,7 @@ async function answer<T>(response: Response, schema: z.ZodType<T>, what: string)
 
 /** The consent text and what the server accepts. */
 export async function readConsent(client: PredokClient, lang: string): Promise<Consent> {
-  const response = await client.request(`/consent?lang=${encodeURIComponent(lang)}`, {
-    method: "GET",
-  });
+  const response = await client.publicRequest(`/consent?lang=${encodeURIComponent(lang)}`);
   const body = await answer(response, ConsentResponse, "текст згоди");
   return {
     version: body.version,
