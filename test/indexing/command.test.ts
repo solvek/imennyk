@@ -1,8 +1,9 @@
 // The command `indexing` run in the test process: --help and --json of the commands, the operator.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { runIndexing } from "../../src/indexing/command.ts";
 
 function run(argv: string[], home: string): { code: number; stdout: string; stderr: string } {
@@ -51,5 +52,32 @@ describe("indexing command", () => {
     const dump = run(["dump", join(home, "x.sqlite"), "--json"], home);
     expect(dump.code).toBe(1);
     expect(JSON.parse(dump.stdout)).toMatchObject({ error: "failed" });
+  });
+
+  it("says when ingest leaves a scan without a case, in the text and with --json", () => {
+    const home = mkdtempSync(join(tmpdir(), "imennyk-indexing-"));
+    const dir = join(home, "case");
+    expect(run(["init", dir], home).code).toBe(0);
+    writeFileSync(
+      join(home, "scans.json"),
+      JSON.stringify([{ name: "0007", url: "u", width: 1000, height: 800 }]),
+    );
+    expect(run(["scans", dir, join(home, "scans.json")], home).code).toBe(0);
+    expect(run(["operator", "--set", "Олена Вигадана"], home).code).toBe(0);
+    expect(run(["run-start", dir, "--model", "fake"], home).code).toBe(0);
+    const reading = join(home, "reading.json");
+    writeFileSync(reading, JSON.stringify({ scan: "0007", year: 1885 }));
+    const text = run(["ingest", dir, "1", reading], home);
+    expect(text.code).toBe(0);
+    expect(text.stderr).toBe(
+      "warning: scan «0007» is not bound to a case: the bank has none; add it with `indexing source` or `indexing source-add` and give the reading `source`\n",
+    );
+    const json = run(["ingest", dir, "1", reading, "--json"], home);
+    expect(json.stderr).toBe("");
+    const written = z
+      .object({ source: z.null(), sourceFrom: z.string(), warnings: z.array(z.string()) })
+      .parse(JSON.parse(json.stdout));
+    expect(written.sourceFrom).toBe("none");
+    expect(written.warnings).toHaveLength(1);
   });
 });

@@ -32,6 +32,43 @@ export interface IngestResult {
   readonly attributes: number;
   /** Places that got the id of Predok from the base dictionary; only when a base was given. */
   readonly placesMapped?: number;
+  /** The case (source) the scan and the events of the reading are bound to; null for none. */
+  readonly source: number | null;
+  /**
+   * Where the case came from: the reading's `source`, the case the scan already had, the only
+   * case of the bank (the reading named none), or none.
+   */
+  readonly sourceFrom: "reading" | "scan" | "only" | "none";
+  /** What the person should know: a scan left without a case. */
+  readonly warnings: readonly string[];
+}
+
+/**
+ * The case of the scan of a reading: the one the reading names; else the one the scan has; else
+ * the only case of the bank, as `pack` and the loading into a database take it (Z2-04); else none,
+ * with a warning.
+ */
+function sourceOf(
+  db: DatabaseSync,
+  reading: Reading,
+  scan: { readonly id: number; readonly source_id: number | null },
+): { source: number | null; from: IngestResult["sourceFrom"]; warnings: string[] } {
+  if (reading.source !== undefined)
+    return { source: reading.source, from: "reading", warnings: [] };
+  if (scan.source_id !== null) return { source: scan.source_id, from: "scan", warnings: [] };
+  const sources = selectRows(db, z.object({ id: z.number() }), "select id from source order by id");
+  const [only, ...more] = sources;
+  if (only !== undefined && more.length === 0)
+    return { source: only.id, from: "only", warnings: [] };
+  return {
+    source: null,
+    from: "none",
+    warnings: [
+      sources.length === 0
+        ? `scan «${reading.scan}» is not bound to a case: the bank has none; add it with \`indexing source\` or \`indexing source-add\` and give the reading \`source\``
+        : `scan «${reading.scan}» is not bound to a case: the bank has ${String(sources.length)} cases and the reading names none; give the reading \`source\``,
+    ],
+  };
 }
 
 export interface IngestOptions {
@@ -204,9 +241,12 @@ export function ingestReading(
 }
 
 function writeReading(db: DatabaseSync, runId: number, reading: Reading): IngestResult {
-  const scan = selectRows(db, z.object({ id: z.number() }), "select id from scan where name = ?", [
-    reading.scan,
-  ])[0];
+  const scan = selectRows(
+    db,
+    z.object({ id: z.number(), source_id: z.number().nullable() }),
+    "select id, source_id from scan where name = ?",
+    [reading.scan],
+  )[0];
   if (scan === undefined) throw new Error(`unknown scan «${reading.scan}»`);
   if (
     selectRows(db, z.object({ id: z.number() }), "select id from run where id = ?", [runId])
@@ -223,9 +263,10 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
   ) {
     throw new Error(`unknown source ${String(reading.source)}: add it to the bank first`);
   }
-  if (reading.source !== undefined) {
+  const bound = sourceOf(db, reading, scan);
+  if (bound.source !== null) {
     db.prepare("update scan set source_id = ? where id = ? and source_id is null").run(
-      reading.source,
+      bound.source,
       scanId,
     );
   }
@@ -373,7 +414,7 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
           group.place === undefined ? null : lookup(placeIds, group.place, "place"),
           group.number ?? null,
           group.key,
-          reading.source ?? null,
+          bound.source,
           date?.from ?? null,
           date?.to ?? null,
           date === undefined ? null : (group.dateQual ?? "exact"),
@@ -484,5 +525,11 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     }
   }
 
-  return { ...counts, dictionarySkipped };
+  return {
+    ...counts,
+    dictionarySkipped,
+    source: bound.source,
+    sourceFrom: bound.from,
+    warnings: bound.warnings,
+  };
 }

@@ -1144,6 +1144,22 @@ function legacyPlacer(db, scanId, runId) {
 }
 
 // src/indexing/ingest.ts
+function sourceOf(db, reading, scan) {
+  if (reading.source !== void 0)
+    return { source: reading.source, from: "reading", warnings: [] };
+  if (scan.source_id !== null) return { source: scan.source_id, from: "scan", warnings: [] };
+  const sources = selectRows(db, external_exports.object({ id: external_exports.number() }), "select id from source order by id");
+  const [only, ...more] = sources;
+  if (only !== void 0 && more.length === 0)
+    return { source: only.id, from: "only", warnings: [] };
+  return {
+    source: null,
+    from: "none",
+    warnings: [
+      sources.length === 0 ? `scan \xAB${reading.scan}\xBB is not bound to a case: the bank has none; add it with \`indexing source\` or \`indexing source-add\` and give the reading \`source\`` : `scan \xAB${reading.scan}\xBB is not bound to a case: the bank has ${String(sources.length)} cases and the reading names none; give the reading \`source\``
+    ]
+  };
+}
 function birthRange(year, age) {
   return { from: year - age - 1, to: year - age };
 }
@@ -1251,9 +1267,12 @@ function ingestReading(db, runId, input, options = {}) {
   });
 }
 function writeReading(db, runId, reading) {
-  const scan = selectRows(db, external_exports.object({ id: external_exports.number() }), "select id from scan where name = ?", [
-    reading.scan
-  ])[0];
+  const scan = selectRows(
+    db,
+    external_exports.object({ id: external_exports.number(), source_id: external_exports.number().nullable() }),
+    "select id, source_id from scan where name = ?",
+    [reading.scan]
+  )[0];
   if (scan === void 0) throw new Error(`unknown scan \xAB${reading.scan}\xBB`);
   if (selectRows(db, external_exports.object({ id: external_exports.number() }), "select id from run where id = ?", [runId]).length === 0) {
     throw new Error(`unknown run ${String(runId)}`);
@@ -1264,9 +1283,10 @@ function writeReading(db, runId, reading) {
   ]).length === 0) {
     throw new Error(`unknown source ${String(reading.source)}: add it to the bank first`);
   }
-  if (reading.source !== void 0) {
+  const bound = sourceOf(db, reading, scan);
+  if (bound.source !== null) {
     db.prepare("update scan set source_id = ? where id = ? and source_id is null").run(
-      reading.source,
+      bound.source,
       scanId
     );
   }
@@ -1397,7 +1417,7 @@ function writeReading(db, runId, reading) {
           group.place === void 0 ? null : lookup(placeIds, group.place, "place"),
           group.number ?? null,
           group.key,
-          reading.source ?? null,
+          bound.source,
           date?.from ?? null,
           date?.to ?? null,
           date === void 0 ? null : group.dateQual ?? "exact",
@@ -1499,7 +1519,13 @@ function writeReading(db, runId, reading) {
       });
     }
   }
-  return { ...counts, dictionarySkipped };
+  return {
+    ...counts,
+    dictionarySkipped,
+    source: bound.source,
+    sourceFrom: bound.from,
+    warnings: bound.warnings
+  };
 }
 
 // src/indexing/merge.ts
@@ -1868,6 +1894,10 @@ function main(argv, io) {
     io.stdout(json ? `${JSON.stringify(data)}
 ` : text2);
   };
+  const warn = (warnings) => {
+    if (!json) for (const warning of warnings) io.stderr(`warning: ${warning}
+`);
+  };
   const workspace = () => localWorkspace(values.workspace, io);
   if (command === "operator") {
     const here2 = workspace();
@@ -1942,6 +1972,7 @@ function main(argv, io) {
       );
       io.stdout(`${JSON.stringify(result)}
 `);
+      warn(result.warnings);
       return 0;
     }
     case "sample": {
@@ -1974,6 +2005,7 @@ function main(argv, io) {
       const result = ingestReading(db, runId, reading, { base: base() });
       io.stdout(`${JSON.stringify({ summary, result })}
 `);
+      warn(result.warnings);
       return 0;
     }
     case "merge": {
