@@ -22,7 +22,8 @@
     "build:skill": "tsx src/skill/cli.ts",
     "markup": "tsx src/markup/cli.ts",
     "imennyk": "tsx src/predok/cli.ts",
-    "search": "tsx src/search/cli.ts"
+    "search": "tsx src/search/cli.ts",
+    "export": "tsx src/export/cli.ts"
   },
   "dependencies": {
     "onnxruntime-node": "1.31.1",
