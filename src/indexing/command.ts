@@ -22,6 +22,7 @@ import { mergeBanks } from "./merge.ts";
 import { runSummary, startRun } from "./run.ts";
 import { buildSample } from "./sample.ts";
 import { addScans } from "./scans.ts";
+import { addSource, REPOSITORY_TYPES, SOURCE_TYPES } from "./source.ts";
 
 const USAGE = `usage: indexing <command> <case> [options]
   <case> is a case folder, or the key <archive>-<call number> of a case of the workspace
@@ -38,6 +39,8 @@ const USAGE = `usage: indexing <command> <case> [options]
                                       (under it the snapshots of Predok in <case>/dictionaries/, if any)
   source <S…>                         add a source of the dictionary snapshots of the case (and its
                                       repository) to the bank with its id of Predok; print its local id
+  source-add --repository R --callno C --title T --type K [--period P]   write a case Predok does
+                                      not know yet (and its repository) into the bank by hand
   run-report <run id>                 print what the bank says about the run (counts, error rate)
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
@@ -65,6 +68,22 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   Prints the dictionary and the names already read in the case (with --json: {"hints": text}).`,
   source: `usage: indexing source <case> <S…> [--json]
   Adds a source of the dictionary snapshots of the case to the bank; prints its local id (JSON).`,
+  "source-add": `usage: indexing source-add <case> --repository NAME --callno FOND/OPYS/SPRAVA --title TITLE
+                  --type KIND [--period PERIOD] [--abbr ABBR] [--repository-type KIND]
+                  [--repository-url URL] [--url URL] [--json]
+  Writes a case Predok does not know yet, and its repository, into the bank; prints their local
+  ids ({source, repository, added}). A case a dictionary snapshot of the case has is refused: take it
+  with \`indexing source <case> <S…>\`, so that the bank names it by its id of Predok.
+  --repository  the full official name of the repository or its abbreviation (ДАЖО); a repository
+                the snapshots know is taken from them, one of the bank with that name is reused
+  --callno      as in ddb: fond/opys/sprava with slashes, e.g. 1/77/1234, Р-6129/15/138, 5//12
+  --title       the title of the case without the call number and the archive
+  --type        ${SOURCE_TYPES.join(", ")}
+  --period      1850, 1850-03, 1850-03-05, or a span 1850..1852 (1850-1852); written in full days
+  --repository-type  ${REPOSITORY_TYPES.join(", ")} (default archive)
+  --url, --repository-url  http(s) addresses: the scans of the case, the site of the repository
+  The same case (repository and call number) again gives the same ids with added: false; with
+  another title, type or period it is refused.`,
   "run-report": `usage: indexing run-report <case> <run id> [--json]
   Prints what the bank says about the run: counts, sample, error rate (YAML; with --json, JSON).`,
   households: `usage: indexing households <case> [--json]
@@ -115,6 +134,15 @@ function main(argv: readonly string[], io: IndexingIo): number {
       note: { type: "string" },
       kind: { type: "string" },
       set: { type: "string" },
+      repository: { type: "string" },
+      abbr: { type: "string" },
+      "repository-type": { type: "string" },
+      "repository-url": { type: "string" },
+      callno: { type: "string" },
+      title: { type: "string" },
+      type: { type: "string" },
+      period: { type: "string" },
+      url: { type: "string" },
       workspace: { type: "string" },
       help: { type: "boolean", short: "h" },
       json: { type: "boolean" },
@@ -248,6 +276,36 @@ function main(argv: readonly string[], io: IndexingIo): number {
     }
     case "source": {
       io.stdout(`${JSON.stringify(adoptSource(db, base(), requireArg(arg, "source id (S…)")))}\n`);
+      return 0;
+    }
+    case "source-add": {
+      const missing = (["repository", "callno", "title", "type"] as const).filter(
+        (name) => values[name] === undefined,
+      );
+      if (missing.length > 0) {
+        throw new Error(`source-add needs ${missing.map((name) => `--${name}`).join(", ")}`);
+      }
+      const added = addSource(db, base(), {
+        repository: values.repository ?? "",
+        callno: values.callno ?? "",
+        title: values.title ?? "",
+        type: values.type ?? "",
+        ...(values.abbr === undefined ? {} : { abbr: values.abbr }),
+        ...(values["repository-type"] === undefined
+          ? {}
+          : { repositoryType: values["repository-type"] }),
+        ...(values["repository-url"] === undefined
+          ? {}
+          : { repositoryUrl: values["repository-url"] }),
+        ...(values.period === undefined ? {} : { period: values.period }),
+        ...(values.url === undefined ? {} : { url: values.url }),
+      });
+      print(
+        added.added
+          ? `source ${String(added.source)} written (repository ${String(added.repository)})\n`
+          : `source ${String(added.source)} вже є в банці з тими самими полями\n`,
+        added,
+      );
       return 0;
     }
     case "households": {

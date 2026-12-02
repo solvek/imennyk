@@ -42,7 +42,7 @@ license: Apache-2.0
 | Скрипт | Що | Документ |
 |---|---|---|
 | `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека, шляхи й ключі справ | [workspace.md](references/workspace.md) |
-| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `sample`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
+| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `source-add`, `sample`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
 | `node <скіл>/scripts/markup.mjs <run\|lines\|crop> <справа> …` | рядки сканів моделлю; рядки скана з id для читання; вирізка сегмента | [markup.md](references/markup.md) |
 | `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач (довідка — `references/review.md`) — перегляд і пошук усіх даних банок робочої теки: скани з накладеною розміткою й транскрипцією, люди, події, зв'язки, місця; плюс сумніви й вибірка. `--help` друкує параметри. Довготривалий сервер, `--json` не має | [review.md](references/review.md) |
 | `node <скіл>/scripts/export.mjs glx <справа> <тека>` | ПРОБА: пише банку справи як архів GLX (GenealogiX) у нову теку; лише читає банку; `--json`, `--biological-parents`; не для банки дерева FamilySearch | [export.md](references/export.md) |

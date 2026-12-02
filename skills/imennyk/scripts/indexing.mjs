@@ -49,6 +49,227 @@ var import_yaml = __toESM(require_dist(), 1);
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 
+// src/indexing/source.ts
+var SOURCE_TYPES = [
+  "register",
+  "census",
+  "confession",
+  "military",
+  "notarial",
+  "tree",
+  "list",
+  "book",
+  "periodical",
+  "gravestone",
+  "website",
+  "other"
+];
+var REPOSITORY_TYPES = [
+  "archive",
+  "library",
+  "church",
+  "museum",
+  "website",
+  "collection",
+  "forum",
+  "community",
+  "blog",
+  "service",
+  "dna",
+  "reference"
+];
+var pad = (n, width = 2) => String(n).padStart(width, "0");
+function bounds(text2) {
+  const match = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/u.exec(text2);
+  if (match === null) return void 0;
+  const year = Number(match[1]);
+  if (match[2] === void 0) return { from: `${pad(year, 4)}-01-01`, to: `${pad(year, 4)}-12-31` };
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return void 0;
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const head = `${pad(year, 4)}-${pad(month)}`;
+  if (match[3] === void 0) return { from: `${head}-01`, to: `${head}-${pad(last)}` };
+  const day = Number(match[3]);
+  if (day < 1 || day > last) return void 0;
+  return { from: `${head}-${pad(day)}`, to: `${head}-${pad(day)}` };
+}
+function parsePeriod(text2) {
+  const years = /^(\d{4})-(\d{4})$/u.exec(text2);
+  const [start, end] = years === null ? text2.includes("..") ? text2.split("..") : [text2, text2] : [years[1], years[2]];
+  const from = start === void 0 ? void 0 : bounds(start);
+  const to = end === void 0 ? void 0 : bounds(end);
+  if (from === void 0 || to === void 0) {
+    throw new Error(
+      `the period is a year, a month or a day (1850, 1850-03, 1850-03-05) or a span 1850..1852: ${text2}`
+    );
+  }
+  if (from.from > to.to) throw new Error(`the period ends before it starts: ${text2}`);
+  return { from: from.from, to: to.to };
+}
+function periodOf(from, to) {
+  try {
+    if (from === null && to === null) return void 0;
+    const start = parsePeriod(from ?? to ?? "");
+    const end = parsePeriod(to ?? from ?? "");
+    if (start.from > end.to) return void 0;
+    return { from: start.from, to: end.to };
+  } catch {
+    return void 0;
+  }
+}
+function normalizeCallno(text2) {
+  const parts = text2.split("/");
+  const well = parts.length >= 3 && parts.length <= 4 && parts.every((part) => !/\s/u.test(part)) && parts[0] !== "" && parts[2] !== "" && (parts[3] === void 0 || parts[3] !== "");
+  if (!well) {
+    throw new Error(
+      `a call number is fond/opys/sprava with slashes and no spaces, e.g. 1/77/1234 or 5//12: ${text2}`
+    );
+  }
+  return parts.map((part) => /^\d+$/u.test(part) ? String(Number(part)) : part).join("/");
+}
+var optionalUrl = external_exports.string().regex(/^https?:\/\/\S+$/u, "an address is http(s)://\u2026").optional();
+var text = (what) => external_exports.string().transform((value) => value.trim()).pipe(external_exports.string().min(1, `the ${what} is empty`));
+var SourceInput = external_exports.strictObject({
+  /** The name or the abbreviation of the repository. */
+  repository: text("repository"),
+  abbr: text("abbreviation").optional(),
+  repositoryType: external_exports.string().refine((value) => REPOSITORY_TYPES.some((type) => type === value), {
+    message: `a repository type is one of ${REPOSITORY_TYPES.join(", ")}`
+  }).default("archive"),
+  repositoryUrl: optionalUrl,
+  callno: external_exports.string().transform((value, ctx) => {
+    try {
+      return normalizeCallno(value.trim());
+    } catch (error) {
+      ctx.addIssue({ code: "custom", message: error instanceof Error ? error.message : value });
+      return external_exports.NEVER;
+    }
+  }),
+  title: text("title"),
+  type: external_exports.string().refine((value) => SOURCE_TYPES.some((type) => type === value), {
+    message: `a source type is one of ${SOURCE_TYPES.join(", ")}`
+  }),
+  period: external_exports.string().optional(),
+  url: optionalUrl
+});
+var same = (a, b) => a.toLowerCase() === b.toLowerCase();
+var storedSource = external_exports.object({
+  id: external_exports.number(),
+  type: external_exports.string(),
+  title: external_exports.string(),
+  period_from: external_exports.string().nullable(),
+  period_to: external_exports.string().nullable(),
+  url: external_exports.string().nullable()
+});
+function snapshotRepository(base, name) {
+  const hits = base.repositories.filter(
+    (r) => same(r.form, name) || r.abbr !== null && same(r.abbr, name)
+  );
+  return hits.length === 1 ? hits[0] : void 0;
+}
+function bankRepository(db, name) {
+  return selectRows(
+    db,
+    external_exports.object({ id: external_exports.number() }),
+    `select id from repository where lower(name) = lower(?) or lower(abbr) = lower(?)
+      order by id limit 1`,
+    [name, name]
+  )[0]?.id;
+}
+function addSource(db, base, input) {
+  const parsed = SourceInput.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues.map((issue) => issue.message).join("; "));
+  }
+  const wanted = parsed.data;
+  const period = wanted.period === void 0 ? void 0 : parsePeriod(wanted.period);
+  const known = snapshotRepository(base, wanted.repository);
+  if (known !== void 0) {
+    const twin = base.sources.find(
+      (s) => s.repository === known.id && s.callno !== null && (() => {
+        try {
+          return normalizeCallno(s.callno) === wanted.callno;
+        } catch {
+          return false;
+        }
+      })()
+    );
+    if (twin !== void 0) {
+      throw new Error(
+        `Predok already has this case: ${twin.id} \xAB${twin.form}\xBB; take it with \`indexing source <case> ${twin.id}\``
+      );
+    }
+  }
+  return inTransaction(db, () => {
+    const repositoryNumber = known === void 0 ? void 0 : ddbNumber(known.id);
+    const mapped = repositoryNumber === void 0 ? void 0 : selectRows(
+      db,
+      external_exports.object({ local_id: external_exports.number() }),
+      "select local_id from ddb_map where kind = 'repository' and ddb_id = ?",
+      [repositoryNumber]
+    )[0]?.local_id;
+    let repository = mapped ?? bankRepository(db, wanted.repository) ?? (known === void 0 ? void 0 : bankRepository(db, known.form));
+    if (repository === void 0) {
+      const fields = known === void 0 ? {
+        type: wanted.repositoryType,
+        name: wanted.repository,
+        abbr: wanted.abbr ?? null,
+        url: wanted.repositoryUrl ?? null
+      } : {
+        type: known.type ?? "archive",
+        name: known.form,
+        abbr: known.abbr,
+        url: known.url
+      };
+      repository = Number(
+        db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(fields.type, fields.name, fields.abbr, fields.url).lastInsertRowid
+      );
+      if (repositoryNumber !== void 0) {
+        db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
+          repository,
+          repositoryNumber
+        );
+      }
+    }
+    const existing = selectRows(
+      db,
+      storedSource,
+      `select id, type, title, period_from, period_to, url from source
+        where repo_id = ? and callno = ? order by id limit 1`,
+      [repository, wanted.callno]
+    )[0];
+    if (existing !== void 0) {
+      const differ = [
+        existing.title === wanted.title ? void 0 : "title",
+        existing.type === wanted.type ? void 0 : "type",
+        existing.period_from === (period?.from ?? null) && existing.period_to === (period?.to ?? null) ? void 0 : "period",
+        wanted.url === void 0 || existing.url === wanted.url ? void 0 : "url"
+      ].filter((field) => field !== void 0);
+      if (differ.length > 0) {
+        throw new Error(
+          `the case ${wanted.callno} is already in the bank (source ${String(existing.id)}) with another ${differ.join(", ")}`
+        );
+      }
+      return { source: existing.id, repository, added: false };
+    }
+    const source = Number(
+      db.prepare(
+        `insert into source (repo_id, type, period_from, period_to, title, callno, url)
+           values (?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        repository,
+        wanted.type,
+        period?.from ?? null,
+        period?.to ?? null,
+        wanted.title,
+        wanted.callno,
+        wanted.url ?? null
+      ).lastInsertRowid
+    );
+    return { source, repository, added: true };
+  });
+}
+
 // src/read/dictionary.ts
 function foldName(value) {
   return value.normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").replace(/['’ʼ`\- ]/gu, "").toLowerCase();
@@ -119,6 +340,7 @@ function adoptSource(db, base, id) {
     )[0];
     return { source: known, repository: repo?.repo_id ?? null, added: false };
   }
+  const period = source.period === null ? void 0 : periodOf(source.period[0], source.period[1]);
   let repositoryId = null;
   const repository = source.repository === null ? void 0 : base.repositories.find((candidate) => candidate.id === source.repository);
   const repositoryNumber = repository === void 0 ? void 0 : ddbNumber(repository.id);
@@ -126,7 +348,7 @@ function adoptSource(db, base, id) {
     repositoryId = localByNumber(db, "repository", repositoryNumber) ?? null;
     if (repositoryId === null) {
       repositoryId = Number(
-        db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(repository.type ?? "other", repository.form, repository.abbr, repository.url).lastInsertRowid
+        db.prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)").run(repository.type ?? "archive", repository.form, repository.abbr, repository.url).lastInsertRowid
       );
       db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
         repositoryId,
@@ -141,8 +363,8 @@ function adoptSource(db, base, id) {
     ).run(
       repositoryId,
       source.type ?? "other",
-      source.period?.[0] ?? null,
-      source.period?.[1] ?? null,
+      period?.from ?? null,
+      period?.to ?? null,
       source.form,
       source.callno,
       source.url
@@ -366,10 +588,10 @@ function fail(line, message) {
   throw new Error(`line ${String(line)}: ${message}`);
 }
 function opt(value) {
-  const text = value?.trim();
-  return text === void 0 || text === "" ? void 0 : text;
+  const text2 = value?.trim();
+  return text2 === void 0 || text2 === "" ? void 0 : text2;
 }
-function compactToReading(text, options) {
+function compactToReading(text2, options) {
   let scan;
   let year;
   const places = [];
@@ -387,7 +609,7 @@ function compactToReading(text, options) {
   let current;
   let continued = false;
   let persons = 0;
-  text.split("\n").forEach((raw, index) => {
+  text2.split("\n").forEach((raw, index) => {
     const n = index + 1;
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) return;
@@ -767,9 +989,9 @@ var ReadingMarkup = class {
     return handle;
   }
   /** Adds a line of text; it gets its own segment, so its text never disappears. */
-  line(key, text, rect) {
+  line(key, text2, rect) {
     if (this.#lines.has(key)) throw new Error(`duplicate line key \xAB${key}\xBB`);
-    this.#lines.set(key, { rect, text });
+    this.#lines.set(key, { rect, text: text2 });
     this.#segmentOf(rect, key, void 0);
   }
   /** The key of a known line, or null for none. */
@@ -1125,17 +1347,17 @@ function writeReading(db, runId, reading) {
       personIds.set(member.key, id);
       memberIds.set(member.key, id);
       counts.persons += 1;
-      for (const [kind, text, partBox] of [
+      for (const [kind, text2, partBox] of [
         ["given", member.given, member.given_box],
         ["patronymic", member.patronymic, member.patronymic_box],
         ["surname", member.surname, member.surname_box]
       ]) {
-        if (text === void 0) continue;
+        if (text2 === void 0) continue;
         insert(
           db,
           `insert into name_mention (run_id, scan_id, segment_id, person_id, kind, text)
            values (?, ?, ?, ?, ?, ?)`,
-          [runId, scanId, memberAt.namePart(kind, partBox), id, kind, text]
+          [runId, scanId, memberAt.namePart(kind, partBox), id, kind, text2]
         );
         counts.nameMentions += 1;
       }
@@ -1528,6 +1750,8 @@ var USAGE = `usage: indexing <command> <case> [options]
                                       (under it the snapshots of Predok in <case>/dictionaries/, if any)
   source <S\u2026>                         add a source of the dictionary snapshots of the case (and its
                                       repository) to the bank with its id of Predok; print its local id
+  source-add --repository R --callno C --title T --type K [--period P]   write a case Predok does
+                                      not know yet (and its repository) into the bank by hand
   run-report <run id>                 print what the bank says about the run (counts, error rate)
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
@@ -1553,6 +1777,22 @@ var COMMAND_HELP = {
   Prints the dictionary and the names already read in the case (with --json: {"hints": text}).`,
   source: `usage: indexing source <case> <S\u2026> [--json]
   Adds a source of the dictionary snapshots of the case to the bank; prints its local id (JSON).`,
+  "source-add": `usage: indexing source-add <case> --repository NAME --callno FOND/OPYS/SPRAVA --title TITLE
+                  --type KIND [--period PERIOD] [--abbr ABBR] [--repository-type KIND]
+                  [--repository-url URL] [--url URL] [--json]
+  Writes a case Predok does not know yet, and its repository, into the bank; prints their local
+  ids ({source, repository, added}). A case a dictionary snapshot of the case has is refused: take it
+  with \`indexing source <case> <S\u2026>\`, so that the bank names it by its id of Predok.
+  --repository  the full official name of the repository or its abbreviation (\u0414\u0410\u0416\u041E); a repository
+                the snapshots know is taken from them, one of the bank with that name is reused
+  --callno      as in ddb: fond/opys/sprava with slashes, e.g. 1/77/1234, \u0420-6129/15/138, 5//12
+  --title       the title of the case without the call number and the archive
+  --type        ${SOURCE_TYPES.join(", ")}
+  --period      1850, 1850-03, 1850-03-05, or a span 1850..1852 (1850-1852); written in full days
+  --repository-type  ${REPOSITORY_TYPES.join(", ")} (default archive)
+  --url, --repository-url  http(s) addresses: the scans of the case, the site of the repository
+  The same case (repository and call number) again gives the same ids with added: false; with
+  another title, type or period it is refused.`,
   "run-report": `usage: indexing run-report <case> <run id> [--json]
   Prints what the bank says about the run: counts, sample, error rate (YAML; with --json, JSON).`,
   households: `usage: indexing households <case> [--json]
@@ -1589,6 +1829,15 @@ function main(argv, io) {
       note: { type: "string" },
       kind: { type: "string" },
       set: { type: "string" },
+      repository: { type: "string" },
+      abbr: { type: "string" },
+      "repository-type": { type: "string" },
+      "repository-url": { type: "string" },
+      callno: { type: "string" },
+      title: { type: "string" },
+      type: { type: "string" },
+      period: { type: "string" },
+      url: { type: "string" },
       workspace: { type: "string" },
       help: { type: "boolean", short: "h" },
       json: { type: "boolean" }
@@ -1602,9 +1851,9 @@ function main(argv, io) {
     return 0;
   }
   const json = values.json === true;
-  const print = (text, data) => {
+  const print = (text2, data) => {
     io.stdout(json ? `${JSON.stringify(data)}
-` : text);
+` : text2);
   };
   const workspace = () => localWorkspace(values.workspace, io);
   if (command === "operator") {
@@ -1723,15 +1972,41 @@ function main(argv, io) {
     }
     case "hints": {
       const kind = parseNameKind(values.kind);
-      const text = formatHints(
+      const text2 = formatHints(
         caseHints(db, kind === void 0 ? { base: base() } : { kind, base: base() })
       );
-      print(text, { hints: text });
+      print(text2, { hints: text2 });
       return 0;
     }
     case "source": {
       io.stdout(`${JSON.stringify(adoptSource(db, base(), requireArg(arg, "source id (S\u2026)")))}
 `);
+      return 0;
+    }
+    case "source-add": {
+      const missing = ["repository", "callno", "title", "type"].filter(
+        (name) => values[name] === void 0
+      );
+      if (missing.length > 0) {
+        throw new Error(`source-add needs ${missing.map((name) => `--${name}`).join(", ")}`);
+      }
+      const added = addSource(db, base(), {
+        repository: values.repository ?? "",
+        callno: values.callno ?? "",
+        title: values.title ?? "",
+        type: values.type ?? "",
+        ...values.abbr === void 0 ? {} : { abbr: values.abbr },
+        ...values["repository-type"] === void 0 ? {} : { repositoryType: values["repository-type"] },
+        ...values["repository-url"] === void 0 ? {} : { repositoryUrl: values["repository-url"] },
+        ...values.period === void 0 ? {} : { period: values.period },
+        ...values.url === void 0 ? {} : { url: values.url }
+      });
+      print(
+        added.added ? `source ${String(added.source)} written (repository ${String(added.repository)})
+` : `source ${String(added.source)} \u0432\u0436\u0435 \u0454 \u0432 \u0431\u0430\u043D\u0446\u0456 \u0437 \u0442\u0438\u043C\u0438 \u0441\u0430\u043C\u0438\u043C\u0438 \u043F\u043E\u043B\u044F\u043C\u0438
+`,
+        added
+      );
       return 0;
     }
     case "households": {
@@ -1781,8 +2056,8 @@ function procedureSha() {
 }
 process.exitCode = runIndexing(process.argv.slice(2), {
   ...processPlace(),
-  stdout: (text) => process.stdout.write(text),
-  stderr: (text) => process.stderr.write(text),
+  stdout: (text2) => process.stdout.write(text2),
+  stderr: (text2) => process.stderr.write(text2),
   now: () => (/* @__PURE__ */ new Date()).toISOString(),
   procedureSha
 });

@@ -11,7 +11,7 @@ import { readingSchema } from "../../src/indexing/reading.ts";
 import { startRun } from "../../src/indexing/run.ts";
 import { alignSurnames, surnamesOf } from "../../src/read/dictionary.ts";
 import { z } from "zod";
-import { allThree, buildSnapshot, memoryStore, PLACES, SURNAMES } from "./fixtures.ts";
+import { allThree, buildSnapshot, memoryStore, storeWith, PLACES, SURNAMES } from "./fixtures.ts";
 
 const box = { x: 10, y: 10, w: 100, h: 15 };
 
@@ -209,17 +209,57 @@ describe("ids of Predok in ddb_map", () => {
         callno: z.string(),
         type: z.string(),
         period_from: z.string(),
+        period_to: z.string(),
       }),
-      "select title, callno, type, period_from from source",
+      "select title, callno, type, period_from, period_to from source",
     );
     expect(source).toEqual([
       {
         title: "Сповідний розпис с. Вигадане, 1850",
         callno: "1-77-1234",
         type: "confession",
-        period_from: "1850",
+        period_from: "1850-01-01",
+        period_to: "1850-12-31",
       },
     ]);
     expect(() => adoptSource(db, base, "S9")).toThrow(/no source S9/);
+  });
+
+  it("writes the period of a snapshot in days and a repository without a type as an archive", () => {
+    const { db } = freshCase();
+    const base = loadBase(
+      storeWith([
+        {
+          ...buildSnapshot("sources", "P256", [
+            { t: "repository", id: "R4", form: "Вигаданий парафіяльний архів" },
+            {
+              t: "source",
+              id: "S900",
+              form: "Метрична книга, 1851–1852",
+              type: "register",
+              period: ["1851-03", "1852"],
+              repository: "R4",
+            },
+            { t: "source", id: "S901", form: "Без періоду", period: ["невідомо", null] },
+          ]),
+          kind: "sources",
+        },
+      ]),
+    );
+    adoptSource(db, base, "S900");
+    adoptSource(db, base, "S901");
+    expect(
+      selectRows(
+        db,
+        z.object({ period_from: z.string().nullable(), period_to: z.string().nullable() }),
+        "select period_from, period_to from source order by id",
+      ),
+    ).toEqual([
+      { period_from: "1851-03-01", period_to: "1852-12-31" },
+      { period_from: null, period_to: null },
+    ]);
+    expect(selectRows(db, z.object({ type: z.string() }), "select type from repository")).toEqual([
+      { type: "archive" },
+    ]);
   });
 });

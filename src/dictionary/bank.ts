@@ -5,6 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { selectRows } from "../indexing/db.ts";
+import { periodOf } from "../indexing/source.ts";
 import { foldName } from "../read/dictionary.ts";
 import type { BaseDictionary } from "./base.ts";
 import { ddbNumber, type SnapshotPlace } from "./snapshot.ts";
@@ -107,6 +108,8 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
     return { source: known, repository: repo?.repo_id ?? null, added: false };
   }
 
+  // The loading of Grapa reads a period in full days; Predok gives a year or a month.
+  const period = source.period === null ? undefined : periodOf(source.period[0], source.period[1]);
   let repositoryId: number | null = null;
   const repository =
     source.repository === null
@@ -119,7 +122,7 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
       repositoryId = Number(
         db
           .prepare("insert into repository (type, name, abbr, url) values (?, ?, ?, ?)")
-          .run(repository.type ?? "other", repository.form, repository.abbr, repository.url)
+          .run(repository.type ?? "archive", repository.form, repository.abbr, repository.url)
           .lastInsertRowid,
       );
       db.prepare("insert into ddb_map (kind, local_id, ddb_id) values ('repository', ?, ?)").run(
@@ -137,8 +140,8 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
       .run(
         repositoryId,
         source.type ?? "other",
-        source.period?.[0] ?? null,
-        source.period?.[1] ?? null,
+        period?.from ?? null,
+        period?.to ?? null,
         source.form,
         source.callno,
         source.url,
