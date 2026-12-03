@@ -25,6 +25,7 @@ import { folderRawStore } from "../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
 import { type AcceptReport, type AcceptedScan, acceptBatch } from "./batch-accept.ts";
 import type { ScanOpener } from "./batch-node.ts";
+import { UsageError } from "./batch-usage.ts";
 import {
   type BatchEffort,
   DEFAULT_BATCH_EFFORT,
@@ -39,11 +40,14 @@ import {
   scanContent,
 } from "./confession-batch.ts";
 import { surnamesOf } from "./dictionary.ts";
+import { recheckAccept, recheckPrepare } from "./recheck-command.ts";
 
 const HELP: Record<string, string> = {
   "": `usage: read-batch <command> [options]
   prepare <case> [scan…]                  write the requests of the scans for the Message Batches API
   accept <case> <run id> <results.jsonl>  write the results of a batch into a run
+  recheck prepare <case> [scan…]          the second pass: requests for the rows to read again
+  recheck accept <results.jsonl>          the second pass: the answers into the compact files
 
   Confession lists in the compact notation (references/document-types/confession.md). Imennyk
   sends nothing to the API: a submitter sends the requests file as it is and writes the results
@@ -78,10 +82,33 @@ const HELP: Record<string, string> = {
   order of the scans, each with the check of \`indexing compact\`; the first scan that fails or
   has no file stops the writing, and the scans after it wait. Prints errored, expired and refused
   scans, the failed check, the tokens and the cost at batch prices. Run it again after fixing a
-  file: scans already in the run are skipped.`,
+  file: scans already in the run are skipped.
+  --files-only         write the compact files only, nothing into the run (before \`recheck\`)`,
+  recheck: `usage: read-batch recheck prepare <case> [scan…] --dir DIR --out FILE [options]
+       read-batch recheck accept <results.jsonl> --dir DIR [--plan FILE] [--json]
+  The second pass over the compact files of the first (\`accept --files-only\`). prepare marks the
+  rows of persons to read again (a surname the case does not know, or a rare one beside a frequent
+  one; a given name or patronymic not in the lists; a doubt; surnames that disagree in a household
+  or between neighbouring heads; ages that break a household), cuts each group of neighbouring
+  marked rows from the lines of the model's markup, enlarged, and writes one request per group of
+  groups of a scan (at most 20 images) with the first reading and candidates found by code, and
+  the plan (DIR/recheck-plan.json unless --plan). accept puts the answers into DIR/<scan>.txt
+  (fields, text of the row, doubts; the first pass is kept in DIR/pass1/) and writes
+  DIR/recheck-report.tsv; then \`read-batch accept\` writes the files into the run.
+  --dir DIR            the folder of the compact files
+  --out FILE           the requests file (prepare)
+  --plan FILE          the plan (default DIR/recheck-plan.json)
+  --surnames F         surnames known to the case: form or form|n per line (repeatable)
+  --given F            spellings of given names: form|gender|n per line (repeatable)
+  --patronymic F       spellings of patronymics, the same (repeatable)
+  --notes F            rules of this case, added to the instructions
+  --model M            the model (default ${DEFAULT_BATCH_MODEL})
+  --effort E           default high
+  --max-tokens N       default 16000
+  --zoom Z             enlargement of the name column (default 3)
+  --pages L:a-b,R:c-d  x ranges of the pages (default: the two halves of the spread)
+  --quality Q          JPEG quality (default 80)`,
 };
-
-class UsageError extends Error {}
 
 /** What the command needs from outside its process. */
 export interface ReadBatchIo extends Place {
@@ -352,7 +379,7 @@ function printReport(report: AcceptReport, io: ReadBatchIo): void {
   const count = (status: AcceptedScan["ingest"]): number =>
     report.scans.filter((s) => s.ingest === status).length;
   io.stdout(
-    `ingested ${String(count("ingested"))}, already ${String(count("already"))}, failed ${String(count("failed"))}, waiting ${String(count("waiting"))}; ` +
+    `ingested ${String(count("ingested"))}, already ${String(count("already"))}, failed ${String(count("failed"))}, waiting ${String(count("waiting"))}, held ${String(count("held"))}; ` +
       `tokens in ${String(u.input)}, cache read ${String(u.cacheRead)}, cache write ${String(u.cacheWrite5m + u.cacheWrite1h)}, out ${String(u.output)}; ` +
       `cost at batch prices ${money(report.cost)}${report.models.length === 0 ? "" : ` (${report.models.join(", ")})`}\n`,
   );
@@ -364,7 +391,11 @@ function accept(
   resultsFile: string,
   dir: string,
   overwrite: boolean,
-  values: { readonly workspace: string | undefined; readonly json: boolean },
+  values: {
+    readonly workspace: string | undefined;
+    readonly json: boolean;
+    readonly filesOnly: boolean;
+  },
   io: ReadBatchIo,
 ): number {
   const runId = Number(runArg);
@@ -391,11 +422,17 @@ function accept(
           writeFileSync(join(folder, "failed", `${scan}.txt`), text);
         },
       },
-      { overwrite, base: loadBase(caseSnapshotStore(location.dir)) },
+      {
+        overwrite,
+        base: loadBase(caseSnapshotStore(location.dir)),
+        filesOnly: values.filesOnly,
+      },
     );
     if (values.json) io.stdout(`${JSON.stringify(report)}\n`);
     else printReport(report, io);
-    const bad = report.scans.some((s) => s.ingest === "failed" || s.ingest === "waiting");
+    const bad = values.filesOnly
+      ? report.scans.some((s) => s.file === "none")
+      : report.scans.some((s) => s.ingest === "failed" || s.ingest === "waiting");
     return bad || report.unknown.length > 0 ? 1 : 0;
   } finally {
     db.close();
@@ -431,6 +468,10 @@ async function main(argv: readonly string[], io: ReadBatchIo): Promise<number> {
         runtime: { type: "string" },
         dir: { type: "string" },
         overwrite: { type: "boolean" },
+        "files-only": { type: "boolean" },
+        plan: { type: "string" },
+        given: { type: "string", multiple: true },
+        patronymic: { type: "string", multiple: true },
         workspace: { type: "string" },
       },
     });
@@ -452,6 +493,50 @@ async function main(argv: readonly string[], io: ReadBatchIo): Promise<number> {
     return 0;
   }
   const json = v.json === true;
+  if (command === "recheck") {
+    const [action, ...rest] = args;
+    if (v.dir === undefined) throw new UsageError("recheck needs --dir DIR of the compact files");
+    if (action === "prepare") {
+      const [caseArg, ...names] = rest;
+      if (caseArg === undefined) throw new UsageError("recheck prepare takes a case");
+      if (v.out === undefined) throw new UsageError("recheck prepare needs --out FILE");
+      const effort = EFFORTS.find((e) => e === (v.effort ?? "high"));
+      if (effort === undefined) throw new UsageError(`--effort is one of ${EFFORTS.join(", ")}`);
+      const quality = numberOf(v.quality, "quality", 80);
+      if (quality > 100) throw new UsageError("--quality is at most 100");
+      return recheckPrepare(
+        caseArg,
+        names,
+        {
+          dir: v.dir,
+          out: v.out,
+          plan: v.plan,
+          model: v.model ?? DEFAULT_BATCH_MODEL,
+          effort,
+          maxTokens: Math.round(numberOf(v["max-tokens"], "max-tokens", 16_000)),
+          pages: v.pages === undefined ? undefined : parseRanges(v.pages, "--pages"),
+          notes: v.notes,
+          surnames: v.surnames ?? [],
+          given: v.given ?? [],
+          patronymic: v.patronymic ?? [],
+          zoom: numberOf(v.zoom, "zoom", 3),
+          quality,
+          runtime: v.runtime,
+          workspace: v.workspace,
+          json,
+        },
+        io,
+      );
+    }
+    if (action === "accept") {
+      const [results, ...extra] = rest;
+      if (results === undefined || extra.length > 0) {
+        throw new UsageError("recheck accept takes a results file");
+      }
+      return recheckAccept(results, { dir: v.dir, plan: v.plan, json }, io);
+    }
+    throw new UsageError("recheck is prepare or accept");
+  }
   if (command === "prepare") {
     const [caseArg, ...names] = args;
     if (caseArg === undefined) throw new UsageError("prepare takes a case");
@@ -501,7 +586,7 @@ async function main(argv: readonly string[], io: ReadBatchIo): Promise<number> {
     results,
     v.dir,
     v.overwrite === true,
-    { workspace: v.workspace, json },
+    { workspace: v.workspace, json, filesOnly: v["files-only"] === true },
     io,
   );
 }

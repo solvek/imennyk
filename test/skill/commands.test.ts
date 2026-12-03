@@ -213,10 +213,12 @@ function listedCommands(help: string): string[][] {
     // The word ends the line, or is followed by an argument (`<`, `[`, `-`) or by a column gap.
     const match = /^ {2}([a-z][a-z-]*)(?: ([a-z][a-z-]*))?(?= {2,}| ?$| [<[-])/.exec(line);
     if (match?.[1] === undefined) continue;
-    // `dictionary pull` and `dictionary list` are commands of their own; elsewhere the second
-    // word is an argument.
+    // `dictionary pull`, `dictionary list`, `recheck prepare` and `recheck accept` are commands
+    // of their own; elsewhere the second word is an argument.
     const path =
-      match[1] === "dictionary" && match[2] !== undefined ? [match[1], match[2]] : [match[1]];
+      (match[1] === "dictionary" || match[1] === "recheck") && match[2] !== undefined
+        ? [match[1], match[2]]
+        : [match[1]];
     found.push(path);
   }
   return found;
@@ -280,6 +282,8 @@ describe("commands of the command lines", () => {
         "markup crop",
         "read-batch prepare",
         "read-batch accept",
+        "read-batch recheck prepare",
+        "read-batch recheck accept",
         "imennyk login",
         "imennyk logout",
         "imennyk status",

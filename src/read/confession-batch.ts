@@ -51,7 +51,7 @@ export interface CropLine {
 /** One image of a request: a rectangle of the scan, enlarged, with its margins and marks. */
 export interface BatchCrop {
   readonly name: string;
-  readonly kind: "strip" | "column";
+  readonly kind: "strip" | "column" | "recheck" | "row";
   readonly page: string;
   /** The rectangle of the scan, in its pixels. */
   readonly x: number;
@@ -66,6 +66,8 @@ export interface BatchCrop {
   readonly right: number;
   /** Lines of the model on the crop, by the centre of their height. */
   readonly lines: readonly CropLine[];
+  /** Labels on the right margin at a y of the scan (the keys of the rows to read again). */
+  readonly marks?: readonly { readonly y: number; readonly text: string }[];
 }
 
 export interface CropOptions {
@@ -255,6 +257,14 @@ export function overlaySvg(crop: BatchCrop): string {
     parts.push(
       `<line x1="${String(x)}" y1="${String(y)}" x2="${String(x + 10)}" y2="${String(y)}" stroke="blue" stroke-width="2"/>`,
       `<text x="${String(x + 12)}" y="${String(y + 8)}" ${font} fill="blue">${escapeXml(`#${String(line.id)}`)}</text>`,
+    );
+  }
+  for (const mark of crop.marks ?? []) {
+    const y = Math.round((mark.y - crop.y) * crop.scale);
+    const x = crop.left + crop.outW;
+    parts.push(
+      `<line x1="${String(x)}" y1="${String(y)}" x2="${String(x + 14)}" y2="${String(y)}" stroke="green" stroke-width="4"/>`,
+      `<text x="${String(x + 16)}" y="${String(y + 10)}" font-family="DejaVu Sans, sans-serif" font-size="30" font-weight="bold" fill="green">${escapeXml(mark.text)}</text>`,
     );
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}">${parts.join("")}</svg>`;

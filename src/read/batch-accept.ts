@@ -24,7 +24,7 @@ export interface CompactStore {
   writeFailed(scan: string, text: string): void;
 }
 
-const usageSchema = z.object({
+export const usageSchema = z.object({
   input_tokens: z.number(),
   output_tokens: z.number(),
   cache_creation_input_tokens: z.number().nullable().optional(),
@@ -35,7 +35,7 @@ const usageSchema = z.object({
     .optional(),
 });
 
-const resultLine = z.object({
+export const resultLine = z.object({
   custom_id: z.string(),
   result: z.discriminatedUnion("type", [
     z.object({
@@ -65,7 +65,8 @@ export type ResultStatus =
   "succeeded" | "errored" | "canceled" | "expired" | "refused" | "cut-off" | "empty";
 
 /** What became of the scan in the bank. */
-export type IngestStatus = "ingested" | "already" | "failed" | "waiting";
+/** What became of the scan in the bank; `held` — files only, nothing written into the run. */
+export type IngestStatus = "ingested" | "already" | "failed" | "waiting" | "held";
 
 export interface AcceptedScan {
   readonly scan: string;
@@ -95,7 +96,7 @@ export interface AcceptReport {
   readonly models: readonly string[];
 }
 
-function usageOf(usage: z.infer<typeof usageSchema>): TokenUsage {
+export function usageOf(usage: z.infer<typeof usageSchema>): TokenUsage {
   const created = usage.cache_creation_input_tokens ?? 0;
   const split = usage.cache_creation;
   return {
@@ -140,7 +141,12 @@ export function acceptBatch(
   runId: number,
   results: string,
   store: CompactStore,
-  options: { readonly overwrite?: boolean; readonly base?: BaseDictionary } = {},
+  options: {
+    readonly overwrite?: boolean;
+    readonly base?: BaseDictionary;
+    /** Write the compact files only, nothing into the run (the second pass comes between). */
+    readonly filesOnly?: boolean;
+  } = {},
 ): AcceptReport {
   const scans = selectRows(
     db,
@@ -229,6 +235,10 @@ export function acceptBatch(
   const idOf = (item: Pending): number => order.get(item.scan) ?? 0;
   for (const item of [...pending.values()].toSorted((a, b) => idOf(a) - idOf(b))) {
     const rest: Pending = item;
+    if (options.filesOnly === true) {
+      accepted.push({ ...rest, ingest: done.has(item.scan) ? "already" : "held" });
+      continue;
+    }
     if (done.has(item.scan)) {
       accepted.push({ ...rest, ingest: "already" });
       continue;

@@ -138,6 +138,28 @@ describe("acceptBatch", () => {
     expect(report.models).toEqual(["claude-opus-5-5"]);
   });
 
+  it("with filesOnly writes the files and holds the run back, then writes it on the next accept", () => {
+    const { db, run } = bank();
+    const { store, files } = memoryStore();
+    const results = [ok("s1", S1), ok("s2", S2)].join("\n");
+    const held = acceptBatch(db, run, results, store, { filesOnly: true });
+    expect(held.scans.map((s) => [s.scan, s.file, s.ingest])).toEqual([
+      ["s1", "written", "held"],
+      ["s2", "written", "held"],
+    ]);
+    expect(files.s2).toBe(S2);
+    expect(persons(db)).toEqual([]);
+    const fixed = S1.replace("Сидоренко;44", "Сидорукъ;44");
+    files.s1 = fixed;
+    const written = acceptBatch(db, run, results, store);
+    expect(written.scans.map((s) => [s.file, s.ingest])).toEqual([
+      ["kept", "ingested"],
+      ["kept", "ingested"],
+    ]);
+    expect(files.s1).toBe(fixed);
+    expect(persons(db)).toEqual(["Иванъ", "Марія", "Ѳеодоръ"]);
+  });
+
   it("stops at a scan without a file and lets the ones after it wait, then continues", () => {
     const { db, run } = bank();
     const { store, files } = memoryStore();

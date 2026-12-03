@@ -185,3 +185,125 @@ describe("read-batch accept", () => {
     check.close();
   });
 });
+
+describe("read-batch accept --files-only and recheck", () => {
+  const text = `scan s1
+year 1912
+cols L 100 500
+page L
+300;H;m;Иванъ;Петровъ;Вигадюкъ;44;1
+= Иванъ Петровъ Вигадюкъ
+400;W;f;Марія;Иванова;;40;1
+= Жена его Марія Иванова
+`;
+  const succeeded = (customId: string, answer: string): string =>
+    JSON.stringify({
+      custom_id: customId,
+      result: {
+        type: "succeeded",
+        message: {
+          model: "claude-opus-5-5",
+          stop_reason: "end_turn",
+          content: [{ type: "text", text: answer }],
+          usage: { input_tokens: 10, output_tokens: 5 },
+        },
+      },
+    });
+
+  it("writes the files only, reads the flagged rows again and then writes the run", async () => {
+    const dir = caseFolder();
+    const db = openCaseDb(join(dir, "case.sqlite"));
+    const runId = startRun(db, { startedAt: "2026-12-03T10:00:00Z", model: "m" });
+    db.close();
+    writeFileSync(join(dir, "results.jsonl"), `${succeeded("s_s1", text)}\n`);
+    writeFileSync(join(dir, "surnames.txt"), "Вигаданюкъ|150\n");
+    writeFileSync(join(dir, "given.txt"), "Иванъ|male|400\nМарія||700\n");
+    writeFileSync(join(dir, "patronymic.txt"), "Петровъ|male|300\nИванова||400\n");
+    const run = harness(dir);
+    const files = await run(
+      "accept",
+      dir,
+      String(runId),
+      "results.jsonl",
+      "--dir",
+      "r",
+      "--files-only",
+    );
+    expect(files.code).toBe(0);
+    expect(files.out).toContain("s1\tsucceeded\tfile written\theld");
+    const count = (): number => {
+      const check = openCaseDb(join(dir, "case.sqlite"));
+      const n = selectRows(
+        check,
+        z.object({ n: z.number() }),
+        "select count(*) as n from person",
+      )[0]?.n;
+      check.close();
+      return n ?? -1;
+    };
+    expect(count()).toBe(0);
+
+    const prepared = await run(
+      "recheck",
+      "prepare",
+      dir,
+      "--dir",
+      "r",
+      "--out",
+      "recheck.jsonl",
+      "--surnames",
+      "surnames.txt",
+      "--given",
+      "given.txt",
+      "--patronymic",
+      "patronymic.txt",
+      "--json",
+    );
+    expect(prepared.code).toBe(0);
+    const summary = z
+      .object({ flagged: z.number(), requests: z.number(), effort: z.string() })
+      .parse(JSON.parse(prepared.out));
+    expect(summary).toMatchObject({ flagged: 1, requests: 1, effort: "high" });
+    const request = z
+      .object({ custom_id: z.string() })
+      .parse(JSON.parse(readFileSync(join(dir, "recheck.jsonl"), "utf8").trim()));
+    expect(request.custom_id).toBe("s_s1-r1");
+
+    writeFileSync(
+      join(dir, "recheck-results.jsonl"),
+      `${succeeded("s_s1-r1", "r1;Иванъ;Петровъ;Вигаданюкъ;44\n= Иванъ Петровъ Вигаданюкъ")}\n`,
+    );
+    const accepted = await run("recheck", "accept", "recheck-results.jsonl", "--dir", "r");
+    expect(accepted.code).toBe(0);
+    expect(accepted.out).toContain("changed 1");
+    expect(readFileSync(join(dir, "r", "s1.txt"), "utf8")).toContain(
+      "300;H;m;Иванъ;Петровъ;Вигаданюкъ;44;1\n= Иванъ Петровъ Вигаданюкъ\n",
+    );
+    expect(readFileSync(join(dir, "r", "pass1", "s1.txt"), "utf8")).toBe(text);
+    expect(readFileSync(join(dir, "r", "recheck-report.tsv"), "utf8")).toContain(
+      "surname: «Вигадюкъ» → «Вигаданюкъ»",
+    );
+
+    const written = await run("accept", dir, String(runId), "results.jsonl", "--dir", "r");
+    expect(written.code).toBe(0);
+    expect(written.out).toContain("s1\tsucceeded\tfile kept\tingested");
+    const check = openCaseDb(join(dir, "case.sqlite"));
+    expect(
+      selectRows(
+        check,
+        z.object({ surname: z.string().nullable() }),
+        "select surname from person order by id",
+      ),
+    ).toEqual([{ surname: "Вигаданюкъ" }, { surname: null }]);
+    check.close();
+  });
+
+  it("refuses recheck without a folder or a sub-command", async () => {
+    const dir = caseFolder();
+    const run = harness(dir);
+    expect((await run("recheck", "prepare", dir, "--out", "x")).code).toBe(2);
+    expect((await run("recheck", "check", "--dir", "r")).code).toBe(2);
+    expect((await run("recheck", "accept", "--dir", "r")).code).toBe(2);
+    expect((await run("recheck", "--help")).out).toContain("recheck prepare <case>");
+  });
+});

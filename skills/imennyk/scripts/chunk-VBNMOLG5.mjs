@@ -273,6 +273,27 @@ function addSource(db, base, input) {
 function foldName(value) {
   return value.normalize("NFKD").replace(new RegExp("\\p{M}", "gu"), "").replace(/['’ʼ`\- ]/gu, "").toLowerCase();
 }
+function distance(left, right, limit) {
+  if (Math.abs(left.length - right.length) > limit) return limit + 1;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    const next = [row];
+    let best = row;
+    for (let column = 1; column <= right.length; column += 1) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      const value = Math.min(
+        (previous[column] ?? limit + 1) + 1,
+        (next[column - 1] ?? limit + 1) + 1,
+        (previous[column - 1] ?? limit + 1) + cost
+      );
+      next.push(value);
+      if (value < best) best = value;
+    }
+    if (best > limit) return limit + 1;
+    previous = next;
+  }
+  return previous[right.length] ?? limit + 1;
+}
 function surnamesOf(hints) {
   const found = [];
   for (const entry of hints.dictionary) {
@@ -1683,6 +1704,7 @@ export {
   SOURCE_TYPES,
   REPOSITORY_TYPES,
   addSource,
+  distance,
   surnamesOf,
   adoptSource,
   loadBase,

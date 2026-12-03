@@ -28,7 +28,8 @@ export function foldName(value: string): string {
     .toLowerCase();
 }
 
-function distance(left: string, right: string, limit: number): number {
+/** Levenshtein distance of two words, or `limit + 1` once it is certainly above `limit`. */
+export function distance(left: string, right: string, limit: number): number {
   if (Math.abs(left.length - right.length) > limit) return limit + 1;
   let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
   for (let row = 1; row <= left.length; row += 1) {
