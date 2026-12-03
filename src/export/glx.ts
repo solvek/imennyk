@@ -92,7 +92,8 @@ export const BANK_COVERAGE: Readonly<Record<string, Coverage>> = {
   source: { status: "exported", where: "sources" },
   tie: {
     status: "exported",
-    where: "relationships; ties with an event also become roles of participants",
+    where:
+      "relationships; ties with an event also become roles of participants; the claim of a parent tie is disputed and low when the child or the parent has an unresolved doubt",
   },
 };
 
@@ -386,6 +387,9 @@ const TIE_ROLE: Readonly<Record<string, readonly [string, boolean]>> = {
 };
 
 /** Ties that are only the role of someone in an event: with an event they need no relationship. */
+/** States of a doubt a person resolved (the value is right or was corrected); the others are open. */
+const RESOLVED_DOUBTS: ReadonlySet<string> = new Set(["confirmed", "fixed"]);
+
 const EVENT_ROLE_TIES = new Set([
   "godparent",
   "witness",
@@ -845,7 +849,14 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
     subjectId: string,
     scanId: number,
     segmentId: number | null,
-    claim: { readonly property: string; readonly value: string } | undefined,
+    claim:
+      | {
+          readonly property: string;
+          readonly value: string;
+          readonly status?: "disputed";
+          readonly confidence?: "low";
+        }
+      | undefined,
     sourceId?: number | null,
   ): void => {
     // An assertion with no property says nothing a reader can show: it is left out.
@@ -856,6 +867,8 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
         subject: { [subjectKey]: subjectId },
         property: claim.property,
         value: claim.value,
+        confidence: claim.confidence,
+        status: claim.status,
         citations: [citationOf(scanId, segmentId)],
         sources: sourceId === undefined || sourceId === null ? undefined : [sourceIdOf(sourceId)],
       }),
@@ -889,17 +902,32 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
       property: "name",
       value: place.name,
     });
+  // The claim of a parent tie gets a status only from what the bank holds: an unresolved doubt on
+  // the child or the parent makes it disputed and of low confidence. The bank has no mark that a
+  // person checked a tie, so there is no `accepted`, and the export never invents a level
+  // (docs/changes/g3-glx-export.md, «Рішення про стан батьківського зв'язку»).
+  const doubted = new Set(
+    doubts
+      .filter((doubt) => doubt.person_id !== null && !RESOLVED_DOUBTS.has(doubt.status))
+      .map((doubt) => doubt.person_id),
+  );
   for (const tie of ties) {
     if (tie.event_id !== null && EVENT_ROLE_TIES.has(tie.type)) continue;
+    const type = relationshipType.get(tie.id);
+    const disputed =
+      tie.type === "child" && (doubted.has(tie.person_id) || doubted.has(tie.other_id));
+    if (disputed) archive.use("confidence_levels", "low", false);
     evidence(
       "relationship",
       "relationship",
       `relationship-${String(tie.id)}`,
       tie.scan_id,
       tie.segment_id,
-      relationshipType.get(tie.id) === undefined
+      type === undefined
         ? undefined
-        : { property: "type", value: relationshipType.get(tie.id) ?? "" },
+        : disputed
+          ? { property: "type", value: type, status: "disputed", confidence: "low" }
+          : { property: "type", value: type },
     );
   }
 
@@ -965,7 +993,7 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
         property: doubt.element,
         value: doubt.read_text ?? undefined,
         confidence: "low",
-        status: doubt.status === "confirmed" || doubt.status === "fixed" ? "accepted" : "disputed",
+        status: RESOLVED_DOUBTS.has(doubt.status) ? "accepted" : "disputed",
         citations: [citation],
         notes: notesOf(lines),
       }),

@@ -282,6 +282,7 @@ var TIE_ROLE = {
   relative: ["relative", true],
   mentioned: ["mentioned", true]
 };
+var RESOLVED_DOUBTS = /* @__PURE__ */ new Set(["confirmed", "fixed"]);
 var EVENT_ROLE_TIES = /* @__PURE__ */ new Set([
   "godparent",
   "witness",
@@ -662,6 +663,8 @@ function exportGlxReport(db, options = {}) {
         subject: { [subjectKey]: subjectId },
         property: claim.property,
         value: claim.value,
+        confidence: claim.confidence,
+        status: claim.status,
         citations: [citationOf(scanId, segmentId)],
         sources: sourceId === void 0 || sourceId === null ? void 0 : [sourceIdOf(sourceId)]
       })
@@ -693,15 +696,21 @@ function exportGlxReport(db, options = {}) {
       property: "name",
       value: place.name
     });
+  const doubted = new Set(
+    doubts.filter((doubt) => doubt.person_id !== null && !RESOLVED_DOUBTS.has(doubt.status)).map((doubt) => doubt.person_id)
+  );
   for (const tie of ties) {
     if (tie.event_id !== null && EVENT_ROLE_TIES.has(tie.type)) continue;
+    const type = relationshipType.get(tie.id);
+    const disputed = tie.type === "child" && (doubted.has(tie.person_id) || doubted.has(tie.other_id));
+    if (disputed) archive.use("confidence_levels", "low", false);
     evidence(
       "relationship",
       "relationship",
       `relationship-${String(tie.id)}`,
       tie.scan_id,
       tie.segment_id,
-      relationshipType.get(tie.id) === void 0 ? void 0 : { property: "type", value: relationshipType.get(tie.id) ?? "" }
+      type === void 0 ? void 0 : disputed ? { property: "type", value: type, status: "disputed", confidence: "low" } : { property: "type", value: type }
     );
   }
   for (const attribute of attributes) {
@@ -745,7 +754,7 @@ function exportGlxReport(db, options = {}) {
         property: doubt.element,
         value: doubt.read_text ?? void 0,
         confidence: "low",
-        status: doubt.status === "confirmed" || doubt.status === "fixed" ? "accepted" : "disputed",
+        status: RESOLVED_DOUBTS.has(doubt.status) ? "accepted" : "disputed",
         citations: [citation],
         notes: notesOf(lines)
       })

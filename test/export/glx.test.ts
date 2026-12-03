@@ -42,6 +42,13 @@ function references(value: unknown, key = ""): string[] {
   return [];
 }
 
+interface Assertion {
+  status?: string;
+  confidence?: string;
+  property: string;
+  value: string;
+}
+
 describe("exportGlx", () => {
   it("gives the same bytes for the same bank", () => {
     const a = exportGlx(fictionalBank());
@@ -157,6 +164,49 @@ describe("exportGlx", () => {
     expect(plain.get("relationships/relationship-1.glx")).toContain("parent_child");
     expect(plain.get("relationships/relationship-1.glx")).not.toContain("biological");
     expect(biological.get("relationships/relationship-1.glx")).toContain("biological_parent_child");
+  });
+
+  it("marks a parent tie disputed and low only for an unresolved doubt on the child or the parent", () => {
+    const assertion = (files: GlxFiles, id: string): Assertion =>
+      (parse(files.get(`assertions/${id}.glx`) ?? "") as { assertions: Record<string, Assertion> })
+        .assertions[id] ?? { property: "", value: "" };
+    const tieClaim = (files: GlxFiles): Assertion => assertion(files, "assertion-relationship-1");
+
+    // An open doubt about the surname of the father (person 2) of the child tie 1.
+    const withDoubt = exportGlx(fictionalBank());
+    expect(tieClaim(withDoubt)).toMatchObject({
+      property: "type",
+      value: "parent_child",
+      status: "disputed",
+      confidence: "low",
+    });
+    // The spouse tie of the same father is not a parent tie: no status, no confidence.
+    expect(assertion(withDoubt, "assertion-relationship-5")).not.toHaveProperty("status");
+    expect(assertion(withDoubt, "assertion-relationship-5")).not.toHaveProperty("confidence");
+
+    // A doubt on the child, left unknown by the reviewer, is still unresolved.
+    const onChild = fictionalBank();
+    onChild.exec("update doubt set person_id = 1, status = 'unknown' where id = 1");
+    expect(tieClaim(exportGlx(onChild))).toMatchObject({ status: "disputed", confidence: "low" });
+
+    // A doubt a person confirmed or fixed: the export invents no level and no status.
+    for (const status of ["confirmed", "fixed"]) {
+      const resolved = fictionalBank();
+      resolved.exec(`update doubt set status = '${status}' where id = 1`);
+      const claim = tieClaim(exportGlx(resolved));
+      expect(claim).toMatchObject({ property: "type", value: "parent_child" });
+      expect(claim).not.toHaveProperty("status");
+      expect(claim).not.toHaveProperty("confidence");
+    }
+
+    // A doubt on someone else: nothing about the tie.
+    const elsewhere = fictionalBank();
+    elsewhere.exec("update doubt set person_id = 3 where id = 1");
+    expect(tieClaim(exportGlx(elsewhere))).not.toHaveProperty("status");
+
+    // Never a level the bank does not hold.
+    for (const content of withDoubt.values())
+      expect(content).not.toMatch(/confidence: (medium|high)/u);
   });
 
   it("refuses a bank of another version", () => {
