@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  defaultLayout,
+  defaultLayouts,
   eventCard,
   listEvents,
   listPersons,
@@ -21,13 +21,14 @@ import {
   scanView,
   tieCard,
 } from "../../src/gortach/browse.ts";
+import { datePhrase, tieWords } from "../../src/gortach/browse-pages.ts";
 import { findInCases } from "../../src/gortach/find.ts";
 import { openCaseDb } from "../../src/indexing/db.ts";
 import { fixName } from "../../src/indexing/review.ts";
 import { writeModelLayout } from "../../src/markup/bank.ts";
 import type { SearchCases } from "../../src/search/cases.ts";
 import { diskIndexStore } from "../../src/search/fs.ts";
-import { fillMarkupCase, type MarkupCase } from "./browse-fixture.ts";
+import { fillMarkupCase, readTwice, type MarkupCase } from "./browse-fixture.ts";
 
 let db: DatabaseSync;
 let ids: MarkupCase;
@@ -223,8 +224,8 @@ describe("a scan with its markup", () => {
       [1, "model", 3],
       [2, "reading", 6],
     ]);
-    expect(view.layout?.version).toBe(2);
-    expect(view.defaultVersion).toBe(2);
+    expect(view.shown.map((l) => l.version)).toEqual([2]);
+    expect(view.combined).toBe(true);
     expect(view.segments.map((s) => [s.kind, s.depth, s.text])).toEqual([
       ["record", 0, null],
       ["line", 1, "Родилась Марія дочь Івана Ковальчук"],
@@ -242,6 +243,7 @@ describe("a scan with its markup", () => {
       [0.1, 0.29],
     ]);
     expect(line?.frame).toEqual({ x0: 0.1, y0: 0.25, x1: 0.9, y1: 0.29 });
+    expect(line?.layoutVersion).toBe(2);
     expect(record?.links).toEqual([{ kind: "event", id: ids.events.baptism, person: null }]);
     const linePersons = line?.links.filter((l) => l.kind === "person").map((l) => l.id);
     expect(linePersons).toEqual([ids.persons.child, ids.persons.father, ids.persons.mother]);
@@ -262,21 +264,47 @@ describe("a scan with its markup", () => {
     ]);
   });
 
-  it("opens the layout of a segment asked for, and any version by number", () => {
-    const newer = readingLayout(ids.scans.n1, 3, "Родилась Марія (прочитано вдруге)");
-    expect(scanView(db, ids.scans.n1).layout?.version).toBe(3);
-    const old = scanView(db, ids.scans.n1).persons.find((p) => p.id === ids.persons.child);
-    // The person keeps pointing to version 2: shown in the list with that version.
-    expect(old?.layoutVersion).toBe(2);
-    const segment = old?.segment ?? undefined;
-    const asked = scanView(db, ids.scans.n1, { segment });
-    expect(asked.layout?.version).toBe(2);
-    expect(asked.selected).toBe(segment);
-    expect(scanView(db, ids.scans.n1, { version: 1 }).layout?.origin).toBe("model");
-    expect(scanView(db, ids.scans.n1, { segment: newer }).layout?.version).toBe(3);
-    expect(() => scanView(db, ids.scans.n1, { version: 9 })).toThrow(NotInBank);
+  it("shows every reading of a scan read by two runs together, each segment of its own layout", () => {
+    const two = readTwice(db);
+    const view = scanView(db, two.scan);
+    expect(view.combined).toBe(true);
+    expect(view.shown.map((l) => [l.version, l.origin])).toEqual([
+      [2, "reading"],
+      [3, "reading"],
+    ]);
+    expect(view.segments.map((s) => [s.layoutVersion, s.kind, s.text])).toEqual([
+      [2, "record", null],
+      [2, "line", "Родился Олекса сынъ Дениса Вигаданого"],
+      [2, "line", "Восприемница Ксенія Вигадана"],
+      [3, "record", null],
+      [3, "line", "умеръ Тимофій Вигаданий"],
+    ]);
+    // Persons of both runs are tied to the segments shown.
+    const shownIds = new Set(view.segments.map((s) => s.id));
+    for (const person of view.persons) expect(shownIds.has(person.segment ?? -1)).toBe(true);
+    const line = view.segments.find((s) => s.text?.startsWith("умеръ") === true);
+    expect(line?.links.filter((l) => l.kind === "person").map((l) => l.id)).toEqual([two.second]);
+  });
+
+  it("opens one version alone, and a segment of an older reading in the view of all readings", () => {
+    const two = readTwice(db);
+    const third = scanView(db, two.scan, { version: 3 });
+    expect(third.combined).toBe(false);
+    expect(third.shown.map((l) => l.version)).toEqual([3]);
+    expect(third.persons.find((p) => p.id === two.first)?.layoutVersion).toBe(2);
+    expect(third.segments.every((s) => s.layoutVersion === 3)).toBe(true);
+    const asked = scanView(db, two.scan, { segment: two.firstLine });
+    expect(asked.combined).toBe(true);
+    expect(asked.shown.map((l) => l.version)).toEqual([2, 3]);
+    expect(asked.selected).toBe(two.firstLine);
+    // A segment of the model opens the model alone.
+    const model = scanView(db, two.scan, { version: 1 }).segments[0]?.id;
+    const modelView = scanView(db, two.scan, { segment: model });
+    expect(modelView.shown.map((l) => l.origin)).toEqual(["model"]);
+    expect(modelView.combined).toBe(false);
+    expect(() => scanView(db, two.scan, { version: 9 })).toThrow(NotInBank);
     // A segment of another scan is not one of this scan.
-    expect(() => scanView(db, ids.scans.n2, { segment })).toThrow(NotInBank);
+    expect(() => scanView(db, ids.scans.n2, { segment: two.firstLine })).toThrow(NotInBank);
   });
 
   it("shows the model's lines without text when the scan has only a model layout", () => {
@@ -305,14 +333,16 @@ describe("a scan with its markup", () => {
       },
     });
     const view = scanView(db, ids.scans.n3);
-    expect(view.layout?.origin).toBe("model");
+    expect(view.shown.map((l) => l.origin)).toEqual(["model"]);
+    // The default view of a scan without readings: the model alone.
+    expect(view.combined).toBe(true);
     expect(view.segments.map((s) => [s.kind, s.text])).toEqual([["line", null]]);
   });
 
   it("shows a scan without markup with what was read on it", () => {
     const view = scanView(db, ids.scans.n2);
     expect(view.layouts).toEqual([]);
-    expect(view.layout).toBeNull();
+    expect(view.shown).toEqual([]);
     expect(view.segments).toEqual([]);
     expect(view.persons.map((p) => [p.label, p.segment])).toEqual([
       ["Тарас Петренко", null],
@@ -337,13 +367,15 @@ describe("a scan with its markup", () => {
     expect(line).toMatchObject({ text: "Тарасъ Петренко 40", polygon: null, frame: null });
   });
 
-  it("picks the latest reading, else the latest model, else the latest manual", () => {
+  it("shows every reading by default, else the latest model, else the latest manual", () => {
     const l = (version: number, origin: "model" | "reading" | "manual") => ({ version, origin });
-    expect(defaultLayout([l(1, "model"), l(2, "reading"), l(3, "model")])?.version).toBe(2);
-    expect(defaultLayout([l(1, "reading"), l(2, "reading")])?.version).toBe(2);
-    expect(defaultLayout([l(1, "model"), l(2, "model"), l(3, "manual")])?.version).toBe(2);
-    expect(defaultLayout([l(1, "manual"), l(2, "manual")])?.version).toBe(2);
-    expect(defaultLayout<ReturnType<typeof l>>([])).toBeUndefined();
+    const versions = (layouts: ReturnType<typeof l>[]) =>
+      defaultLayouts(layouts).map((layout) => layout.version);
+    expect(versions([l(1, "model"), l(2, "reading"), l(3, "model")])).toEqual([2]);
+    expect(versions([l(3, "reading"), l(1, "model"), l(2, "reading")])).toEqual([2, 3]);
+    expect(versions([l(1, "model"), l(2, "model"), l(3, "manual")])).toEqual([2]);
+    expect(versions([l(1, "manual"), l(2, "manual")])).toEqual([2]);
+    expect(versions([])).toEqual([]);
   });
 
   it("takes the image from the raw store, else from an http address, else has none", () => {
@@ -412,18 +444,56 @@ describe("search over cases", () => {
     expect(result.hits.map((h) => [h.case, h.label])).toEqual([["ДАЖО-1-1-1", "Іван Ковальський"]]);
   });
 
-  it("leaves out segments of a layout the scan does not show by default", () => {
-    const before = findInCases(cases(), { text: "Родилась", kind: "segment", case: KEYS[0] });
-    expect(before.hits.map((h) => h.label)).toEqual(["Родилась Марія дочь Івана Ковальчук"]);
+  it("finds the text of every reading of a scan, and no copy kept in a model layout", () => {
     const bank = openCaseDb(join(dir, "ДАЖО-1-1-1", "case.sqlite"));
+    readTwice(bank);
     readingLayout(1, 3, "Родилась Марія дочь Івана Ковальчука", bank);
+    // A model layout with text (not written so today) is not shown while readings are.
+    bank
+      .prepare(
+        `insert into segment (layout_id, kind, ord, text)
+         select id, 'line', 9, 'Родилась Марія у моделі' from layout where scan_id = 1 and version = 1`,
+      )
+      .run();
     bank.close();
-    const after = findInCases(cases(), { text: "Родилась", kind: "segment", case: KEYS[0] });
-    expect(after.hits.map((h) => h.label)).toEqual(["Родилась Марія дочь Івана Ковальчука"]);
+    const born = findInCases(cases(), { text: "Родилась", kind: "segment", case: KEYS[0] });
+    expect(born.hits.map((h) => h.label).toSorted()).toEqual([
+      "Родилась Марія дочь Івана Ковальчук",
+      "Родилась Марія дочь Івана Ковальчука",
+    ]);
+    const older = findInCases(cases(), { text: "Олекса", kind: "segment", case: KEYS[0] });
+    expect(older.hits.map((h) => h.label)).toEqual(["Родился Олекса сынъ Дениса Вигаданого"]);
   });
 
   it("finds nothing for an empty query and refuses a case without a bank", () => {
     expect(findInCases(cases(), { text: "  " })).toEqual({ hits: [], rebuilt: [] });
     expect(() => findInCases(cases(), { text: "Іван", case: "ДАЖО-9" })).toThrow();
+  });
+});
+
+describe("labels", () => {
+  it("writes a date as it was written: a year, a month, a day or a span, a qualifier in words", () => {
+    expect(datePhrase("1874-01-01", "1874-12-31", "exact")).toBe("1874");
+    expect(datePhrase("1874-02-01", "1874-02-28", "exact")).toBe("1874-02");
+    expect(datePhrase("1876-02-01", "1876-02-29", null)).toBe("1876-02");
+    expect(datePhrase("1874-02-01", "1874-02-27", "exact")).toBe("1874-02-01 – 1874-02-27");
+    expect(datePhrase("1862-03-04", "1862-03-04", "exact")).toBe("1862-03-04");
+    expect(datePhrase("1862-03-04", null, "about")).toBe("1862-03-04 (близько)");
+    expect(datePhrase("1860-01-01", "1860-12-31", "calculated")).toBe("1860 (обчислено)");
+    expect(datePhrase(null, null, null)).toBeNull();
+  });
+
+  it("names the type of a tie for the gender of its person", () => {
+    const tie = (type: string, personGender: string | null) => ({
+      type,
+      relation: null,
+      personGender,
+    });
+    expect(tieWords(tie("godparent", "female"))).toBe("хрещена");
+    expect(tieWords(tie("godparent", "male"))).toBe("хрещений");
+    expect(tieWords(tie("godparent", null))).toBe("хрещений чи хрещена");
+    expect(tieWords({ type: "kin", relation: "дядько", personGender: "male" })).toBe(
+      "родич (дядько)",
+    );
   });
 });

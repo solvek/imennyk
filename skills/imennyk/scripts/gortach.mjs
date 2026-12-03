@@ -466,6 +466,8 @@ var eventListRow = external_exports.object({
   type: external_exports.string(),
   year: external_exports.number().nullable(),
   date_from: external_exports.string().nullable(),
+  date_to: external_exports.string().nullable(),
+  date_qual: external_exports.string().nullable(),
   number: external_exports.string().nullable(),
   place: external_exports.string().nullable(),
   main_id: external_exports.number().nullable(),
@@ -481,7 +483,7 @@ function listEvents(db, page2) {
   const rows = selectRows(
     db,
     eventListRow,
-    `select e.id, e.type, e.year, e.date_from, e.number, pl.name as place, m.id as main_id,
+    `select e.id, e.type, e.year, e.date_from, e.date_to, e.date_qual, e.number, pl.name as place, m.id as main_id,
             m.given, m.patronymic, m.surname, e.scan_id, s.name as scan_name
        from event e
        join scan s on s.id = e.scan_id
@@ -501,7 +503,9 @@ function listEvents(db, page2) {
       id: row.id,
       type: row.type,
       year: row.year,
-      date: row.date_from,
+      dateFrom: row.date_from,
+      dateTo: row.date_to,
+      dateQual: row.date_qual,
       number: row.number,
       place: row.place,
       main: row.main_id === null ? null : { id: row.main_id, label: personLabel(row) },
@@ -524,6 +528,7 @@ var tieListRow = external_exports.object({
   scan_id: external_exports.number(),
   scan_name: external_exports.string(),
   person_id: external_exports.number(),
+  p_gender: external_exports.string().nullable(),
   p_given: external_exports.string().nullable(),
   p_patronymic: external_exports.string().nullable(),
   p_surname: external_exports.string().nullable(),
@@ -535,7 +540,7 @@ var tieListRow = external_exports.object({
 var TIE_SELECT = `
   select t.id, t.type, t.relation, t.up, t.down, t.event_id, t.segment_id, t.scan_id,
          s.name as scan_name,
-         t.person_id, p.given as p_given, p.patronymic as p_patronymic, p.surname as p_surname,
+         t.person_id, p.gender as p_gender, p.given as p_given, p.patronymic as p_patronymic, p.surname as p_surname,
          t.other_id, o.given as o_given, o.patronymic as o_patronymic, o.surname as o_surname
     from tie t
     join scan s on s.id = t.scan_id
@@ -554,6 +559,7 @@ function toTieRow(row) {
         surname: row.p_surname
       })
     },
+    personGender: row.p_gender,
     other: {
       id: row.other_id,
       label: personLabel({
@@ -710,6 +716,7 @@ function personCard(db, id) {
       relation: tie.relation,
       side,
       other: side === "person" ? shown.other : shown.person,
+      personGender: tie.p_gender,
       event: tie.event_id
     };
   });
@@ -864,10 +871,13 @@ function placeCard(db, id) {
   };
 }
 var ORIGIN_RANK = { reading: 0, model: 1, manual: 2 };
-function defaultLayout(layouts) {
-  return layouts.toSorted(
+function defaultLayouts(layouts) {
+  const readings = layouts.filter((l) => l.origin === "reading");
+  if (readings.length > 0) return readings.toSorted((a, b) => a.version - b.version);
+  const latest = layouts.toSorted(
     (a, b) => ORIGIN_RANK[a.origin] - ORIGIN_RANK[b.origin] || b.version - a.version
   )[0];
+  return latest === void 0 ? [] : [latest];
 }
 var pointList = external_exports.array(external_exports.tuple([external_exports.number(), external_exports.number()])).min(3);
 function scanLayouts(db, scanId) {
@@ -920,7 +930,7 @@ function segmentLinks(db, layoutId) {
   }
   return links;
 }
-function layoutSegments(db, layoutId) {
+function layoutSegments(db, layoutId, version) {
   const rows = selectRows(
     db,
     external_exports.object({
@@ -959,7 +969,8 @@ function layoutSegments(db, layoutId) {
         polygon: r.polygon === null ? null : pointList.parse(JSON.parse(r.polygon)),
         frame: r.x0 === null || r.y0 === null || r.x1 === null || r.y1 === null ? null : { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 },
         text: r.text,
-        links: links.get(r.id) ?? []
+        links: links.get(r.id) ?? [],
+        layoutVersion: version
       });
       walk(r.id, depth + 1);
     }
@@ -1027,26 +1038,31 @@ function scanView(db, scanId, query2 = {}) {
   )[0];
   if (scan === void 0) throw new NotInBank();
   const layouts = scanLayouts(db, scanId);
-  const fallback = defaultLayout(layouts);
-  let layout;
+  const fallback = defaultLayouts(layouts);
+  let shown = fallback;
+  let combined = true;
   let selected = null;
   if (query2.segment !== void 0) {
     const segment = segmentRow(db, query2.segment);
-    layout = segment === void 0 ? void 0 : layouts.find((l) => l.id === segment.layout_id);
-    if (layout === void 0) throw new NotInBank();
+    const own = segment === void 0 ? void 0 : layouts.find((l) => l.id === segment.layout_id);
+    if (own === void 0) throw new NotInBank();
+    if (!fallback.includes(own)) {
+      shown = [own];
+      combined = false;
+    }
     selected = query2.segment;
   } else if (query2.version !== void 0) {
-    layout = layouts.find((l) => l.version === query2.version);
-    if (layout === void 0) throw new NotInBank();
-  } else {
-    layout = fallback;
+    const one = layouts.find((l) => l.version === query2.version);
+    if (one === void 0) throw new NotInBank();
+    shown = [one];
+    combined = false;
   }
   return {
     scan,
     layouts,
-    layout: layout ?? null,
-    defaultVersion: fallback?.version ?? null,
-    segments: layout === void 0 ? [] : layoutSegments(db, layout.id),
+    shown,
+    combined,
+    segments: shown.flatMap((layout) => layoutSegments(db, layout.id, layout.version)),
     selected,
     ...scanEntities(db, scanId)
   };
@@ -1066,12 +1082,12 @@ function shownSegments(db, segmentIds) {
       where g.id in (${placeholders(segmentIds)})`,
     segmentIds
   );
-  const shown = /* @__PURE__ */ new Map();
+  const shown = /* @__PURE__ */ new Set();
   for (const scan of new Set(rows.map((r) => r.scan_id))) {
     const layouts = selectRows(db, layoutRow, "select * from layout where scan_id = ?", [scan]);
-    shown.set(scan, defaultLayout(layouts)?.id);
+    for (const layout of defaultLayouts(layouts)) shown.add(layout.id);
   }
-  return new Set(rows.filter((r) => shown.get(r.scan_id) === r.layout_id).map((r) => r.id));
+  return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }
 
 // src/gortach/html.ts
@@ -1623,6 +1639,7 @@ var STYLE2 = `<style>
   .g-layers { display: flex; gap: 12px; font-size: 14px; color: var(--muted); }
   .g-tr { list-style: none; margin: 0; padding: 0; }
   .g-tr li, .g-ents li { padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+  .g-tr li.g-tr-run { margin-top: 12px; color: var(--grape); font-size: 13px; font-weight: 600; cursor: default; }
   .g-tr li.k-record { margin-top: 8px; color: var(--muted); font-size: 13px; }
   .g-tr li.k-line { font: 17px var(--serif); }
   .g-tr li.k-word { font-size: 14px; color: var(--muted); }
@@ -1706,18 +1723,40 @@ var EVENT_LABELS = {
   property: "\u043C\u0430\u0439\u043D\u043E"
 };
 var TIE_LABELS = {
-  child: "\u0434\u0438\u0442\u0438\u043D\u0430",
-  spouse: "\u043F\u043E\u0434\u0440\u0443\u0436\u0436\u044F",
-  godparent: "\u0445\u0440\u0435\u0449\u0435\u043D\u0438\u0439",
-  friend: "\u0434\u0440\u0443\u0433",
-  witness: "\u0441\u0432\u0456\u0434\u043E\u043A",
-  officiant: "\u0441\u0432\u044F\u0449\u0435\u043D\u043D\u0438\u043A",
-  midwife: "\u043F\u043E\u0432\u0438\u0442\u0443\u0445\u0430",
-  informant: "\u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0438\u0432",
-  mentioned: "\u0437\u0433\u0430\u0434\u0430\u043D\u0438\u0439",
-  kin: "\u0440\u043E\u0434\u0438\u0447",
-  relative: "\u0440\u043E\u0434\u0438\u0447"
+  child: ["\u0434\u0438\u0442\u0438\u043D\u0430", "\u0434\u0438\u0442\u0438\u043D\u0430", "\u0434\u0438\u0442\u0438\u043D\u0430"],
+  spouse: ["\u043F\u043E\u0434\u0440\u0443\u0436\u0436\u044F", "\u043F\u043E\u0434\u0440\u0443\u0436\u0436\u044F", "\u043F\u043E\u0434\u0440\u0443\u0436\u0436\u044F"],
+  godparent: ["\u0445\u0440\u0435\u0449\u0435\u043D\u0438\u0439", "\u0445\u0440\u0435\u0449\u0435\u043D\u0430", "\u0445\u0440\u0435\u0449\u0435\u043D\u0438\u0439 \u0447\u0438 \u0445\u0440\u0435\u0449\u0435\u043D\u0430"],
+  friend: ["\u0434\u0440\u0443\u0433", "\u043F\u043E\u0434\u0440\u0443\u0433\u0430", "\u0434\u0440\u0443\u0433 \u0447\u0438 \u043F\u043E\u0434\u0440\u0443\u0433\u0430"],
+  witness: ["\u0441\u0432\u0456\u0434\u043E\u043A", "\u0441\u0432\u0456\u0434\u043E\u043A", "\u0441\u0432\u0456\u0434\u043E\u043A"],
+  officiant: ["\u0441\u0432\u044F\u0449\u0435\u043D\u043D\u0438\u043A", "\u0441\u0432\u044F\u0449\u0435\u043D\u043D\u0438\u043A", "\u0441\u0432\u044F\u0449\u0435\u043D\u043D\u0438\u043A"],
+  midwife: ["\u043F\u043E\u0432\u0438\u0442\u0443\u0445\u0430", "\u043F\u043E\u0432\u0438\u0442\u0443\u0445\u0430", "\u043F\u043E\u0432\u0438\u0442\u0443\u0445\u0430"],
+  informant: ["\u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0438\u0432", "\u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0438\u043B\u0430", "\u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0438\u0432 \u0447\u0438 \u043F\u043E\u0432\u0456\u0434\u043E\u043C\u0438\u043B\u0430"],
+  mentioned: ["\u0437\u0433\u0430\u0434\u0430\u043D\u0438\u0439", "\u0437\u0433\u0430\u0434\u0430\u043D\u0430", "\u0437\u0433\u0430\u0434\u0430\u043D\u0438\u0439 \u0447\u0438 \u0437\u0433\u0430\u0434\u0430\u043D\u0430"],
+  kin: ["\u0440\u043E\u0434\u0438\u0447", "\u0440\u043E\u0434\u0438\u0447\u043A\u0430", "\u0440\u043E\u0434\u0438\u0447 \u0447\u0438 \u0440\u043E\u0434\u0438\u0447\u043A\u0430"],
+  relative: ["\u0440\u043E\u0434\u0438\u0447", "\u0440\u043E\u0434\u0438\u0447\u043A\u0430", "\u0440\u043E\u0434\u0438\u0447 \u0447\u0438 \u0440\u043E\u0434\u0438\u0447\u043A\u0430"]
 };
+var QUAL_LABELS = {
+  calculated: "\u043E\u0431\u0447\u0438\u0441\u043B\u0435\u043D\u043E",
+  estimated: "\u0437\u0430 \u043E\u0446\u0456\u043D\u043A\u043E\u044E",
+  about: "\u0431\u043B\u0438\u0437\u044C\u043A\u043E"
+};
+function lastDay(date) {
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${date.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+}
+function datePhrase(from, to, qual) {
+  if (from === null) return null;
+  const end = to ?? from;
+  let text;
+  if (end === from) text = from;
+  else if (from.endsWith("-01-01") && end === `${from.slice(0, 4)}-12-31`) text = from.slice(0, 4);
+  else if (from.endsWith("-01") && end === lastDay(from)) text = from.slice(0, 7);
+  else text = `${from} \u2013 ${end}`;
+  const how = qual === null || qual === "exact" ? "" : ` (${QUAL_LABELS[qual] ?? qual})`;
+  return `${text}${how}`;
+}
 var PLACE_LABELS = {
   country: "\u043A\u0440\u0430\u0457\u043D\u0430",
   region: "\u0433\u0443\u0431\u0435\u0440\u043D\u0456\u044F",
@@ -1857,7 +1896,7 @@ function eventsListPage(caseName, page2) {
   const rows = page2.items.map((e) => [
     num(e.id),
     eventLink(caseName, e),
-    esc(e.date ?? "\u2014"),
+    esc(datePhrase(e.dateFrom, e.dateTo, e.dateQual) ?? "\u2014"),
     esc(e.place ?? "\u2014"),
     e.main === null ? "\u2014" : personLink(caseName, e.main),
     num(e.members),
@@ -1871,7 +1910,10 @@ function eventsListPage(caseName, page2) {
   );
 }
 function tieWords(tie) {
-  return `${word(TIE_LABELS, tie.type)}${tie.relation === null ? "" : ` (${tie.relation})`}`;
+  const names = TIE_LABELS[tie.type];
+  const index = tie.personGender === "male" ? 0 : tie.personGender === "female" ? 1 : 2;
+  const name = names === void 0 ? tie.type : names[index];
+  return `${name}${tie.relation === null ? "" : ` (${tie.relation})`}`;
 }
 function tiesListPage(caseName, page2) {
   const rows = page2.items.map((t) => [
@@ -1905,10 +1947,12 @@ function placesListPage(caseName, page2) {
   );
 }
 function personCardPage(caseName, card2) {
-  const birth = card2.birth.from === null && card2.birth.to === null ? null : `${card2.birth.from === card2.birth.to ? String(card2.birth.from) : `${String(card2.birth.from ?? "?")}\u2013${String(card2.birth.to ?? "?")}`}${card2.birth.qual === null ? "" : ` (${esc(card2.birth.qual)})`}`;
+  const birth = card2.birth.from === null && card2.birth.to === null ? null : `${card2.birth.from === card2.birth.to ? String(card2.birth.from) : `${String(card2.birth.from ?? "?")}\u2013${String(card2.birth.to ?? "?")}`}${card2.birth.qual === null || card2.birth.qual === "exact" ? "" : ` (${esc(QUAL_LABELS[card2.birth.qual] ?? card2.birth.qual)})`}`;
   const ties = card2.ties.length === 0 ? `<p class="g-note">\u0417\u0432'\u044F\u0437\u043A\u0456\u0432 \u043D\u0435\u043C\u0430\u0454.</p>` : `<ul class="g-list">${card2.ties.map((t) => {
-    const role = t.side === "person" ? `${tieWords(t)} \u0434\u043B\u044F` : `${tieWords(t)}:`;
-    return `<li>${link(sectionHref(caseName, "ties", t.id), role)} ${personLink(caseName, t.other)}</li>`;
+    const self = esc(card2.label);
+    const kind = link(sectionHref(caseName, "ties", t.id), tieWords(t));
+    const other = personLink(caseName, t.other);
+    return `<li>${t.side === "person" ? `${self} \u2014 ${kind} \u2014 ${other}` : `${other} \u2014 ${kind} \u2014 ${self}`}</li>`;
   }).join("")}</ul>`;
   const mentions = card2.mentions.length === 0 ? "" : `<h2>\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0456 \u0437\u0433\u0430\u0434\u043A\u0438</h2><ul class="g-list">${card2.mentions.map(
     (m) => `<li>${esc(word(NAME_PART_LABELS, m.kind))}: <strong>${esc(m.text)}</strong>${m.segment === null ? "" : ` \xB7 ${link(scanHref(caseName, card2.scan.id, m.segment.id), "\u043D\u0430 \u0441\u043A\u0430\u043D\u0456")}`}</li>`
@@ -1934,7 +1978,8 @@ function personCardPage(caseName, card2) {
   return frame(caseName, card2.label, "persons", body);
 }
 function eventCardPage(caseName, card2) {
-  const date = card2.dateFrom === null ? null : `${esc(card2.dateFrom)}${card2.dateTo !== null && card2.dateTo !== card2.dateFrom ? ` \u2013 ${esc(card2.dateTo)}` : ""}${card2.dateQual === null ? "" : ` (${esc(card2.dateQual)})`}`;
+  const written = datePhrase(card2.dateFrom, card2.dateTo, card2.dateQual);
+  const date = written === null ? null : esc(written);
   const members = card2.members.length === 0 ? `<p class="g-note">\u0423\u0447\u0430\u0441\u043D\u0438\u043A\u0456\u0432 \u043D\u0435\u043C\u0430\u0454.</p>` : `<ul class="g-list">${card2.members.map((p) => `<li>${personLink(caseName, p)}${card2.main?.id === p.id ? " \xB7 \u0433\u043E\u043B\u043E\u0432\u043D\u0430 \u043E\u0441\u043E\u0431\u0430" : ""}</li>`).join("")}</ul>`;
   const ties = card2.ties.length === 0 ? "" : `<h2>\u0417\u0432'\u044F\u0437\u043A\u0438</h2><ul class="g-list">${card2.ties.map(
     (t) => `<li>${personLink(caseName, t.person)} \u2014 ${link(sectionHref(caseName, "ties", t.id), tieWords(t))} \u2014 ${personLink(caseName, t.other)}</li>`
@@ -1991,11 +2036,15 @@ function points(segment, width, height) {
 }
 function layoutPicker(caseName, view) {
   if (view.layouts.length === 0) return `<p class="g-note">\u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0438 \u0432 \u0446\u044C\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430 \u043D\u0435\u043C\u0430\u0454.</p>`;
+  const defaults = defaultLayouts(view.layouts);
+  const together = defaults.length < 2 ? "" : `<a href="${esc(scanHref(caseName, view.scan.id))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`\u0443\u0441\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 (${defaults.map((l) => `v${num(l.version)}`).join(" + ")}) \xB7 \u0442\u0438\u043F\u043E\u0432\u0430`)}</a>`;
   const links = view.layouts.map((l) => {
-    const label = `v${num(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} \xB7 ${num(l.segments)}${l.version === view.defaultVersion ? " \xB7 \u0442\u0438\u043F\u043E\u0432\u0430" : ""}`;
-    return `<a href="${esc(scanHref(caseName, view.scan.id, null, l.version))}"${l.id === view.layout?.id ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
+    const isDefault = defaults.length === 1 && defaults[0]?.id === l.id;
+    const current = view.shown.length === 1 && view.shown[0]?.id === l.id;
+    const label = `v${num(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} \xB7 ${num(l.segments)}${isDefault ? " \xB7 \u0442\u0438\u043F\u043E\u0432\u0430" : ""}`;
+    return `<a href="${esc(scanHref(caseName, view.scan.id, null, l.version))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
   }).join("");
-  return `<div class="g-layouts"><span class="fine">\u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0438:</span>${links}</div>`;
+  return `<div class="g-layouts"><span class="fine">\u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0438:</span>${together}${links}</div>`;
 }
 function linkedSegments(view) {
   const persons = /* @__PURE__ */ new Map();
@@ -2015,27 +2064,31 @@ function linkedSegments(view) {
   return { persons, events };
 }
 function transcription(caseName, view, names) {
-  if (view.layout === null)
+  if (view.shown.length === 0)
     return `<p class="g-note">\u0422\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0446\u0456\u0457 \u0432 \u0440\u043E\u0437\u043C\u0456\u0442\u0446\u0456 \u043D\u0435\u043C\u0430\u0454: \u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0438 \u043D\u0435\u043C\u0430\u0454.</p>`;
+  const headed = view.shown.length > 1;
   const anyText = view.segments.some((s) => s.text !== null);
   const note = anyText ? "" : `<p class="g-note">\u0423 \u0446\u0456\u0439 \u0440\u043E\u0437\u043C\u0456\u0442\u0446\u0456 \u0442\u0435\u043A\u0441\u0442\u0443 \u043D\u0435\u043C\u0430\u0454 (\u043B\u0438\u0448\u0435 \u043C\u0456\u0441\u0446\u044F \u0440\u044F\u0434\u043A\u0456\u0432).</p>`;
-  const items = view.segments.map((s) => {
+  const items = view.segments.map((s, i) => {
+    const previous = view.segments[i - 1];
+    const head = headed && previous?.layoutVersion !== s.layoutVersion ? `<li class="g-tr-run">\u0447\u0438\u0442\u0430\u043D\u043D\u044F v${num(s.layoutVersion)}</li>` : "";
     const persons = [...new Set(s.links.filter((l) => l.kind === "person").map((l) => l.id))];
     const who = persons.length === 0 ? "" : `<span class="who">${persons.map(
       (id) => link(sectionHref(caseName, "persons", id), names.get(id) ?? `\u043B\u044E\u0434\u0438\u043D\u0430 ${num(id)}`)
     ).join(", ")}</span>`;
     const text = s.text !== null ? esc(s.text) : `<span class="g-note">${esc(word(SEGMENT_LABELS, s.kind))} ${num(s.ord)}</span>`;
     const place = s.polygon === null ? ' <span class="fine">(\u0431\u0435\u0437 \u043C\u0456\u0441\u0446\u044F \u043D\u0430 \u0441\u043A\u0430\u043D\u0456)</span>' : "";
-    return `<li class="k-${s.kind}" data-seg="${num(s.id)}" style="margin-left:${num(s.depth * 12)}px">${text}${place}${who}</li>`;
+    return `${head}<li class="k-${s.kind}" data-seg="${num(s.id)}" style="margin-left:${num(s.depth * 12)}px">${text}${place}${who}</li>`;
   }).join("");
   return `${note}<ol class="g-tr">${items}</ol>`;
 }
-function entityList(items, label, linked, shownVersion, otherHref, empty) {
+function entityList(items, label, linked, shownVersions, otherHref, empty) {
   if (items.length === 0) return `<p class="g-note">${esc(empty)}</p>`;
   return `<ul class="g-ents">${items.map((item) => {
-    const own = item.segment !== null && item.layoutVersion === shownVersion ? item.segment : null;
+    const shown = item.layoutVersion !== null && shownVersions.includes(item.layoutVersion);
+    const own = item.segment !== null && shown ? item.segment : null;
     const segs = [.../* @__PURE__ */ new Set([...own === null ? [] : [own], ...linked.get(item.id) ?? []])];
-    const other = item.segment !== null && item.layoutVersion !== shownVersion ? ` <a class="other" href="${esc(otherHref(item.segment))}">\u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0430 v${String(item.layoutVersion)}</a>` : "";
+    const other = item.segment !== null && !shown ? ` <a class="other" href="${esc(otherHref(item.segment))}">\u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0430 v${String(item.layoutVersion)}</a>` : "";
     const attrs = `${own === null ? "" : ` data-own="${num(own)}"`}${segs.length === 0 ? "" : ` data-segs="${segs.join(" ")}"`}`;
     return `<li${attrs}>${label(item.id)}${other}</li>`;
   }).join("")}</ul>`;
@@ -2064,13 +2117,13 @@ function scanPage(data) {
     <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E</a>`}<span class="fine">\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; Ctrl + \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0432\u0438\u0431\u0456\u0440</span></div>`;
   const names = new Map(view.persons.map((p) => [p.id, p.label]));
   const linked = linkedSegments(view);
-  const shownVersion = view.layout?.version ?? null;
+  const shownVersions = view.shown.map((l) => l.version);
   const otherHref = (segment) => scanHref(caseName, view.scan.id, segment);
   const persons = entityList(
     view.persons,
     (id) => personLink(caseName, { id, label: names.get(id) ?? `\u043B\u044E\u0434\u0438\u043D\u0430 ${num(id)}` }),
     linked.persons,
-    shownVersion,
+    shownVersions,
     otherHref,
     "\u041B\u044E\u0434\u0435\u0439 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456 \u043D\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043E."
   );
@@ -2082,7 +2135,7 @@ function scanPage(data) {
       return event === void 0 ? num(id) : eventLink(caseName, event);
     },
     linked.events,
-    shownVersion,
+    shownVersions,
     otherHref,
     "\u041F\u043E\u0434\u0456\u0439 \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456 \u043D\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043E."
   );
@@ -2096,7 +2149,7 @@ function scanPage(data) {
     <div class="g-scan">
       <div>${failed}${viewport}</div>
       <aside class="g-scan-side">
-        ${view.layout === null ? "" : `<div class="g-layers">${layers}</div>`}
+        ${view.shown.length === 0 ? "" : `<div class="g-layers">${layers}</div>`}
         <h2>\u0422\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0446\u0456\u044F</h2>${transcription(caseName, view, names)}
         <h2>\u041B\u044E\u0434\u0438</h2>${persons}
         <h2>\u041F\u043E\u0434\u0456\u0457</h2>${events}
