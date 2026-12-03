@@ -5,8 +5,9 @@ import type { CommandContext, CommandSpec } from "../io.ts";
 
 const HELP = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states (and the reason of a rejected or returned one). The
-text about the units is Predok's own, as it came; the states of the submissions are put in words.
+and lists your submissions with their states (the reason of a rejected or returned one, the note
+of an accepted one, such as the scans Predok had already). The text about the units is Predok's
+own, as it came; the states of the submissions are put in words.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -71,8 +72,10 @@ async function run(context: CommandContext): Promise<number> {
           `${item.sent_at.slice(0, 10)} ${item.title}` +
           (item.units === undefined ? "" : ` — нараховано юнітів: ${String(item.units)}`),
       );
+      // An accepted submission carries a note (the scans already in Predok), not a reason.
       const why = item.reason_text ?? item.reason;
-      if (why !== undefined) out.say(`    Причина: ${why}`);
+      if (why !== undefined)
+        out.say(`    ${item.state === "accepted" ? "Примітка" : "Причина"}: ${why}`);
     }
   }
   if (values.days === true) {
