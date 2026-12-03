@@ -40,6 +40,8 @@ describe("cropPlan", () => {
     for (const page of ["L", "R"]) {
       const column = crops.filter((c) => c.kind === "column" && c.page === page);
       expect(column.length).toBeGreaterThan(1);
+      // Spread evenly: every crop of the column is as tall as the others, none a thin rest.
+      expect(new Set(column.map((c) => c.h)).size).toBe(1);
       expect(column[0]?.y).toBe(230);
       expect((column.at(-1)?.y ?? 0) + (column.at(-1)?.h ?? 0)).toBe(4508);
       // Neighbours overlap, so no row falls between two crops.

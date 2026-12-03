@@ -185,18 +185,19 @@ export function cropPlan(
     const outWidth = Math.round(w * scale) + RULER + IDS;
     const maxOut = Math.min(MAX_EDGE, Math.floor(MAX_PIXELS / outWidth));
     const chunk = Math.max(CROP_OVERLAP * 2, Math.floor(maxOut / scale));
-    let index = 0;
-    for (let y = top; ; y += chunk - CROP_OVERLAP) {
-      index += 1;
-      const h = Math.min(chunk, bottom - y);
+    // As few crops as cover the column with the overlap, spread evenly: no thin crop at the end.
+    const h = Math.min(chunk, span);
+    const count = h >= span ? 1 : Math.ceil((span - CROP_OVERLAP) / (chunk - CROP_OVERLAP));
+    const step = count === 1 ? 0 : (span - h) / (count - 1);
+    for (let index = 0; index < count; index += 1) {
       crops.push(
         cropOf(
           {
-            name: `${page.name}-${String(index)}`,
+            name: `${page.name}-${String(index + 1)}`,
             kind: "column",
             page: page.name,
             x: x0,
-            y,
+            y: top + Math.round(index * step),
             w,
             h,
             scale,
@@ -206,7 +207,6 @@ export function cropPlan(
           options.lines,
         ),
       );
-      if (y + h >= bottom) break;
     }
   }
   return crops;
