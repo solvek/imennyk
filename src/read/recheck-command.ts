@@ -60,8 +60,10 @@ export function wordList(text: string): WordCount[] {
     const parts = line.split("|").map((p) => p.trim());
     const form = parts[0] ?? "";
     if (form === "") continue;
+    // An empty field (`Марія||760`: no gender) is not a count of 0.
     const n = parts
       .slice(1)
+      .filter((part) => /^\d+$/u.test(part))
       .map(Number)
       .find((value) => Number.isInteger(value) && value >= 0);
     words.push({ form, n: n ?? RARE_BELOW });

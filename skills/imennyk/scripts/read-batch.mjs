@@ -593,6 +593,14 @@ import { join, resolve } from "node:path";
 // src/read/recheck.ts
 var RARE_BELOW = 20;
 var FREQUENT_ABOVE = 100;
+var PARISH_RARE_AT_MOST = 2;
+var SPELLING_RARE_BELOW = 3;
+var MODERN = [
+  [/ф/gu, "\u0473"],
+  [/Ф/gu, "\u0472"],
+  [/ьев/gu, "\u0456\u0435\u0432"],
+  [/Я/gu, "\u0406\u0430"]
+];
 var PARENT_GAP = 13;
 var WIFE_AGE = 14;
 var CANDIDATES = 5;
@@ -685,7 +693,9 @@ function foldOld(word) {
 }
 function lexicon(words) {
   const byFold = /* @__PURE__ */ new Map();
+  const byForm = /* @__PURE__ */ new Map();
   for (const { form, n } of words) {
+    byForm.set(form, (byForm.get(form) ?? 0) + n);
     const key = foldOld(form);
     if (key === "") continue;
     const known = byFold.get(key);
@@ -695,7 +705,7 @@ function lexicon(words) {
       known.n += n;
     }
   }
-  return { byFold };
+  return { byFold, byForm };
 }
 function limitOf(length) {
   return length < 5 ? 1 : 2;
@@ -751,13 +761,37 @@ function lexiconsOf(dictionaries, files) {
   };
 }
 var FIELD_TITLE = { surname: "\u043F\u0440\u0456\u0437\u0432\u0438\u0449\u0435", given: "\u0456\u043C'\u044F", patronymic: "\u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456" };
-function wordReason(field, word, known) {
+function olderSpelling(word, known) {
+  const own = known.byForm.get(word) ?? 0;
+  let older;
+  for (const [pattern, old] of MODERN) {
+    const candidate = word.replace(pattern, old);
+    if (candidate !== word && (known.byForm.get(candidate) ?? 0) > own) older = candidate;
+  }
+  return older;
+}
+function wordReason(field, word, known, read) {
   if (word === "") return void 0;
   const folded = foldOld(word);
   const entry = known.byFold.get(folded);
   const title = FIELD_TITLE[field];
   if (entry === void 0) {
     return { kind: field, text: `${title} \xAB${word}\xBB \u043D\u0435 \u0432\u0456\u0434\u043E\u043C\u0435 \u0441\u043F\u0440\u0430\u0432\u0456` };
+  }
+  if (field === "surname") {
+    const inParish = read.byFold.get(folded)?.n ?? 0;
+    if (inParish <= PARISH_RARE_AT_MOST) {
+      return { kind: field, text: `\u043F\u0440\u0456\u0437\u0432\u0438\u0449\u0435 \xAB${word}\xBB \u0443 \u043F\u0430\u0440\u0430\u0444\u0456\u0457 \u043B\u0438\u0448\u0435 \u0432 ${String(inParish)}` };
+    }
+  } else {
+    const older = olderSpelling(word, known);
+    if (older !== void 0) {
+      return { kind: field, text: `${title} \xAB${word}\xBB \u043E\u0441\u0443\u0447\u0430\u0441\u043D\u0435\u043D\u0435? \u0443 \u0441\u043F\u0438\u0441\u043A\u0430\u0445 \u0447\u0430\u0441\u0442\u0456\u0448\u0435 \xAB${older}\xBB` };
+    }
+    const spelled = known.byForm.get(word) ?? 0;
+    if (spelled < SPELLING_RARE_BELOW) {
+      return { kind: field, text: `${title} \xAB${word}\xBB \u0443 \u0441\u043F\u0438\u0441\u043A\u0430\u0445 \u043B\u0438\u0448\u0435 ${String(spelled)}` };
+    }
   }
   if (entry.n >= RARE_BELOW) return void 0;
   const limit = limitOf(folded.length);
@@ -792,7 +826,7 @@ function flagRows(file, lexicons) {
   });
   rows.forEach((row, index) => {
     for (const field of ["surname", "given", "patronymic"]) {
-      const reason = wordReason(field, row[field], lexicons.known[field]);
+      const reason = wordReason(field, row[field], lexicons.known[field], lexicons.read[field]);
       if (reason !== void 0) add(index, reason);
     }
     if (row.doubts.length > 0) {
@@ -1473,7 +1507,7 @@ function wordList(text) {
     const parts = line.split("|").map((p) => p.trim());
     const form = parts[0] ?? "";
     if (form === "") continue;
-    const n = parts.slice(1).map(Number).find((value) => Number.isInteger(value) && value >= 0);
+    const n = parts.slice(1).filter((part) => /^\d+$/u.test(part)).map(Number).find((value) => Number.isInteger(value) && value >= 0);
     words.push({ form, n: n ?? RARE_BELOW });
   }
   return words;

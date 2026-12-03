@@ -1,6 +1,7 @@
 // The second pass of the batch reading of a confession list: code marks the rows of persons that
 // the first pass probably misread (a surname the case does not know, or a rare one beside a frequent
-// one; a given name or patronymic not in the lists of spellings; a doubt; a household whose
+// one, or one few persons of the parish carry; a given name or patronymic not in the lists of
+// spellings, rare there or in a modern spelling of an older one; a doubt; a household whose
 // surnames disagree; ages that break the household), and each group of neighbouring marked rows
 // is read again from an enlarged crop of its lines of the model's markup, with candidates found by
 // code. The answer is a small strict format: the four fields, the text of the row and its doubts
@@ -21,6 +22,17 @@ import { distance } from "./dictionary.ts";
 export const RARE_BELOW = 20;
 /** … when a surname within two letters of it is known more times than this. */
 export const FREQUENT_ABOVE = 100;
+/** A surname carried by at most this many persons of the parish (the files read together) is read again. */
+export const PARISH_RARE_AT_MOST = 2;
+/** A spelling of a given name or patronymic known fewer times than this is read again. */
+export const SPELLING_RARE_BELOW = 3;
+/** Modern spellings of old letters: the batch writes the left one where the scribe wrote the right. */
+const MODERN: readonly (readonly [RegExp, string])[] = [
+  [/ф/gu, "ѳ"],
+  [/Ф/gu, "Ѳ"],
+  [/ьев/gu, "іев"],
+  [/Я/gu, "Іа"],
+];
 /** A child is at least this much younger than a parent; a wife is at least this old. */
 const PARENT_GAP = 13;
 const WIFE_AGE = 14;
@@ -168,11 +180,15 @@ export interface WordCount {
 /** Words by their folded form, with the sum of their counts. */
 export interface Lexicon {
   readonly byFold: ReadonlyMap<string, { readonly forms: readonly string[]; readonly n: number }>;
+  /** Counts of the exact spellings, to tell an old spelling from its modern form. */
+  readonly byForm: ReadonlyMap<string, number>;
 }
 
 export function lexicon(words: readonly WordCount[]): Lexicon {
   const byFold = new Map<string, { forms: string[]; n: number }>();
+  const byForm = new Map<string, number>();
   for (const { form, n } of words) {
+    byForm.set(form, (byForm.get(form) ?? 0) + n);
     const key = foldOld(form);
     if (key === "") continue;
     const known = byFold.get(key);
@@ -182,7 +198,7 @@ export function lexicon(words: readonly WordCount[]): Lexicon {
       known.n += n;
     }
   }
-  return { byFold };
+  return { byFold, byForm };
 }
 
 function limitOf(length: number): number {
@@ -302,11 +318,27 @@ export function lexiconsOf(
 
 const FIELD_TITLE = { surname: "прізвище", given: "ім'я", patronymic: "по батькові" } as const;
 
-/** The word is not known, or is rare beside a frequent one: the reason, or none. */
+/** The old spelling of a modern one that the lexicon knows more often, or none. */
+function olderSpelling(word: string, known: Lexicon): string | undefined {
+  const own = known.byForm.get(word) ?? 0;
+  let older: string | undefined;
+  for (const [pattern, old] of MODERN) {
+    const candidate = word.replace(pattern, old);
+    if (candidate !== word && (known.byForm.get(candidate) ?? 0) > own) older = candidate;
+  }
+  return older;
+}
+
+/**
+ * The word is not known; a surname few persons of the parish carry; a spelling of a name the lists
+ * have fewer than three times or in its older form more often; a word rare beside a frequent one:
+ * the reason, or none.
+ */
 function wordReason(
   field: "surname" | "given" | "patronymic",
   word: string,
   known: Lexicon,
+  read: Lexicon,
 ): RecheckReason | undefined {
   if (word === "") return undefined;
   const folded = foldOld(word);
@@ -314,6 +346,21 @@ function wordReason(
   const title = FIELD_TITLE[field];
   if (entry === undefined) {
     return { kind: field, text: `${title} «${word}» не відоме справі` };
+  }
+  if (field === "surname") {
+    const inParish = read.byFold.get(folded)?.n ?? 0;
+    if (inParish <= PARISH_RARE_AT_MOST) {
+      return { kind: field, text: `прізвище «${word}» у парафії лише в ${String(inParish)}` };
+    }
+  } else {
+    const older = olderSpelling(word, known);
+    if (older !== undefined) {
+      return { kind: field, text: `${title} «${word}» осучаснене? у списках частіше «${older}»` };
+    }
+    const spelled = known.byForm.get(word) ?? 0;
+    if (spelled < SPELLING_RARE_BELOW) {
+      return { kind: field, text: `${title} «${word}» у списках лише ${String(spelled)}` };
+    }
   }
   if (entry.n >= RARE_BELOW) return undefined;
   const limit = limitOf(folded.length);
@@ -352,7 +399,7 @@ export function flagRows(file: NotationFile, lexicons: Lexicons): Map<number, Re
   });
   rows.forEach((row, index) => {
     for (const field of ["surname", "given", "patronymic"] as const) {
-      const reason = wordReason(field, row[field], lexicons.known[field]);
+      const reason = wordReason(field, row[field], lexicons.known[field], lexicons.read[field]);
       if (reason !== undefined) add(index, reason);
     }
     if (row.doubts.length > 0) {

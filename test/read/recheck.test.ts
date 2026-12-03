@@ -22,6 +22,7 @@ import {
   tilePlan,
 } from "../../src/read/recheck.ts";
 import { pageBounds } from "../../src/read/confession-batch.ts";
+import { wordList } from "../../src/read/recheck-command.ts";
 
 const FILE = `scan s1
 year 1912
@@ -77,6 +78,17 @@ const DICTIONARIES: RecheckDictionaries = {
   ],
 };
 
+/** Other scans of the parish: each surname of FILE is carried by three more persons. */
+const PARISH = parseNotation(`scan s0
+cols L 100 900
+page L
+${["Вигаданюкъ", "Сидорукъ", "Сидорокъ"]
+  .flatMap((surname) =>
+    [1, 2, 3].map((i) => `${String(i * 100)};H;m;Иванъ;Петровъ;${surname};40;;`),
+  )
+  .join("\n")}
+`);
+
 /** Lines of the model in the name column of page L, one per row, 100 px high. */
 const LINES: MarkupLine[] = [1100, 1200, 1400, 1530, 1640, 1770, 1900, 2050, 2200].map((y, i) => ({
   id: 18 + i,
@@ -99,6 +111,17 @@ describe("parseNotation", () => {
     expect(second).toMatchObject({ household: 1, doubts: ["patronymic;Петровъ;Пет…"] });
     expect(second?.blockEnd).toBe((second?.line ?? 0) + 2);
     expect(cont).toMatchObject({ page: "R", household: 3, role: "S" });
+  });
+});
+
+describe("wordList", () => {
+  it("reads a form with its count, an empty gender being no count", () => {
+    expect(wordList("Марія||760\nИванъ|male|463\nПасовъ|15\n# comment\nСидорукъ\n")).toEqual([
+      { form: "Марія", n: 760 },
+      { form: "Иванъ", n: 463 },
+      { form: "Пасовъ", n: 15 },
+      { form: "Сидорукъ", n: 20 },
+    ]);
   });
 });
 
@@ -125,7 +148,7 @@ describe("foldOld and candidates", () => {
 
 describe("flagRows", () => {
   const file = parseNotation(FILE);
-  const flags = flagRows(file, lexiconsOf(DICTIONARIES, [file]));
+  const flags = flagRows(file, lexiconsOf(DICTIONARIES, [file, PARISH]));
   const reasons = (index: number): string[] => (flags.get(index) ?? []).map((r) => r.kind);
 
   it("leaves a known word alone and marks an unknown one", () => {
@@ -147,6 +170,32 @@ describe("flagRows", () => {
     expect(reasons(2)).toEqual([]);
   });
 
+  it("marks a surname few persons of the parish carry, and rare and modern spellings", () => {
+    const text = `scan s3
+cols L 100 900
+page L
+1000;H;m;Ѳома;Ѳедоровъ;Вигаданюкъ;50;;
+1100;W;f;Ѳекла;Иванова;;40;;
+2000;H;m;Фома;Ивановъ;Сидорукъ;50;;
+`;
+    const scan = parseNotation(text);
+    const dictionaries: RecheckDictionaries = {
+      ...DICTIONARIES,
+      given: [
+        ...DICTIONARIES.given,
+        { form: "Ѳома", n: 40 },
+        { form: "Фома", n: 2 },
+        { form: "Ѳекла", n: 2 },
+      ],
+      patronymic: [...DICTIONARIES.patronymic, { form: "Ѳедоровъ", n: 50 }],
+    };
+    const marked = flagRows(scan, lexiconsOf(dictionaries, [scan]));
+    const texts = (index: number): string[] => (marked.get(index) ?? []).map((r) => r.text);
+    expect(texts(0)).toEqual(["прізвище «Вигаданюкъ» у парафії лише в 1"]);
+    expect(texts(1)).toEqual(["ім'я «Ѳекла» у списках лише 2"]);
+    expect(texts(2)).toContain("ім'я «Фома» осучаснене? у списках частіше «Ѳома»");
+  });
+
   it("marks surnames that disagree in a household", () => {
     const text = `scan s2
 cols L 100 900
@@ -163,7 +212,7 @@ page L
 
 describe("groups, tiles and requests", () => {
   const file = parseNotation(FILE);
-  const lexicons = lexiconsOf(DICTIONARIES, [file]);
+  const lexicons = lexiconsOf(DICTIONARIES, [file, PARISH]);
   const flags = flagRows(file, lexicons);
   const groups = groupRows(file, flags, lexicons, {
     width: 6200,
