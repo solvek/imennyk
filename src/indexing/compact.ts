@@ -16,6 +16,10 @@
 //   1850;H;m;Иванъ;Петровъ;Сидоровъ;44;;note     person: y;role;gender;given;patronymic;surname;age;serial;note
 //   1850-1940;…                   y may be a range for a name on two lines
 //   ! surname;read;variants;note  doubt about a word of the last person
+//   = text                        the text of the row of the last person, as written (after its doubts)
+//   line 1100[@x0-x1] text        a line of the page outside the households (a header, a total, a signature)
+//   line #5123 text               the same on the line 5123 of the model's markup
+//   1203#5123;H;…                 the row of a person on the line 5123 of the model's markup
 // Roles: H head; W wife (spouse of the head); S/D/C child of the head and of his first wife (son,
 // daughter, child — the gender field says which); s/d/c child of the head only; K:relation:up:down
 // another kin of the head (when the member is of the older line, down greater than up, the tie is written
@@ -90,7 +94,29 @@ interface ReadLine {
   key: string;
   segment?: number;
   box?: Rect;
+  text?: string;
 }
+
+/** The text and the place of a row, kept beside the reading (the schema has no room for them). */
+interface RowExtra {
+  /** Line of the file the row is on (errors and reading order). */
+  readonly at: number;
+  /** The line of the model the row names with «#». */
+  segment?: number;
+  /** The text of the row as written (`=`). */
+  text?: string;
+}
+
+/** A `line` directive: a line of the page outside the households. */
+interface TextLine {
+  readonly at: number;
+  readonly box?: Rect;
+  readonly segment?: number;
+  readonly text: string;
+}
+
+/** Joins the texts of rows the model's markup put on one line. */
+const JOIN = " / ";
 
 /** A row is on a line of the model when they share at least half of the smaller of the two. */
 const ON_LINE = 0.5;
@@ -103,43 +129,78 @@ function overlap(a: Omit<Rect, "origin">, b: Omit<Rect, "origin">): number {
 
 /**
  * Binds the rows of the households to the lines of the model: every person gets the line its row
- * lies on (the one with the largest overlap, a line of another household is not taken), or its row
- * as a line of the reading; a household gets its lines. Boxes of persons, households and doubts
- * go: the place of each is its line.
+ * names («#») or lies on (the one with the largest overlap, a line of another household is not
+ * taken), or its row as a line of the reading; a household gets its lines. Boxes of persons,
+ * households and doubts go: the place of each is its line. The lines of `line` directives then
+ * take lines of the model no household has. Texts of rows go onto their lines.
  */
 function bindToMarkup(
   households: Household[],
   doubts: Record<string, unknown>[],
   model: readonly MarkupLine[],
+  extras: ReadonlyMap<Member, RowExtra>,
+  textLines: readonly TextLine[],
 ): ReadLine[] {
-  const lines: ReadLine[] = [];
+  const byId = new Map(model.map((line) => [line.id, line]));
+  const named = (id: number, at: number): MarkupLine => {
+    const line = byId.get(id);
+    if (line === undefined) fail(at, `the model's markup of the scan has no line #${String(id)}`);
+    return line;
+  };
+  const lines: (ReadLine & { at: number })[] = [];
+  const pushed = new Map<string, ReadLine & { at: number }>();
   const taken = new Map<number, string>();
+  // Lines named with «#» belong to their households before any row is matched by overlap.
+  for (const household of households) {
+    for (const member of household.members) {
+      const extra = extras.get(member);
+      if (extra?.segment === undefined) continue;
+      named(extra.segment, extra.at);
+      const owner = taken.get(extra.segment);
+      if (owner !== undefined && owner !== household.key) {
+        fail(extra.at, `line #${String(extra.segment)} is already a line of another household`);
+      }
+      taken.set(extra.segment, household.key);
+    }
+  }
+  const push = (line: ReadLine, at: number, text: string | undefined): void => {
+    const known = pushed.get(line.key);
+    if (known === undefined) {
+      const added = { ...line, at, ...(text === undefined ? {} : { text }) };
+      pushed.set(line.key, added);
+      lines.push(added);
+    } else if (text !== undefined) {
+      known.text = known.text === undefined ? text : `${known.text}${JOIN}${text}`;
+    }
+  };
   for (const household of households) {
     const own: string[] = [];
     for (const member of household.members) {
       const row = member.box;
       if (row === undefined) continue;
-      let best: MarkupLine | undefined;
-      let bestArea = 0;
-      for (const line of model) {
-        const owner = taken.get(line.id);
-        if (owner !== undefined && owner !== household.key) continue;
-        const area = overlap(row, line);
-        if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
-          best = line;
-          bestArea = area;
+      const extra = extras.get(member);
+      let best: MarkupLine | undefined =
+        extra?.segment === undefined ? undefined : named(extra.segment, extra.at);
+      if (best === undefined) {
+        let bestArea = 0;
+        for (const line of model) {
+          const owner = taken.get(line.id);
+          if (owner !== undefined && owner !== household.key) continue;
+          const area = overlap(row, line);
+          if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
+            best = line;
+            bestArea = area;
+          }
         }
       }
       let key: string;
       if (best === undefined) {
         key = `r-${member.key}`;
-        lines.push({ key, box: row });
+        push({ key, box: row }, extra?.at ?? 0, extra?.text);
       } else {
         key = `m${String(best.id)}`;
-        if (!taken.has(best.id)) {
-          taken.set(best.id, household.key);
-          lines.push({ key, segment: best.id });
-        }
+        taken.set(best.id, household.key);
+        push({ key, segment: best.id }, extra?.at ?? 0, extra?.text);
       }
       if (!own.includes(key)) own.push(key);
       member.line = key;
@@ -149,7 +210,94 @@ function bindToMarkup(
     delete household.box;
   }
   for (const doubt of doubts) delete doubt.box;
-  return lines;
+  textLines.forEach((textLine, index) => {
+    let best: MarkupLine | undefined;
+    if (textLine.segment !== undefined) {
+      best = named(textLine.segment, textLine.at);
+      if (taken.has(best.id)) {
+        fail(textLine.at, `line #${String(best.id)} is a line of a household`);
+      }
+    } else if (textLine.box !== undefined) {
+      const row = textLine.box;
+      let bestArea = 0;
+      for (const line of model) {
+        if (taken.has(line.id)) continue;
+        const area = overlap(row, line);
+        if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
+          best = line;
+          bestArea = area;
+        }
+      }
+    }
+    if (best === undefined) {
+      push(
+        {
+          key: `t${String(index + 1)}`,
+          ...(textLine.box === undefined ? {} : { box: textLine.box }),
+        },
+        textLine.at,
+        textLine.text,
+      );
+    } else {
+      push({ key: `m${String(best.id)}`, segment: best.id }, textLine.at, textLine.text);
+    }
+  });
+  return order(lines);
+}
+
+/**
+ * Lines of a reading without the model's markup: a person with a text gets the line of its row
+ * (the box stays, so the person and its names are on that line); a `line` directive is a line
+ * with its box.
+ */
+function plainLines(
+  households: readonly Household[],
+  extras: ReadonlyMap<Member, RowExtra>,
+  textLines: readonly TextLine[],
+): ReadLine[] {
+  const lines: (ReadLine & { at: number })[] = [];
+  for (const household of households) {
+    for (const member of household.members) {
+      const extra = extras.get(member);
+      if (extra?.segment !== undefined) {
+        fail(extra.at, `«#${String(extra.segment)}»: the scan has no markup of the model to name`);
+      }
+      if (extra?.text === undefined || member.box === undefined) continue;
+      const key = `r-${member.key}`;
+      lines.push({ key, box: member.box, text: extra.text, at: extra.at });
+      member.line = key;
+    }
+  }
+  textLines.forEach((textLine, index) => {
+    if (textLine.segment !== undefined) {
+      fail(
+        textLine.at,
+        `«#${String(textLine.segment)}»: the scan has no markup of the model to name`,
+      );
+    }
+    lines.push({
+      key: `t${String(index + 1)}`,
+      ...(textLine.box === undefined ? {} : { box: textLine.box }),
+      text: textLine.text,
+      at: textLine.at,
+    });
+  });
+  return order(lines);
+}
+
+/** The lines in the order of the file (the reading order of the bank follows it). */
+function order(lines: readonly (ReadLine & { at: number })[]): ReadLine[] {
+  return lines
+    .toSorted((a, b) => a.at - b.at)
+    .map((line) => {
+      const { key, segment, box, text } = line;
+      return {
+        key,
+        ...(segment === undefined ? {} : { segment }),
+        ...(box === undefined ? {} : { box }),
+        ...(text === undefined ? {} : { text }),
+      };
+    });
 }
 
 const ROW_HEIGHT = 92;
@@ -194,18 +342,53 @@ export function compactToReading(
     | undefined;
   let continued = false;
   let persons = 0;
+  const extras = new Map<Member, RowExtra>();
+  const textLines: TextLine[] = [];
+  // The person whose row a `=` may still give the text of: the last row, with only doubts after it.
+  let awaiting: Member | undefined;
+
+  /** The box of a row of the current page: x from `@x0-x1` or the name column, y around the row. */
+  const rowBox = (n: number, yFrom: number, yTo: number, xs?: readonly [number, number]): Rect => {
+    if (page === undefined || !cols.has(page)) fail(n, "a row needs `cols` and `page` before it");
+    const [x0, x1] = xs ?? cols.get(page) ?? [0, 0];
+    const centre = (yFrom + yTo) / 2;
+    const half = Math.max(ROW_HEIGHT / 2, (yTo - yFrom) / 2 + 10);
+    return {
+      x: x0,
+      y: Math.max(0, Math.round(centre - half)),
+      w: x1 - x0,
+      h: Math.round(half * 2),
+      origin: "crop",
+    };
+  };
 
   text.split("\n").forEach((raw, index) => {
     const n = index + 1;
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) return;
+    if (line.startsWith("=")) {
+      const said = line.slice(1).trim();
+      if (awaiting === undefined) fail(n, "a `=` needs the row of a person right before it");
+      if (said === "") fail(n, "a `=` needs the text of the row");
+      const extra = extras.get(awaiting);
+      if (extra === undefined) fail(n, "a `=` needs the row of a person right before it");
+      if (extra.text !== undefined) fail(n, "the row of this person already has its text");
+      extra.text = said;
+      return;
+    }
     const [word = "", ...restParts] = line.split(/\s+/);
     const rest = restParts.join(" ");
+    if (word !== "!") awaiting = undefined;
     if (/^\d/.test(word)) {
       if (page === undefined || !cols.has(page)) fail(n, "a row needs `cols` and `page` before it");
-      const [yRaw = "", role = "", g = "", given, patronymic, surname, age, serial, note] = line
+      const [yField = "", role = "", g = "", given, patronymic, surname, age, serial, note] = line
         .split(";")
         .map((part) => part.trim());
+      const [yRaw = "", segmentRaw] = yField.split("#");
+      const segment = segmentRaw === undefined ? undefined : Number(segmentRaw);
+      if (segment !== undefined && !(Number.isInteger(segment) && segment > 0)) {
+        fail(n, `bad line of the model «#${segmentRaw ?? ""}»`);
+      }
       const yParts = yRaw.split("-").map(Number);
       const yFrom = yParts[0];
       const yTo = yParts[1] ?? yParts[0];
@@ -222,16 +405,7 @@ export function compactToReading(
       const refY = at === -1 ? undefined : Number(role.slice(at + 1));
       const gender: Gender | undefined = g === "m" ? "male" : g === "f" ? "female" : undefined;
       if (gender === undefined) fail(n, `gender must be m or f, not «${g}»`);
-      const [x0, x1] = cols.get(page) ?? [0, 0];
-      const centre = (yFrom + yTo) / 2;
-      const half = Math.max(ROW_HEIGHT / 2, (yTo - yFrom) / 2 + 10);
-      const box = {
-        x: x0,
-        y: Math.max(0, Math.round(centre - half)),
-        w: x1 - x0,
-        h: Math.round(half * 2),
-        origin: "crop" as const,
-      };
+      const box = rowBox(n, yFrom, yTo);
       const printedSerial = opt(serial);
       const counted = printedSerial !== "-";
       if (counted) {
@@ -277,6 +451,8 @@ export function compactToReading(
       }
       persons += 1;
       last = member;
+      awaiting = member;
+      extras.set(member, { at: n, ...(segment === undefined ? {} : { segment }) });
 
       if (role === "H") {
         const number = Math.max(1, Math.ceil(counters.m / 4));
@@ -439,6 +615,28 @@ export function compactToReading(
       case "snote":
         scanNotes.push(rest);
         return;
+      case "line": {
+        const [where = "", ...words] = restParts;
+        const said = words.join(" ").trim();
+        if (said === "") fail(n, "a `line` needs its place and its text");
+        const named = /^#(\d+)$/.exec(where);
+        if (named !== null) {
+          textLines.push({ at: n, segment: Number(named[1]), text: said });
+          return;
+        }
+        const placed = /^(\d+)(?:-(\d+))?(?:@(\d+)-(\d+))?$/.exec(where);
+        if (placed === null) fail(n, `bad place of a line «${where}»: y, y0-y1, y@x0-x1 or #id`);
+        const [, a = "", b, x0, x1] = placed;
+        const xs =
+          x0 === undefined || x1 === undefined ? undefined : ([Number(x0), Number(x1)] as const);
+        if (xs !== undefined && xs[1] <= xs[0]) fail(n, `bad x range «${where}»`);
+        textLines.push({
+          at: n,
+          box: rowBox(n, Number(a), Number(b ?? a), xs),
+          text: said,
+        });
+        return;
+      }
       case "!": {
         if (last === undefined) fail(n, "a doubt needs a person before it");
         const [element = "", read, variants, note] = rest.split(";").map((part) => part.trim());
@@ -459,7 +657,10 @@ export function compactToReading(
 
   if (scan === undefined || year === undefined) throw new Error("`scan` and `year` are required");
   const model = options.markup?.(scan) ?? [];
-  const lines = model.length === 0 ? [] : bindToMarkup(households, doubts, model);
+  const lines =
+    model.length === 0
+      ? plainLines(households, extras, textLines)
+      : bindToMarkup(households, doubts, model, extras, textLines);
   const reading: Record<string, unknown> = {
     scan,
     year,

@@ -558,41 +558,72 @@ function formatHints(hints) {
 }
 
 // src/indexing/compact.ts
+var JOIN = " / ";
 var ON_LINE = 0.5;
 function overlap(a, b) {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w > 0 && h > 0 ? w * h : 0;
 }
-function bindToMarkup(households, doubts, model) {
+function bindToMarkup(households, doubts, model, extras, textLines) {
+  const byId = new Map(model.map((line) => [line.id, line]));
+  const named = (id, at) => {
+    const line = byId.get(id);
+    if (line === void 0) fail(at, `the model's markup of the scan has no line #${String(id)}`);
+    return line;
+  };
   const lines = [];
+  const pushed = /* @__PURE__ */ new Map();
   const taken = /* @__PURE__ */ new Map();
+  for (const household of households) {
+    for (const member of household.members) {
+      const extra = extras.get(member);
+      if (extra?.segment === void 0) continue;
+      named(extra.segment, extra.at);
+      const owner = taken.get(extra.segment);
+      if (owner !== void 0 && owner !== household.key) {
+        fail(extra.at, `line #${String(extra.segment)} is already a line of another household`);
+      }
+      taken.set(extra.segment, household.key);
+    }
+  }
+  const push = (line, at, text2) => {
+    const known = pushed.get(line.key);
+    if (known === void 0) {
+      const added = { ...line, at, ...text2 === void 0 ? {} : { text: text2 } };
+      pushed.set(line.key, added);
+      lines.push(added);
+    } else if (text2 !== void 0) {
+      known.text = known.text === void 0 ? text2 : `${known.text}${JOIN}${text2}`;
+    }
+  };
   for (const household of households) {
     const own = [];
     for (const member of household.members) {
       const row = member.box;
       if (row === void 0) continue;
-      let best;
-      let bestArea = 0;
-      for (const line of model) {
-        const owner = taken.get(line.id);
-        if (owner !== void 0 && owner !== household.key) continue;
-        const area = overlap(row, line);
-        if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
-          best = line;
-          bestArea = area;
+      const extra = extras.get(member);
+      let best = extra?.segment === void 0 ? void 0 : named(extra.segment, extra.at);
+      if (best === void 0) {
+        let bestArea = 0;
+        for (const line of model) {
+          const owner = taken.get(line.id);
+          if (owner !== void 0 && owner !== household.key) continue;
+          const area = overlap(row, line);
+          if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
+            best = line;
+            bestArea = area;
+          }
         }
       }
       let key;
       if (best === void 0) {
         key = `r-${member.key}`;
-        lines.push({ key, box: row });
+        push({ key, box: row }, extra?.at ?? 0, extra?.text);
       } else {
         key = `m${String(best.id)}`;
-        if (!taken.has(best.id)) {
-          taken.set(best.id, household.key);
-          lines.push({ key, segment: best.id });
-        }
+        taken.set(best.id, household.key);
+        push({ key, segment: best.id }, extra?.at ?? 0, extra?.text);
       }
       if (!own.includes(key)) own.push(key);
       member.line = key;
@@ -602,7 +633,80 @@ function bindToMarkup(households, doubts, model) {
     delete household.box;
   }
   for (const doubt of doubts) delete doubt.box;
-  return lines;
+  textLines.forEach((textLine, index) => {
+    let best;
+    if (textLine.segment !== void 0) {
+      best = named(textLine.segment, textLine.at);
+      if (taken.has(best.id)) {
+        fail(textLine.at, `line #${String(best.id)} is a line of a household`);
+      }
+    } else if (textLine.box !== void 0) {
+      const row = textLine.box;
+      let bestArea = 0;
+      for (const line of model) {
+        if (taken.has(line.id)) continue;
+        const area = overlap(row, line);
+        if (area > bestArea && area >= ON_LINE * Math.min(row.w * row.h, line.w * line.h)) {
+          best = line;
+          bestArea = area;
+        }
+      }
+    }
+    if (best === void 0) {
+      push(
+        {
+          key: `t${String(index + 1)}`,
+          ...textLine.box === void 0 ? {} : { box: textLine.box }
+        },
+        textLine.at,
+        textLine.text
+      );
+    } else {
+      push({ key: `m${String(best.id)}`, segment: best.id }, textLine.at, textLine.text);
+    }
+  });
+  return order(lines);
+}
+function plainLines(households, extras, textLines) {
+  const lines = [];
+  for (const household of households) {
+    for (const member of household.members) {
+      const extra = extras.get(member);
+      if (extra?.segment !== void 0) {
+        fail(extra.at, `\xAB#${String(extra.segment)}\xBB: the scan has no markup of the model to name`);
+      }
+      if (extra?.text === void 0 || member.box === void 0) continue;
+      const key = `r-${member.key}`;
+      lines.push({ key, box: member.box, text: extra.text, at: extra.at });
+      member.line = key;
+    }
+  }
+  textLines.forEach((textLine, index) => {
+    if (textLine.segment !== void 0) {
+      fail(
+        textLine.at,
+        `\xAB#${String(textLine.segment)}\xBB: the scan has no markup of the model to name`
+      );
+    }
+    lines.push({
+      key: `t${String(index + 1)}`,
+      ...textLine.box === void 0 ? {} : { box: textLine.box },
+      text: textLine.text,
+      at: textLine.at
+    });
+  });
+  return order(lines);
+}
+function order(lines) {
+  return lines.toSorted((a, b) => a.at - b.at).map((line) => {
+    const { key, segment, box, text: text2 } = line;
+    return {
+      key,
+      ...segment === void 0 ? {} : { segment },
+      ...box === void 0 ? {} : { box },
+      ...text2 === void 0 ? {} : { text: text2 }
+    };
+  });
 }
 var ROW_HEIGHT = 92;
 function fail(line, message) {
@@ -630,15 +734,47 @@ function compactToReading(text2, options) {
   let current;
   let continued = false;
   let persons = 0;
+  const extras = /* @__PURE__ */ new Map();
+  const textLines = [];
+  let awaiting;
+  const rowBox = (n, yFrom, yTo, xs) => {
+    if (page === void 0 || !cols.has(page)) fail(n, "a row needs `cols` and `page` before it");
+    const [x0, x1] = xs ?? cols.get(page) ?? [0, 0];
+    const centre = (yFrom + yTo) / 2;
+    const half = Math.max(ROW_HEIGHT / 2, (yTo - yFrom) / 2 + 10);
+    return {
+      x: x0,
+      y: Math.max(0, Math.round(centre - half)),
+      w: x1 - x0,
+      h: Math.round(half * 2),
+      origin: "crop"
+    };
+  };
   text2.split("\n").forEach((raw, index) => {
     const n = index + 1;
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) return;
+    if (line.startsWith("=")) {
+      const said = line.slice(1).trim();
+      if (awaiting === void 0) fail(n, "a `=` needs the row of a person right before it");
+      if (said === "") fail(n, "a `=` needs the text of the row");
+      const extra = extras.get(awaiting);
+      if (extra === void 0) fail(n, "a `=` needs the row of a person right before it");
+      if (extra.text !== void 0) fail(n, "the row of this person already has its text");
+      extra.text = said;
+      return;
+    }
     const [word = "", ...restParts] = line.split(/\s+/);
     const rest = restParts.join(" ");
+    if (word !== "!") awaiting = void 0;
     if (/^\d/.test(word)) {
       if (page === void 0 || !cols.has(page)) fail(n, "a row needs `cols` and `page` before it");
-      const [yRaw = "", role = "", g = "", given, patronymic, surname, age, serial, note] = line.split(";").map((part) => part.trim());
+      const [yField = "", role = "", g = "", given, patronymic, surname, age, serial, note] = line.split(";").map((part) => part.trim());
+      const [yRaw = "", segmentRaw] = yField.split("#");
+      const segment = segmentRaw === void 0 ? void 0 : Number(segmentRaw);
+      if (segment !== void 0 && !(Number.isInteger(segment) && segment > 0)) {
+        fail(n, `bad line of the model \xAB#${segmentRaw ?? ""}\xBB`);
+      }
       const yParts = yRaw.split("-").map(Number);
       const yFrom = yParts[0];
       const yTo = yParts[1] ?? yParts[0];
@@ -650,16 +786,7 @@ function compactToReading(text2, options) {
       const refY = at === -1 ? void 0 : Number(role.slice(at + 1));
       const gender = g === "m" ? "male" : g === "f" ? "female" : void 0;
       if (gender === void 0) fail(n, `gender must be m or f, not \xAB${g}\xBB`);
-      const [x0, x1] = cols.get(page) ?? [0, 0];
-      const centre = (yFrom + yTo) / 2;
-      const half = Math.max(ROW_HEIGHT / 2, (yTo - yFrom) / 2 + 10);
-      const box = {
-        x: x0,
-        y: Math.max(0, Math.round(centre - half)),
-        w: x1 - x0,
-        h: Math.round(half * 2),
-        origin: "crop"
-      };
+      const box = rowBox(n, yFrom, yTo);
       const printedSerial = opt(serial);
       const counted = printedSerial !== "-";
       if (counted) {
@@ -702,6 +829,8 @@ function compactToReading(text2, options) {
       }
       persons += 1;
       last = member;
+      awaiting = member;
+      extras.set(member, { at: n, ...segment === void 0 ? {} : { segment } });
       if (role === "H") {
         const number = Math.max(1, Math.ceil(counters.m / 4));
         const household = {
@@ -851,6 +980,27 @@ function compactToReading(text2, options) {
       case "snote":
         scanNotes.push(rest);
         return;
+      case "line": {
+        const [where = "", ...words] = restParts;
+        const said = words.join(" ").trim();
+        if (said === "") fail(n, "a `line` needs its place and its text");
+        const named = /^#(\d+)$/.exec(where);
+        if (named !== null) {
+          textLines.push({ at: n, segment: Number(named[1]), text: said });
+          return;
+        }
+        const placed = /^(\d+)(?:-(\d+))?(?:@(\d+)-(\d+))?$/.exec(where);
+        if (placed === null) fail(n, `bad place of a line \xAB${where}\xBB: y, y0-y1, y@x0-x1 or #id`);
+        const [, a = "", b, x0, x1] = placed;
+        const xs = x0 === void 0 || x1 === void 0 ? void 0 : [Number(x0), Number(x1)];
+        if (xs !== void 0 && xs[1] <= xs[0]) fail(n, `bad x range \xAB${where}\xBB`);
+        textLines.push({
+          at: n,
+          box: rowBox(n, Number(a), Number(b ?? a), xs),
+          text: said
+        });
+        return;
+      }
       case "!": {
         if (last === void 0) fail(n, "a doubt needs a person before it");
         const [element = "", read, variants, note] = rest.split(";").map((part) => part.trim());
@@ -870,7 +1020,7 @@ function compactToReading(text2, options) {
   });
   if (scan === void 0 || year === void 0) throw new Error("`scan` and `year` are required");
   const model = options.markup?.(scan) ?? [];
-  const lines = model.length === 0 ? [] : bindToMarkup(households, doubts, model);
+  const lines = model.length === 0 ? plainLines(households, extras, textLines) : bindToMarkup(households, doubts, model, extras, textLines);
   const reading = {
     scan,
     year,
@@ -1603,11 +1753,11 @@ function mergeAttached(db) {
   const skipped = {};
   const repoMap = mergeShared(db, "repository", [], added, skipped, /* @__PURE__ */ new Map());
   mergeShared(db, "source", ["repo_id"], added, skipped, repoMap);
-  const order = dependencyOrder(
+  const order2 = dependencyOrder(
     db,
     tables.filter((t) => !shared.has(t) && t !== "ddb_map")
   );
-  for (const table of order) {
+  for (const table of order2) {
     const columns = columnsOf(db, "main", table);
     const parents = new Map(
       selectRows(
