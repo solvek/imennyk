@@ -5,9 +5,9 @@ import type { CommandContext, CommandSpec } from "../io.ts";
 
 const HELP = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states (and the reason of a rejected or returned one, or the
-note of Predok on another). The text about the units is Predok's own, as it came; the states of the
-submissions are put in words.
+and lists your submissions with their states (and the reason of a rejected, returned or reversed
+one, or the note of Predok on another). The text about the units is Predok's own, as it came; the
+states of the submissions are put in words.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -61,10 +61,11 @@ const STATES: Readonly<Record<string, string>> = {
 const KINDS: Readonly<Record<string, string>> = { bank: "bank", tree: "tree" };
 
 /**
- * The text beside a submission is the reason only for a returned or rejected one; for an accepted
- * one Predok writes a note there (which scans were skipped as already loaded).
+ * The text beside a submission is its reason for a returned, rejected or reversed one; for an
+ * accepted one Predok writes a note there (which scans were skipped as already loaded), and that is
+ * not a reason (docs/changes/contracts/predok-api.md, section 3).
  */
-const REASON_STATES: ReadonlySet<string> = new Set(["returned", "rejected"]);
+const REASON_STATES: ReadonlySet<string> = new Set(["returned", "rejected", "reversed"]);
 
 async function run(context: CommandContext): Promise<number> {
   const { out, values } = context;

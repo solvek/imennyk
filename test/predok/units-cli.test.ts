@@ -135,6 +135,7 @@ describe("imennyk units", () => {
       state: "reversed",
       sent_at: "2026-11-29T10:00:00Z",
       title: "a.zip",
+      reason_text: "Відкликано: скани не з цієї справи.",
     };
     m.predok.tool = (name) => ({
       content: [{ type: "text", text: "Ліміт." }],
@@ -142,6 +143,8 @@ describe("imennyk units", () => {
     });
     const human = await m.run(["units"]);
     expect(human.stdout).toContain("#15 bank, reversed, 2026-11-29 a.zip");
+    // The words a submission was reversed with are its reason, as for a rejected one.
+    expect(human.stdout).toContain("    Reason: Відкликано: скани не з цієї справи.");
   });
 
   it("says nothing about earning units of its own: only what the text of Predok says", async () => {

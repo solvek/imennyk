@@ -2129,9 +2129,9 @@ var submitCommand = {
 // src/predok/commands/units.ts
 var HELP4 = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states (and the reason of a rejected or returned one, or the
-note of Predok on another). The text about the units is Predok's own, as it came; the states of the
-submissions are put in words.
+and lists your submissions with their states (and the reason of a rejected, returned or reversed
+one, or the note of Predok on another). The text about the units is Predok's own, as it came; the
+states of the submissions are put in words.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -2179,7 +2179,7 @@ var STATES = {
   reversed: "reversed"
 };
 var KINDS = { bank: "bank", tree: "tree" };
-var REASON_STATES = /* @__PURE__ */ new Set(["returned", "rejected"]);
+var REASON_STATES = /* @__PURE__ */ new Set(["returned", "rejected", "reversed"]);
 async function run4(context) {
   const { out, values } = context;
   const { data, text } = await context.client().callTool("units", {}, Units);
