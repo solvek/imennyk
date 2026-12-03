@@ -2112,9 +2112,8 @@ var submitCommand = {
 // src/predok/commands/units.ts
 var HELP4 = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states (the reason of a rejected or returned one, the note
-of an accepted one, such as the scans Predok had already). The text about the units is Predok's
-own, as it came; the states of the submissions are put in words.
+and lists your submissions with their states (and the reason of a rejected or returned one). The
+text about the units is Predok's own, as it came; the states of the submissions are put in words.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -2173,8 +2172,7 @@ async function run4(context) {
         `  \u2116${String(item.id)} ${KINDS[item.kind] ?? item.kind}, ${STATES[item.state] ?? item.state}, ${item.sent_at.slice(0, 10)} ${item.title}` + (item.units === void 0 ? "" : ` \u2014 \u043D\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u044E\u043D\u0456\u0442\u0456\u0432: ${String(item.units)}`)
       );
       const why = item.reason_text ?? item.reason;
-      if (why !== void 0)
-        out.say(`    ${item.state === "accepted" ? "\u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0430" : "\u041F\u0440\u0438\u0447\u0438\u043D\u0430"}: ${why}`);
+      if (why !== void 0) out.say(`    \u041F\u0440\u0438\u0447\u0438\u043D\u0430: ${why}`);
     }
   }
   if (values.days === true) {

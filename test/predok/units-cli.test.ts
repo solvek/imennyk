@@ -95,40 +95,6 @@ describe("imennyk units", () => {
     expect(jsonOf(json.stdout).submissions).toEqual([returned]);
   });
 
-  it("prints the text of an accepted submission as a note, not as a reason", async () => {
-    await m.login();
-    const accepted = {
-      id: 16,
-      kind: "bank",
-      state: "accepted",
-      sent_at: "2026-11-30T10:00:00Z",
-      title: "b.zip",
-      reason_text: "Скани, уже залиті в Предок раніше, не внесено (1): 0001. Решту банки прийнято.",
-    };
-    const rejected = {
-      id: 17,
-      kind: "bank",
-      state: "rejected",
-      sent_at: "2026-11-30T11:00:00Z",
-      title: "c.zip",
-      reason: "duplicate",
-      reason_text: "Ця справа вже є в Предку.",
-    };
-    m.predok.tool = (name) => ({
-      content: [{ type: "text", text: "Ліміт." }],
-      structuredContent: name === "units" ? { ...UNITS, submissions: [accepted, rejected] } : {},
-    });
-    const human = await m.run(["units"]);
-    expect(human.code).toBe(0);
-    expect(human.stdout).toContain(
-      "    Примітка: Скани, уже залиті в Предок раніше, не внесено (1): 0001. Решту банки прийнято.",
-    );
-    expect(human.stdout).not.toContain("Причина: Скани");
-    expect(human.stdout).toContain("    Причина: Ця справа вже є в Предку.");
-    const json = await m.run(["units", "--json"]);
-    expect(jsonOf(json.stdout).submissions).toEqual([accepted, rejected]);
-  });
-
   it("names a reversed submission with the word the site uses", async () => {
     await m.login();
     const reversed = {
