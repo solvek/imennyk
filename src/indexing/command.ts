@@ -14,10 +14,9 @@ import { caseSnapshotStore } from "../dictionary/fs.ts";
 import { dumpCaseDb } from "./dump.ts";
 import { caseHints, formatHints, parseNameKind } from "./hints.ts";
 import { openCaseDb, selectRows } from "./db.ts";
-import { compactToReading } from "./compact.ts";
+import { compactIntoRun } from "./compact-run.ts";
 import { fillHouseholds } from "./households.ts";
 import { ingestReading } from "./ingest.ts";
-import { modelLines } from "./reading-segments.ts";
 import { mergeBanks } from "./merge.ts";
 import { runSummary, startRun } from "./run.ts";
 import { buildSample } from "./sample.ts";
@@ -246,22 +245,10 @@ function main(argv: readonly string[], io: IndexingIo): number {
     case "compact": {
       const runId = Number(requireArg(arg, "run id"));
       const file = requireArg(positionals[3], "compact file");
-      // Counters continue from the last serial numbers this run has written.
-      const counter = (gender: string): number =>
-        selectRows(
-          db,
-          z.object({ n: z.number() }),
-          `select coalesce(max(cast(a.value as integer)), 0) as n from attribute a
-             join person p on p.id = a.person_id
-            where a.type = 'serial' and p.run_id = ? and p.gender = ?`,
-          [runId, gender],
-        )[0]?.n ?? 0;
-      const { reading, summary } = compactToReading(readFileSync(file, "utf8"), {
-        start: { m: counter("male"), f: counter("female") },
-        // A scan marked up by the model: the rows of the persons go onto its lines.
-        markup: (scan) => modelLines(db, scan),
+      // Counters, `cont -`, `place -` and `section -` continue from what this run has written.
+      const { summary, result } = compactIntoRun(db, runId, readFileSync(file, "utf8"), {
+        base: base(),
       });
-      const result = ingestReading(db, runId, reading, { base: base() });
       io.stdout(`${JSON.stringify({ summary, result })}\n`);
       warn(result.warnings);
       return 0;

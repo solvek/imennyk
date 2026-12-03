@@ -17,6 +17,7 @@ const ENTRIES = {
   markup: "src/markup/cli.ts",
   search: "src/search/cli.ts",
   export: "src/export/cli.ts",
+  "read-batch": "src/read/batch-cli.ts",
 } as const;
 
 /**

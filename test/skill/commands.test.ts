@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { runTree } from "../../src/familysearch/tree/command.ts";
 import { runIndexing } from "../../src/indexing/command.ts";
 import { runMarkup } from "../../src/markup/command.ts";
+import { runReadBatch } from "../../src/read/batch-command.ts";
 import { parseGortachArgs } from "../../src/gortach/command.ts";
 import { runExport } from "../../src/export/command.ts";
 import { runImennyk } from "../../src/predok/command.ts";
@@ -105,6 +106,22 @@ const CLIS: readonly Cli[] = [
         openSegmenter: () => Promise.reject(new Error("not for help")),
         openCodec: () => Promise.reject(new Error("not for help")),
         bundledModel: "blla.onnx",
+      });
+      return finish(code, c);
+    },
+  },
+  {
+    name: "read-batch",
+    script: "read-batch",
+    noJson: {},
+    run: async (argv) => {
+      const c = capture();
+      const code = await runReadBatch(argv, {
+        ...machine(),
+        stdout: (t) => c.out.push(t),
+        stderr: (t) => c.err.push(t),
+        openScans: () => Promise.reject(new Error("not for help")),
+        recipe: "",
       });
       return finish(code, c);
     },
@@ -261,6 +278,8 @@ describe("commands of the command lines", () => {
         "markup run",
         "markup lines",
         "markup crop",
+        "read-batch prepare",
+        "read-batch accept",
         "imennyk login",
         "imennyk logout",
         "imennyk status",
@@ -302,7 +321,7 @@ describe("commands of the command lines", () => {
     const operator = await CLIS[0]?.run(["operator", "--json"]);
     expect(operator?.code).toBe(3);
     expect(JSON.parse(operator?.stdout ?? "")).toMatchObject({ credit: null });
-    const status = await CLIS[4]?.run(["status", "--json"]);
+    const status = await CLIS.find((c) => c.name === "imennyk")?.run(["status", "--json"]);
     expect(JSON.parse(status?.stdout ?? "")).toBeTypeOf("object");
   });
 

@@ -7,57 +7,6 @@ import {
   external_exports
 } from "./chunk-DPMAV2L7.mjs";
 
-// src/indexing/enums.ts
-var EVENT_TYPES = [
-  "birth",
-  "baptism",
-  "marriage",
-  "banns",
-  "divorce",
-  "death",
-  "burial",
-  "census",
-  "confession",
-  "residence",
-  "occupation",
-  "military",
-  "emigration",
-  "education",
-  "property"
-];
-var TIE_TYPES = [
-  "child",
-  "spouse",
-  "godparent",
-  "friend",
-  "witness",
-  "officiant",
-  "midwife",
-  "informant",
-  "mentioned",
-  "kin",
-  "relative"
-];
-var DATE_QUALS = ["exact", "calculated", "estimated", "about"];
-var GENDERS = ["male", "female"];
-var PLACE_TYPES = [
-  "country",
-  "region",
-  "district",
-  "volost",
-  "parish",
-  "settlement",
-  "colony",
-  "hamlet",
-  "church",
-  "cemetery",
-  "street",
-  "building"
-];
-var BOX_ORIGINS = ["crop", "htr_line", "manual"];
-var DOUBT_ELEMENTS = ["surname", "given", "patronymic", "place"];
-var REVIEW_STATUSES = ["open", "confirmed", "fixed", "unknown"];
-
 // src/indexing/run.ts
 function startRun(db, info) {
   const { lastInsertRowid } = db.prepare(
@@ -136,14 +85,6 @@ function readRunErrorRate(db, runId) {
 }
 
 export {
-  EVENT_TYPES,
-  TIE_TYPES,
-  DATE_QUALS,
-  GENDERS,
-  PLACE_TYPES,
-  BOX_ORIGINS,
-  DOUBT_ELEMENTS,
-  REVIEW_STATUSES,
   startRun,
   runSummary,
   writeRunErrorRate,

@@ -43,7 +43,7 @@ async function fromRuntime(
     path = createRequire(join(runtimeDir, "package.json")).resolve(name);
   } catch {
     throw new MissingRuntime(
-      `the markup needs ${name}, found neither beside the script nor in ${runtimeDir}; install it with:\n  ${installCommand(runtimeDir)}`,
+      `${name} is needed (markup, read-batch prepare) and was found neither beside the script nor in ${runtimeDir}; install it with:\n  ${installCommand(runtimeDir)}`,
     );
   }
   return (await import(pathToFileURL(path).href)) as unknown;
@@ -55,7 +55,8 @@ function field(value: unknown, key: string): unknown {
     : undefined;
 }
 
-async function loadSharp(runtimeDir: string): Promise<Sharp> {
+/** sharp from node_modules, or else from the runtime folder. */
+export async function loadSharp(runtimeDir: string): Promise<Sharp> {
   try {
     return (await import("sharp")).default;
   } catch (error) {

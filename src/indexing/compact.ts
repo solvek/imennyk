@@ -11,6 +11,8 @@
 //   section Духовные              status attribute of the households that begin from here on
 //   house 12                      the number written at the head of the next household (without it the number is derived)
 //   cont 434 h27 [spouse]         the first rows continue household h27 of scan 434 (no head)
+//   cont - [spouse]               the same for the last household before this scan (`previous`)
+//   place - / section -           the place / the section the previous scan ended with
 //   printed 24 20                 check: the counters of men and women after the previous row
 //   snote text                    attribute `note` of the scan
 //   1850;H;m;Иванъ;Петровъ;Сидоровъ;44;;note     person: y;role;gender;given;patronymic;surname;age;serial;note
@@ -30,9 +32,24 @@
 import { type Reading, readingSchema } from "./reading.ts";
 import type { MarkupLine } from "./reading-segments.ts";
 
+/** Where the scans before this one stopped: what `cont -`, `place -` and `section -` continue. */
+export interface CompactTail {
+  /** The scan and the key of the last household read (a household that began there). */
+  readonly scan: string;
+  readonly household: string;
+  /** Its head has a wife: the children of a continuation are hers too. */
+  readonly spouse: boolean;
+  /** The place of that household. */
+  readonly place?: { readonly name: string; readonly type?: string };
+  /** Its section (the `status` of the household). */
+  readonly section?: string;
+}
+
 export interface CompactOptions {
   /** Counters of men and women printed before the first row (the last of the previous scan). */
   readonly start: { readonly m: number; readonly f: number };
+  /** The household, place and section before this scan; without it `-` is refused. */
+  readonly previous?: CompactTail;
   /**
    * The lines of the model's markup of a scan (empty when it has none). With lines, the row of
    * every person is bound to the line of the model it lies on, and a household is a record of
@@ -574,9 +591,20 @@ export function compactToReading(
         return;
       case "place": {
         // A new `place` line starts a new place; households that begin after it belong to it.
+        const key = `v${String(places.length + 1)}`;
+        if (rest === "-") {
+          const carried = options.previous?.place;
+          if (carried === undefined) fail(n, "«place -»: no place before this scan to continue");
+          places.push({
+            key,
+            name: carried.name,
+            ...(carried.type === undefined ? {} : { type: carried.type }),
+          });
+          currentPlace = key;
+          return;
+        }
         const [name, type] = [rest.split(/\s+/).slice(0, -1).join(" "), rest.split(/\s+/).at(-1)];
         const typed = type !== undefined && /^[a-z]+$/.test(type) && name !== "";
-        const key = `v${String(places.length + 1)}`;
         places.push({ key, name: typed ? name : rest, ...(typed ? { type } : {}) });
         currentPlace = key;
         return;
@@ -590,14 +618,26 @@ export function compactToReading(
         page = rest;
         return;
       case "section":
-        section = rest === "" ? undefined : rest;
+        section = rest === "-" ? options.previous?.section : rest === "" ? undefined : rest;
         return;
       case "house":
         if (rest === "") fail(n, "«house» needs the number");
         pendingHouse = rest;
         return;
       case "cont": {
-        const [s = "", h = "", flag] = rest.split(/\s+/);
+        const parts = rest.split(/\s+/);
+        if (parts[0] === "-") {
+          const before = options.previous;
+          if (before === undefined) fail(n, "«cont -»: no household before this scan to continue");
+          pendingCont = {
+            scan: before.scan,
+            household: before.household,
+            spouse: parts[1] === "spouse" || before.spouse,
+          };
+          current = undefined;
+          return;
+        }
+        const [s = "", h = "", flag] = parts;
         pendingCont = { scan: s, household: h, spouse: flag === "spouse" };
         current = undefined;
         return;
