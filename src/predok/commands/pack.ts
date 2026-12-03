@@ -34,13 +34,13 @@ async function acceptFromServer(
   context: CommandContext,
 ): Promise<{ accept: Accept | undefined; why: string | undefined }> {
   if (context.values.offline === true)
-    return { accept: undefined, why: "запит до Предка вимкнено (--offline)" };
+    return { accept: undefined, why: "asking Predok is off (--offline)" };
   try {
     const consent = await readConsent(context.client(), "uk");
     return { accept: consent.accept, why: undefined };
   } catch (error) {
     if (!(error instanceof PredokError)) throw error;
-    return { accept: undefined, why: `Предок не відповів: ${error.message}` };
+    return { accept: undefined, why: `Predok did not answer: ${error.message}` };
   }
 }
 
@@ -55,11 +55,14 @@ async function run(context: CommandContext): Promise<number> {
   const workspace = io.workspace(values.workspace);
   const location = localCase(arg, workspace, io.cwd);
   if (!existsSync(location.bank)) {
-    throw new PredokError("failed", `у справі немає банки: ${location.bank}`);
+    throw new PredokError("failed", `the case has no bank: ${location.bank}`);
   }
   const target = resolve(io.cwd, values.out ?? `${location.key}.imennyk.zip`);
   if (existsSync(target) && values.force !== true) {
-    throw new PredokError("failed", `${target} уже є: --force перезапише, --out вкаже інше місце`);
+    throw new PredokError(
+      "failed",
+      `${target} already exists: --force overwrites it, --out names another place`,
+    );
   }
 
   const { accept, why } = await acceptFromServer(context);
@@ -83,7 +86,7 @@ async function run(context: CommandContext): Promise<number> {
 
   if (!result.ok) {
     for (const problem of result.problems) out.note(`✗ ${describe(problem)}`);
-    for (const line of unverified) out.note(`? не звірено: ${line}`);
+    for (const line of unverified) out.note(`? not checked: ${line}`);
     const wrongVersion = result.problems.find((problem) => problem.code === "version");
     if (wrongVersion !== undefined) {
       throw new PredokError("rejected", wrongVersion.message, {
@@ -94,7 +97,7 @@ async function run(context: CommandContext): Promise<number> {
         unverified,
       });
     }
-    throw new PredokError("failed", "Банку не запаковано: вона не проходить перевірку", {
+    throw new PredokError("failed", "The bank is not packed: it does not pass the checks", {
       problems: result.problems,
       unverified,
     });
@@ -104,17 +107,17 @@ async function run(context: CommandContext): Promise<number> {
   writeFileSync(target, result.zip);
   const { manifest } = result;
   out.say(
-    `Пакет ${target}: ${String(result.zip.length)} байтів, банка версії ${String(manifest.bank.user_version)}, ` +
-      `${String(manifest.counts.persons)} людей, ${String(manifest.counts.events)} подій, ` +
-      `${String(manifest.counts.ties)} зв'язків; ` +
+    `Package ${target}: ${String(result.zip.length)} bytes, bank version ${String(manifest.bank.user_version)}, ` +
+      `${String(manifest.counts.persons)} persons, ${String(manifest.counts.events)} events, ` +
+      `${String(manifest.counts.ties)} ties; ` +
       (result.sample === undefined
         ? ""
-        : `вибірка банки ${String(result.sample.size)} місць, помилок ${String(result.sample.percent)}%.`),
+        : `bank sample ${String(result.sample.size)} places, errors ${String(result.sample.percent)}%.`),
   );
   for (const warning of result.warnings)
-    out.say(`! пропущено за --allow-weak-sample: ${describe(warning)}`);
+    out.say(`! let through by --allow-weak-sample: ${describe(warning)}`);
   for (const line of result.notices) out.say(`! ${line}`);
-  for (const line of unverified) out.say(`? не звірено: ${line}`);
+  for (const line of unverified) out.say(`? not checked: ${line}`);
   out.result({
     packed: true,
     file: target,

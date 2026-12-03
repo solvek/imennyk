@@ -30,13 +30,13 @@ async function login_(context: CommandContext): Promise<number> {
     store,
     startLoopback: io.startLoopback,
     openBrowser: async (url) => {
-      out.note(`Відкрийте в браузері: ${url}`);
+      out.note(`Open in the browser: ${url}`);
       if (browser) await io.openBrowser(url);
     },
     randomBytes: io.randomBytes,
     now: io.now,
   });
-  out.say(`Вхід виконано. Токен збережено в ${done.location}`);
+  out.say(`Logged in. The token is saved in ${done.location}`);
   out.result({
     logged_in: true,
     mcp: done.mcp,
@@ -54,7 +54,7 @@ async function revoke(context: CommandContext): Promise<{ revoked: boolean; why?
   try {
     const endpoints = await discover(credentials.mcp, context.io.fetch);
     if (endpoints.revocationEndpoint === undefined) {
-      return { revoked: false, why: "Предок не має адреси для відкликання" };
+      return { revoked: false, why: "Predok has no revocation address" };
     }
     await revokeRefreshToken(
       context.io.fetch,
@@ -66,7 +66,7 @@ async function revoke(context: CommandContext): Promise<{ revoked: boolean; why?
   } catch (error) {
     return {
       revoked: false,
-      why: error instanceof Error ? error.message : "не вдалося зв'язатися з Предком",
+      why: error instanceof Error ? error.message : "could not reach Predok",
     };
   }
 }
@@ -78,14 +78,16 @@ async function logout(context: CommandContext): Promise<number> {
     return { ...result, removed: await store.remove() };
   });
   if (!removed) {
-    out.say(`Входу не було: ${store.location} немає.`);
+    out.say(`There was no login: ${store.location} does not exist.`);
   } else if (revoked) {
-    out.say(`Вхід забуто: ${store.location} видалено, дозвіл на сервері Предка відкликано.`);
+    out.say(
+      `Login forgotten: ${store.location} removed, the grant on the server of Predok revoked.`,
+    );
   } else {
     out.say(
-      `Вхід забуто: ${store.location} видалено. ` +
-        (why === undefined ? "" : `Дозвіл на сервері не відкликано (${why}). `) +
-        "Дозвіл на сервері діятиме до кінця строку refresh-токена (зараз до 30 днів від останнього оновлення).",
+      `Login forgotten: ${store.location} removed. ` +
+        (why === undefined ? "" : `The grant on the server is not revoked (${why}). `) +
+        "The grant on the server stays valid until the refresh token expires (now up to 30 days from the last refresh).",
     );
   }
   out.result({
@@ -105,8 +107,8 @@ async function status(context: CommandContext): Promise<number> {
     const { mcp, access_expires_at: expires } = stored.credentials;
     const fresh = accessFresh(stored.credentials, io.now(), 0);
     out.say(
-      `Вхід виконано для ${mcp}. Токен доступу ${fresh ? `дійсний до ${expires}` : "прострочений"}` +
-        ` (оновиться сам за наступного звернення).`,
+      `Logged in to ${mcp}. The access token ${fresh ? `is valid until ${expires}` : "has expired"}` +
+        ` (it refreshes itself on the next call).`,
     );
     out.result({
       logged_in: true,
@@ -118,8 +120,8 @@ async function status(context: CommandContext): Promise<number> {
   } else {
     out.say(
       stored.kind === "invalid"
-        ? `Файл ${store.location} пошкоджено: увійдіть знову: \`imennyk login\``
-        : "Вхід у Предок не виконано: `imennyk login`",
+        ? `The file ${store.location} is damaged: log in again: \`imennyk login\``
+        : "Not logged in to Predok: `imennyk login`",
     );
     out.result({
       logged_in: false,

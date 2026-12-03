@@ -55,11 +55,11 @@ async function answer<T>(response: Response, schema: z.ZodType<T>, what: string)
     const reason = body.error ?? "refused";
     const current =
       reason === "consent_version" && typeof body.version === "string"
-        ? ` Чинна версія тексту згоди — ${body.version}: прочитайте його ще раз.`
+        ? ` The current version of the consent text is ${body.version}: read it again.`
         : "";
     throw new PredokError(
       "rejected",
-      `${body.message ?? `Предок не прийняв запит (HTTP ${String(response.status)})`}${current}`,
+      `${body.message ?? `Predok did not accept the request (HTTP ${String(response.status)})`}${current}`,
       {
         reason,
         status: response.status,
@@ -69,14 +69,14 @@ async function answer<T>(response: Response, schema: z.ZodType<T>, what: string)
   }
   throw new PredokError(
     "failed",
-    `${what}: Предок відповів HTTP ${String(response.status)}${body.message === undefined ? "" : `: ${body.message}`}`,
+    `${what}: Predok answered HTTP ${String(response.status)}${body.message === undefined ? "" : `: ${body.message}`}`,
   );
 }
 
 /** The consent text and what the server accepts. */
 export async function readConsent(client: PredokClient, lang: string): Promise<Consent> {
   const response = await client.publicRequest(`/consent?lang=${encodeURIComponent(lang)}`);
-  const body = await answer(response, ConsentResponse, "текст згоди");
+  const body = await answer(response, ConsentResponse, "consent text");
   return {
     version: body.version,
     text: body.text,
@@ -133,7 +133,7 @@ export async function openSubmission(
       consent: { version: request.consentVersion, accepted: true },
     },
   });
-  const opened = await answer(response, Opened, "створення внеску");
+  const opened = await answer(response, Opened, "opening the submission");
   return {
     id: opened.id,
     method: opened.upload.method,
@@ -161,7 +161,7 @@ export async function putFile(
   if (!response.ok) {
     throw new PredokError(
       "failed",
-      `сховище не прийняло файл (HTTP ${String(response.status)}): надішліть пакет знову`,
+      `the storage did not take the file (HTTP ${String(response.status)}): send the package again`,
     );
   }
 }
@@ -189,5 +189,5 @@ export async function completeSubmission(
       method: "POST",
     },
   );
-  return answer(response, Completed, "підтвердження внеску");
+  return answer(response, Completed, "completing the submission");
 }

@@ -66,7 +66,7 @@ async function run(
     },
     stderr: (text) => {
       stderr += text;
-      const url = /Відкрийте в браузері: (\S+)/.exec(stderr)?.[1];
+      const url = /Open in the browser: (\S+)/.exec(stderr)?.[1];
       if (url !== undefined && args.includes("--no-browser")) browse(url);
     },
     env: { HOME: home, XDG_CONFIG_HOME: config, IMENNYK_PREDOK_MCP: options.envMcp ?? predok.mcp },
@@ -127,10 +127,10 @@ describe("imennyk CLI", () => {
       logged_out: true,
       removed: true,
       revoked: false,
-      revoke_failed: "Предок не має адреси для відкликання",
+      revoke_failed: "Predok has no revocation address",
       credentials,
     });
-    expect(logout.stderr).toContain("refresh-токена");
+    expect(logout.stderr).toContain("until the refresh token expires");
 
     const after = await run(["status", "--json"]);
     expect(json(after.stdout)).toEqual({ logged_in: false, invalid: false, credentials });
@@ -149,8 +149,8 @@ describe("imennyk CLI", () => {
   it("prints human text without --json, opening the browser itself", async () => {
     const login = await run(["login"], { browse: true });
     expect(login.code).toBe(0);
-    expect(login.stdout).toContain("Вхід виконано");
-    expect((await run(["status"])).stdout).toContain(`Вхід виконано для ${predok.mcp}`);
+    expect(login.stdout).toContain("Logged in");
+    expect((await run(["status"])).stdout).toContain(`Logged in to ${predok.mcp}`);
   });
 
   it("exits with 1 and an error object when the person refuses", async () => {
@@ -160,7 +160,7 @@ describe("imennyk CLI", () => {
     expect(
       z.object({ error: z.literal("failed"), message: z.string() }).parse(json(login.stdout))
         .message,
-    ).toContain("доступ не надано");
+    ).toContain("access not granted");
   });
 
   it("has --help for every command, without the network", async () => {

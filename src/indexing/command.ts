@@ -309,7 +309,7 @@ function main(argv: readonly string[], io: IndexingIo): number {
       print(
         added.added
           ? `source ${String(added.source)} written (repository ${String(added.repository)})\n`
-          : `source ${String(added.source)} вже є в банці з тими самими полями\n`,
+          : `source ${String(added.source)} is already in the bank with the same fields\n`,
         added,
       );
       return 0;

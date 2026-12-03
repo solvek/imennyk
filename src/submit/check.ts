@@ -124,20 +124,20 @@ export function checkBank(
   };
 
   if (Buffer.from(header.subarray(0, 16)).toString("latin1") !== SQLITE_HEADER) {
-    add("format", "файл не схожий на базу SQLite");
+    add("format", "the file does not look like an SQLite database");
     return { facts: empty, problems, unverified };
   }
   if (header[18] === 2 || header[19] === 2) {
-    add("format", "знімок банки в режимі WAL: потрібен чистий знімок без файлів журналу");
+    add("format", "the bank is in WAL mode: a clean copy without journal files is needed");
   }
 
   if (accept === undefined) {
-    unverified.push("версія банки й розмір пакета: Предок не назвав, що приймає");
+    unverified.push("bank version and package size: Predok did not say what it accepts");
   } else if (!accept.bankVersions.includes(userVersion)) {
     add(
       "version",
-      `Предок поки приймає банки версій ${accept.bankVersions.join(", ")}, а ця має версію ${String(userVersion)}. ` +
-        "Іменник не знижує версію банки, тож надіслати її зараз не можна: дочекайтесь, поки Предок почне приймати цю версію.",
+      `Predok accepts banks of version ${accept.bankVersions.join(", ")} for now, and this one is version ${String(userVersion)}. ` +
+        "Imennyk does not downgrade a bank, so it cannot be sent now: wait until Predok accepts this version.",
     );
   }
 
@@ -147,7 +147,7 @@ export function checkBank(
   } catch {
     add(
       "version",
-      `банка має версію ${String(userVersion)}, якої цей Іменник не знає: оновіть Іменник`,
+      `the bank is version ${String(userVersion)}, which this Imennyk does not know: update Imennyk`,
     );
   }
   if (expected !== undefined) {
@@ -163,9 +163,9 @@ export function checkBank(
     if (extra.length > 0 || missing.length > 0) {
       add(
         "schema",
-        `схема не відповідає версії ${String(userVersion)}` +
-          (extra.length > 0 ? `; зайве: ${extra.join(", ")}` : "") +
-          (missing.length > 0 ? `; бракує: ${missing.join(", ")}` : ""),
+        `the schema does not match version ${String(userVersion)}` +
+          (extra.length > 0 ? `; extra: ${extra.join(", ")}` : "") +
+          (missing.length > 0 ? `; missing: ${missing.join(", ")}` : ""),
       );
     }
   }
@@ -180,17 +180,17 @@ export function checkBank(
     "pragma integrity_check",
   );
   if (integrity.length !== 1 || integrity[0]?.integrity_check !== "ok") {
-    add("content", "перевірка цілісності банки (integrity_check) не пройшла");
+    add("content", "the integrity check of the bank (integrity_check) failed");
   }
   if (db.prepare("pragma foreign_key_check").all().length > 0) {
-    add("content", "у банці є посилання в нікуди (foreign_key_check)");
+    add("content", "the bank has references to nothing (foreign_key_check)");
   }
 
   const kind = db.prepare("select value from meta where key = 'kind'").get();
   if (kind?.value === "familysearch-tree") {
     add(
       "content",
-      "це банка дерева FamilySearch: такі банки Предок не приймає, дерева надсилають як GEDCOM",
+      "this is the bank of a FamilySearch tree: Predok does not accept such banks, trees are sent as GEDCOM",
     );
   }
 
@@ -218,22 +218,22 @@ export function checkBank(
   const run = withData[0];
   let sample: SampleFacts | undefined;
   if (runs.length === 0) {
-    add("content", "у банці немає жодного прогону");
+    add("content", "the bank has no run");
   } else if (run === undefined) {
-    add("content", "жоден прогін не залишив у банці людини, події чи зв'язку");
+    add("content", "no run left a person, an event or a tie in the bank");
   } else {
     const sound: Measured[] = [];
     for (const r of withData) {
       const m = measure(r);
       if (m === undefined) {
-        add("quality", `прогін №${String(r.id)} залишив дані, а його вибірка не виміряна`);
+        add("quality", `run #${String(r.id)} left data, but its sample is not measured`);
       } else if (
         m.sample_errors > m.sample_size ||
         Math.abs(m.wer - errorPercent(m.sample_errors, m.sample_size)) >= 0.05
       ) {
         add(
           "quality",
-          `прогін №${String(m.id)}: частка помилок ${String(m.wer)}% не випливає з вибірки (${String(m.sample_errors)} з ${String(m.sample_size)})`,
+          `run #${String(m.id)}: the error rate ${String(m.wer)}% does not follow from the sample (${String(m.sample_errors)} of ${String(m.sample_size)})`,
         );
       } else {
         sound.push(m);
@@ -245,22 +245,22 @@ export function checkBank(
       sample = { size, errors, percent: errorPercent(errors, size) };
     }
     if (accept === undefined) {
-      unverified.push("поріг вибірки: Предок не назвав його");
+      unverified.push("sample threshold: Predok did not name it");
     } else if (sample !== undefined) {
       if (accept.minSample === undefined || accept.maxWer === undefined) {
-        unverified.push("поріг вибірки: Предок його поки не віддає");
+        unverified.push("sample threshold: Predok does not give it yet");
       }
       if (accept.minSample !== undefined && sample.size < accept.minSample) {
         add(
           "quality",
-          `вибірка замала: ${String(sample.size)} місць при мінімумі ${String(accept.minSample)}`,
+          `the sample is too small: ${String(sample.size)} places, the minimum is ${String(accept.minSample)}`,
           true,
         );
       }
       if (accept.maxWer !== undefined && sample.percent > accept.maxWer) {
         add(
           "quality",
-          `частка помилок ${String(sample.percent)}% (${String(sample.errors)} з ${String(sample.size)}) більша за поріг ${String(accept.maxWer)}%`,
+          `the error rate ${String(sample.percent)}% (${String(sample.errors)} of ${String(sample.size)}) is above the threshold ${String(accept.maxWer)}%`,
           true,
         );
       }
@@ -271,7 +271,7 @@ export function checkBank(
   if (orphans > 0) {
     add(
       "content",
-      `${String(orphans)} людей без події (person.event_id): кожна людина належить події`,
+      `${String(orphans)} persons without an event (person.event_id): every person belongs to an event`,
     );
   }
 
@@ -291,14 +291,14 @@ export function checkBank(
   if (badUrl.length > 0) {
     add(
       "content",
-      `${String(badUrl.length)} сканів із читанням не мають публічної адреси http(s): ${listNames(badUrl.map((s) => s.name))}`,
+      `${String(badUrl.length)} scans with a reading have no public http(s) address: ${listNames(badUrl.map((s) => s.name))}`,
     );
   }
   const noSource = scans.filter((scan) => scan.source_id === null);
   if (noSource.length > 0 && sources !== 1) {
     add(
       "content",
-      `${String(noSource.length)} сканів із читанням без джерела (scan.source_id), а джерел у банці не одне: ${listNames(noSource.map((s) => s.name))}`,
+      `${String(noSource.length)} scans with a reading have no source (scan.source_id), and the bank has more or fewer than one source: ${listNames(noSource.map((s) => s.name))}`,
     );
   }
 
@@ -312,7 +312,7 @@ export function checkBank(
     }),
     "select s.title, s.callno, r.abbr, r.name from source s left join repository r on r.id = s.repo_id order by s.id limit 1",
   )[0];
-  if (source === undefined) add("content", "у банці немає джерела (source)");
+  if (source === undefined) add("content", "the bank has no source (source)");
 
   const repository = source?.abbr ?? source?.name ?? undefined;
   const facts: BankFacts = {
@@ -352,9 +352,9 @@ const PRIVATE_V4 = /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./
  */
 export /** The warning for a case Predok already knows: what is already in it is not taken twice. */
 const KNOWN_SOURCE_NOTICE =
-  "справа цієї банки вже відома Предку: сторінки, які вже залито, вдруге не приймаються, " +
-  "тож записи на них (дочитані чи з новою розміткою) до Предка не потраплять. " +
-  "Які саме сторінки залито, Іменник не знає; внесок, де нових сканів немає, Предок відхилить як дубль.";
+  "Predok already knows the case of this bank: pages already loaded are not taken a second time, " +
+  "so records on them (read further or with new markup) will not reach Predok. " +
+  "Imennyk does not know which pages are loaded; a submission with no new scans Predok rejects as a duplicate.";
 
 /** Whether the case of the bank was taken from Predok (`indexing source <S…>`), not typed in. */
 export function hasKnownSource(db: DatabaseSync): boolean {

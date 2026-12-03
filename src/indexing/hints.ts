@@ -69,11 +69,11 @@ export function baseHints(base: BaseDictionary, kind?: NameKind): DictionaryHint
     }
   };
   if (kind === undefined || kind === "surname") {
-    for (const surname of base.surnames) add("surname", surname.form, surname.variants, "Предок");
+    for (const surname of base.surnames) add("surname", surname.form, surname.variants, "Predok");
   }
   if (kind === undefined) {
     for (const place of base.places) {
-      add("place", place.form, place.variants, `Предок ${place.id} ${place.type ?? ""}`.trim());
+      add("place", place.form, place.variants, `Predok ${place.id} ${place.type ?? ""}`.trim());
     }
   }
   return hints;
@@ -120,14 +120,14 @@ export function caseHints(
 }
 
 const KIND_TITLES: Readonly<Record<NameKind, string>> = {
-  given: "Імена",
-  patronymic: "По батькові",
-  surname: "Прізвища",
+  given: "Given names",
+  patronymic: "Patronymics",
+  surname: "Surnames",
 };
 
 /** The hints as text for the agent: the dictionary first, then every kind of name. */
 export function formatHints(hints: CaseHints): string {
-  const lines: string[] = [`# Словник справи (${String(hints.dictionary.length)})`];
+  const lines: string[] = [`# Case dictionary (${String(hints.dictionary.length)})`];
   for (const entry of hints.dictionary) {
     lines.push([entry.kind, entry.word, entry.canon ?? "", entry.note ?? ""].join("\t"));
   }
@@ -135,7 +135,7 @@ export function formatHints(hints: CaseHints): string {
     const names = hints.names.filter((name) => name.kind === kind);
     // A kind that was not asked for, or has nothing read yet, gets no empty section.
     if (names.length === 0) continue;
-    lines.push("", `# ${KIND_TITLES[kind]}, різних: ${String(names.length)}`);
+    lines.push("", `# ${KIND_TITLES[kind]}, distinct: ${String(names.length)}`);
     for (const name of names) lines.push(`${String(name.count)}\t${name.text}`);
   }
   return `${lines.join("\n")}\n`;

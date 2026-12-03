@@ -61,10 +61,10 @@ export async function registerClient(
     await response.body?.cancel();
     throw new PredokError(
       "failed",
-      `сервер входу не зареєстрував клієнта (HTTP ${String(response.status)})`,
+      `the login server did not register the client (HTTP ${String(response.status)})`,
     );
   }
-  return (await readJson(response, Registration, "реєстрація клієнта")).client_id;
+  return (await readJson(response, Registration, "client registration")).client_id;
 }
 
 export interface AuthorizationRequest {
@@ -148,7 +148,7 @@ export async function revokeRefreshToken(
   if (!response.ok) {
     throw new PredokError(
       "failed",
-      `сервер входу не відкликав дозвіл (HTTP ${String(response.status)})`,
+      `the login server did not revoke the grant (HTTP ${String(response.status)})`,
     );
   }
 }
@@ -164,17 +164,17 @@ async function tokenRequest(
     body: new URLSearchParams(form).toString(),
   });
   if (response.status === 400 || response.status === 401) {
-    const error = await readJson(response, ErrorResponse, "відмова сервера входу");
+    const error = await readJson(response, ErrorResponse, "refusal of the login server");
     throw new OAuthError(error.error, error.error_description);
   }
   if (!response.ok) {
     await response.body?.cancel();
     throw new PredokError(
       "failed",
-      `сервер входу не видав токен (HTTP ${String(response.status)})`,
+      `the login server did not issue a token (HTTP ${String(response.status)})`,
     );
   }
-  const tokens = await readJson(response, TokenResponse, "видача токена");
+  const tokens = await readJson(response, TokenResponse, "token issue");
   return {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,

@@ -2515,8 +2515,8 @@ function search(options, params) {
 function startupMessage(info) {
   const port = String(info.port);
   return [
-    `\u0413\u043E\u0440\u0442\u0430\u0447: http://127.0.0.1:${port}/`,
-    `\u0417 \u0456\u043D\u0448\u043E\u0457 \u043C\u0430\u0448\u0438\u043D\u0438: ssh -N -L ${port}:127.0.0.1:${port} ${info.ssh}`
+    `Gortach: http://127.0.0.1:${port}/`,
+    `From another machine: ssh -N -L ${port}:127.0.0.1:${port} ${info.ssh}`
   ].join("\n");
 }
 

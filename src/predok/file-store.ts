@@ -48,7 +48,7 @@ export function fileCredentialStore(path: string, options: FileStoreOptions = {}
         continue;
       }
       if (Date.now() - started > lockTimeoutMs) {
-        throw new PredokError("failed", `${lockPath} тримає інший процес Іменника`);
+        throw new PredokError("failed", `${lockPath} is held by another process of Imennyk`);
       }
       await sleep(25);
     }
@@ -85,7 +85,7 @@ export function fileCredentialStore(path: string, options: FileStoreOptions = {}
         await rm(temporary, { force: true });
         throw new PredokError(
           "failed",
-          `не вдалося записати ${path}: ${isCode(error, "EACCES") ? "немає прав" : "помилка запису"}`,
+          `could not write ${path}: ${isCode(error, "EACCES") ? "no permission" : "write error"}`,
         );
       }
     },

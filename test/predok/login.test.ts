@@ -89,7 +89,7 @@ describe("login", () => {
     const { path, store } = tempStore();
     const error = await failure(loginTo(predok, store));
     expect(error.exitCode).toBe(1);
-    expect(error.message).toContain("доступ не надано");
+    expect(error.message).toContain("access not granted");
     expect(existsSync(path)).toBe(false);
   });
 

@@ -9,7 +9,7 @@ export interface StartupInfo {
 export function startupMessage(info: StartupInfo): string {
   const port = String(info.port);
   return [
-    `Гортач: http://127.0.0.1:${port}/`,
-    `З іншої машини: ssh -N -L ${port}:127.0.0.1:${port} ${info.ssh}`,
+    `Gortach: http://127.0.0.1:${port}/`,
+    `From another machine: ssh -N -L ${port}:127.0.0.1:${port} ${info.ssh}`,
   ].join("\n");
 }

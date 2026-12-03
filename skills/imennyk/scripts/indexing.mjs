@@ -496,11 +496,11 @@ function baseHints(base, kind) {
     }
   };
   if (kind === void 0 || kind === "surname") {
-    for (const surname of base.surnames) add("surname", surname.form, surname.variants, "\u041F\u0440\u0435\u0434\u043E\u043A");
+    for (const surname of base.surnames) add("surname", surname.form, surname.variants, "Predok");
   }
   if (kind === void 0) {
     for (const place of base.places) {
-      add("place", place.form, place.variants, `\u041F\u0440\u0435\u0434\u043E\u043A ${place.id} ${place.type ?? ""}`.trim());
+      add("place", place.form, place.variants, `Predok ${place.id} ${place.type ?? ""}`.trim());
     }
   }
   return hints;
@@ -538,19 +538,19 @@ function caseHints(db, options = {}) {
   return { dictionary, names };
 }
 var KIND_TITLES = {
-  given: "\u0406\u043C\u0435\u043D\u0430",
-  patronymic: "\u041F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456",
-  surname: "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0430"
+  given: "Given names",
+  patronymic: "Patronymics",
+  surname: "Surnames"
 };
 function formatHints(hints) {
-  const lines = [`# \u0421\u043B\u043E\u0432\u043D\u0438\u043A \u0441\u043F\u0440\u0430\u0432\u0438 (${String(hints.dictionary.length)})`];
+  const lines = [`# Case dictionary (${String(hints.dictionary.length)})`];
   for (const entry of hints.dictionary) {
     lines.push([entry.kind, entry.word, entry.canon ?? "", entry.note ?? ""].join("	"));
   }
   for (const kind of NAME_KINDS) {
     const names = hints.names.filter((name) => name.kind === kind);
     if (names.length === 0) continue;
-    lines.push("", `# ${KIND_TITLES[kind]}, \u0440\u0456\u0437\u043D\u0438\u0445: ${String(names.length)}`);
+    lines.push("", `# ${KIND_TITLES[kind]}, distinct: ${String(names.length)}`);
     for (const name of names) lines.push(`${String(name.count)}	${name.text}`);
   }
   return `${lines.join("\n")}
@@ -2056,7 +2056,7 @@ function main(argv, io) {
       });
       print(
         added.added ? `source ${String(added.source)} written (repository ${String(added.repository)})
-` : `source ${String(added.source)} \u0432\u0436\u0435 \u0454 \u0432 \u0431\u0430\u043D\u0446\u0456 \u0437 \u0442\u0438\u043C\u0438 \u0441\u0430\u043C\u0438\u043C\u0438 \u043F\u043E\u043B\u044F\u043C\u0438
+` : `source ${String(added.source)} is already in the bank with the same fields
 `,
         added
       );

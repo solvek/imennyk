@@ -100,18 +100,18 @@ describe("formatHints", () => {
     const { db } = caseAfterFirstRun(["Кравчукъ", "Мельникъ", "Кравчукъ"]);
     expect(formatHints(caseHints(db))).toBe(
       [
-        "# Словник справи (2)",
+        "# Case dictionary (2)",
         "given\tВѣра\tВіра\tстара форма",
         "surname\tКравчукъ\tКравчук\t",
         "",
-        "# Імена, різних: 2",
+        "# Given names, distinct: 2",
         "2\tІван",
         "1\tМарія",
         "",
-        "# По батькові, різних: 1",
+        "# Patronymics, distinct: 1",
         "1\tПетровъ",
         "",
-        "# Прізвища, різних: 2",
+        "# Surnames, distinct: 2",
         "2\tКравчукъ",
         "1\tМельникъ",
         "",
@@ -120,7 +120,7 @@ describe("formatHints", () => {
   });
 
   it("prints only the dictionary header for a case that read nothing", () => {
-    expect(formatHints(caseHints(openCaseDb(":memory:")))).toBe("# Словник справи (0)\n");
+    expect(formatHints(caseHints(openCaseDb(":memory:")))).toBe("# Case dictionary (0)\n");
   });
 });
 

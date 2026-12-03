@@ -85,10 +85,11 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
 
   async function load(): Promise<Credentials> {
     const stored = await deps.store.read();
-    if (stored.kind === "none") throw loginRequired("вхід у Предок не виконано");
-    if (stored.kind === "invalid") throw loginRequired(`файл ${deps.store.location} пошкоджено`);
+    if (stored.kind === "none") throw loginRequired("not logged in to Predok");
+    if (stored.kind === "invalid")
+      throw loginRequired(`the file ${deps.store.location} is damaged`);
     if (deps.mcp !== undefined && deps.mcp !== stored.credentials.mcp) {
-      throw loginRequired(`вхід виконано для ${stored.credentials.mcp}, а не для ${deps.mcp}`);
+      throw loginRequired(`logged in to ${stored.credentials.mcp}, not to ${deps.mcp}`);
     }
     return stored.credentials;
   }
@@ -112,10 +113,10 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
         );
       } catch (error) {
         if (error instanceof OAuthError && error.error === "invalid_grant") {
-          throw loginRequired("Предок більше не приймає цей вхід");
+          throw loginRequired("Predok no longer accepts this login");
         }
         if (error instanceof OAuthError) {
-          throw new PredokError("failed", `Предок не оновив токен (${error.error})`);
+          throw new PredokError("failed", `Predok did not refresh the token (${error.error})`);
         }
         throw error;
       }
@@ -143,7 +144,7 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
     const second = await attempt(await refresh(credentials.refresh_token));
     if (second.status !== 401) return second;
     await second.body?.cancel();
-    throw loginRequired("Предок не приймає токен");
+    throw loginRequired("Predok does not accept the token");
   }
 
   async function rpc(method: string, params: unknown): Promise<unknown> {
@@ -164,12 +165,15 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
       await response.body?.cancel();
       throw new PredokError(
         "failed",
-        `MCP Предка відповів HTTP ${String(response.status)} на ${method}`,
+        `the MCP of Predok answered HTTP ${String(response.status)} to ${method}`,
       );
     }
     const answer = await readJson(response, RpcResponse, `MCP ${method}`);
     if ("error" in answer) {
-      throw new PredokError("failed", `MCP Предка відмовив у ${method}: ${answer.error.message}`);
+      throw new PredokError(
+        "failed",
+        `the MCP of Predok refused ${method}: ${answer.error.message}`,
+      );
     }
     return answer.result;
   }
@@ -194,7 +198,7 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
       for (let attempt = 0; ; attempt++) {
         const parsed = ToolCallResult.safeParse(await rpc("tools/call", { name, arguments: args }));
         if (!parsed.success) {
-          throw new PredokError("failed", `інструмент ${name}: несподівана відповідь`);
+          throw new PredokError("failed", `tool ${name}: unexpected answer`);
         }
         const result = parsed.data;
         const text = result.content.flatMap((block) =>
@@ -219,11 +223,11 @@ export function createPredokClient(deps: ClientDeps): PredokClient {
             await deps.sleep(deps.busyPauseMs ?? 3000);
             continue;
           }
-          throw new PredokError("failed", `інструмент ${name}: ${text.join("\n")}`);
+          throw new PredokError("failed", `tool ${name}: ${text.join("\n")}`);
         }
         const data = schema.safeParse(result.structuredContent);
         if (!data.success) {
-          throw new PredokError("failed", `інструмент ${name}: несподіваний structuredContent`);
+          throw new PredokError("failed", `tool ${name}: unexpected structuredContent`);
         }
         return { data: data.data, text };
       }

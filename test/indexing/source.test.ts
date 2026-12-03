@@ -92,7 +92,7 @@ describe("addSource", () => {
     const db = openCaseDb(path);
     const header = (): Uint8Array => new Uint8Array(readFileSync(path).subarray(0, 100));
     expect(checkBank(db, header(), undefined).problems.map((p) => p.message)).toContain(
-      "у банці немає джерела (source)",
+      "the bank has no source (source)",
     );
     const added = addSource(db, EMPTY_BASE, NEW_CASE);
     expect(added).toEqual({ source: 1, repository: 1, added: true });
@@ -112,7 +112,7 @@ describe("addSource", () => {
       },
     ]);
     expect(checkBank(db, header(), undefined).problems.map((p) => p.message)).not.toContain(
-      "у банці немає джерела (source)",
+      "the bank has no source (source)",
     );
     db.close();
   });
@@ -248,7 +248,7 @@ describe("indexing source-add", () => {
     expect(JSON.parse(out.join(""))).toEqual({ source: 1, repository: 1, added: true });
     out.length = 0;
     expect(run(args)).toBe(0);
-    expect(out.join("")).toContain("вже є");
+    expect(out.join("")).toContain("is already in the bank");
     expect(run(["source-add", caseDir, "--title", "x"])).toBe(1);
     expect(err.join("")).toMatch(/--repository/);
     const db = openCaseDb(join(caseDir, "case.sqlite"));

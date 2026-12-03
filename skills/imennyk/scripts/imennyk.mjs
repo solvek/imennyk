@@ -72,7 +72,7 @@ var EXIT_CODES = {
   points_refused: 4,
   rejected: 5
 };
-var LOGIN_AGAIN = "\u0443\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0437\u043D\u043E\u0432\u0443: `imennyk login`";
+var LOGIN_AGAIN = "log in again: `imennyk login`";
 var PredokError = class extends Error {
   name = "PredokError";
   code;
@@ -120,7 +120,7 @@ function fileCredentialStore(path, options = {}) {
         continue;
       }
       if (Date.now() - started > lockTimeoutMs) {
-        throw new PredokError("failed", `${lockPath} \u0442\u0440\u0438\u043C\u0430\u0454 \u0456\u043D\u0448\u0438\u0439 \u043F\u0440\u043E\u0446\u0435\u0441 \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430`);
+        throw new PredokError("failed", `${lockPath} is held by another process of Imennyk`);
       }
       await sleep(25);
     }
@@ -155,7 +155,7 @@ function fileCredentialStore(path, options = {}) {
         await rm(temporary, { force: true });
         throw new PredokError(
           "failed",
-          `\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0430\u043F\u0438\u0441\u0430\u0442\u0438 ${path}: ${isCode(error, "EACCES") ? "\u043D\u0435\u043C\u0430\u0454 \u043F\u0440\u0430\u0432" : "\u043F\u043E\u043C\u0438\u043B\u043A\u0430 \u0437\u0430\u043F\u0438\u0441\u0443"}`
+          `could not write ${path}: ${isCode(error, "EACCES") ? "no permission" : "write error"}`
         );
       }
     },
@@ -187,7 +187,7 @@ async function send(fetchFn, url, init) {
   try {
     return await fetchFn(url, { ...init, redirect: "error" });
   } catch {
-    throw new PredokError("failed", `\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437'\u0454\u0434\u043D\u0430\u0442\u0438\u0441\u044F \u0437 ${originOf(url)}`);
+    throw new PredokError("failed", `could not connect to ${originOf(url)}`);
   }
 }
 async function readJson(response, schema, what) {
@@ -195,14 +195,14 @@ async function readJson(response, schema, what) {
   try {
     body = await response.json();
   } catch {
-    throw new PredokError("failed", `${what}: \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u043D\u0435 JSON (HTTP ${String(response.status)})`);
+    throw new PredokError(
+      "failed",
+      `${what}: the answer is not JSON (HTTP ${String(response.status)})`
+    );
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    throw new PredokError(
-      "failed",
-      `${what}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C (HTTP ${String(response.status)})`
-    );
+    throw new PredokError("failed", `${what}: unexpected answer (HTTP ${String(response.status)})`);
   }
   return parsed.data;
 }
@@ -210,7 +210,7 @@ function originOf(url) {
   try {
     return new URL(url).origin;
   } catch {
-    return "\u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C";
+    return "the server";
   }
 }
 
@@ -240,29 +240,30 @@ async function discover(mcp, fetchFn) {
   if (probe.status !== 401 || metadataUrl === void 0) {
     throw new PredokError(
       "failed",
-      `${mcp} \u043D\u0435 \u0441\u0445\u043E\u0436\u0438\u0439 \u043D\u0430 MCP \u041F\u0440\u0435\u0434\u043A\u0430: \u043D\u0435\u043C\u0430\u0454 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456 401 \u0437 \u0430\u0434\u0440\u0435\u0441\u043E\u044E \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430 \u0440\u0435\u0441\u0443\u0440\u0441\u0443`
+      `${mcp} does not look like the MCP of Predok: no 401 answer with the address of the resource document`
     );
   }
   const resource = await readJson(
     await send(fetchFn, metadataUrl, { headers: { accept: "application/json" } }),
     ResourceDocument,
-    "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0440\u0435\u0441\u0443\u0440\u0441\u0443"
+    "resource document"
   );
   const [issuer] = resource.authorization_servers;
-  if (issuer === void 0) throw new PredokError("failed", "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0440\u0435\u0441\u0443\u0440\u0441\u0443 \u0431\u0435\u0437 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443");
+  if (issuer === void 0)
+    throw new PredokError("failed", "the resource document names no login server");
   const server = await readJson(
     await send(fetchFn, serverMetadataUrl(issuer), { headers: { accept: "application/json" } }),
     ServerDocument,
-    "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443"
+    "login server document"
   );
   if (trimSlash(server.issuer) !== trimSlash(issuer)) {
-    throw new PredokError("failed", "\u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0443");
+    throw new PredokError("failed", "the login server document belongs to another server");
   }
   if (!(server.code_challenge_methods_supported ?? []).includes("S256")) {
-    throw new PredokError("failed", "\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u043F\u0456\u0434\u0442\u0440\u0438\u043C\u0443\u0454 PKCE S256");
+    throw new PredokError("failed", "the login server does not support PKCE S256");
   }
   if (server.registration_endpoint === void 0) {
-    throw new PredokError("failed", "\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u043C\u0430\u0454 \u0430\u0434\u0440\u0435\u0441\u0438 \u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u0457 \u043A\u043B\u0456\u0454\u043D\u0442\u0430");
+    throw new PredokError("failed", "the login server has no client registration address");
   }
   return {
     mcp,
@@ -276,7 +277,7 @@ async function discover(mcp, fetchFn) {
 function submissionsUrl(mcp) {
   const url = new URL(mcp);
   if (!/\/mcp\/?$/.test(url.pathname)) {
-    throw new PredokError("failed", `\u0430\u0434\u0440\u0435\u0441\u0430 MCP ${mcp} \u043D\u0435 \u0437\u0430\u043A\u0456\u043D\u0447\u0443\u0454\u0442\u044C\u0441\u044F \u043D\u0430 /mcp`);
+    throw new PredokError("failed", `the MCP address ${mcp} does not end in /mcp`);
   }
   url.pathname = url.pathname.replace(/\/mcp\/?$/, "/submissions");
   url.search = "";
@@ -339,7 +340,7 @@ async function pullSnapshot(input) {
   const link = data.dictionary;
   if (link.kind !== kind || link.place.toUpperCase() !== place) {
     throw new SnapshotMismatch(
-      `\u041F\u0440\u0435\u0434\u043E\u043A \u0434\u0430\u0432 \u0437\u043D\u0456\u043C\u043E\u043A ${link.place} ${link.kind} \u0437\u0430\u043C\u0456\u0441\u0442\u044C ${place} ${kind}`
+      `Predok gave the snapshot ${link.place} ${link.kind} instead of ${place} ${kind}`
     );
   }
   const file = snapshotFile(place, kind, link.version);
@@ -348,16 +349,20 @@ async function pullSnapshot(input) {
     const bytes = await input.download(link.url);
     if (bytes.byteLength !== link.size) {
       throw new SnapshotMismatch(
-        `\u0440\u043E\u0437\u043C\u0456\u0440 \u0437\u043D\u0456\u043C\u043A\u0430 ${String(bytes.byteLength)} \u0437\u0430\u043C\u0456\u0441\u0442\u044C ${String(link.size)}: \u0444\u0430\u0439\u043B \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E`
+        `the snapshot is ${String(bytes.byteLength)} bytes instead of ${String(link.size)}: the file is not saved`
       );
     }
     const sum = createHash("sha256").update(bytes).digest("hex");
     if (sum !== link.sha256) {
-      throw new SnapshotMismatch("\u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C\u043D\u0430 \u0441\u0443\u043C\u0430 \u0437\u043D\u0456\u043C\u043A\u0430 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F: \u0444\u0430\u0439\u043B \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E");
+      throw new SnapshotMismatch(
+        "the checksum of the snapshot does not match: the file is not saved"
+      );
     }
     const snapshot2 = parseSnapshot(bytes);
     if (snapshot2.kind !== kind || snapshot2.place !== place || snapshot2.version !== link.version) {
-      throw new SnapshotMismatch("\u0437\u0430\u0433\u043E\u043B\u043E\u0432\u043E\u043A \u0437\u043D\u0456\u043C\u043A\u0430 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454 \u0437\u0430\u043F\u0438\u0442\u0443: \u0444\u0430\u0439\u043B \u043D\u0435 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E");
+      throw new SnapshotMismatch(
+        "the header of the snapshot does not match the request: the file is not saved"
+      );
     }
     store.write(file, bytes);
     status2 = "fetched";
@@ -470,10 +475,10 @@ async function registerClient(fetchFn, registrationEndpoint) {
     await response.body?.cancel();
     throw new PredokError(
       "failed",
-      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0437\u0430\u0440\u0435\u0454\u0441\u0442\u0440\u0443\u0432\u0430\u0432 \u043A\u043B\u0456\u0454\u043D\u0442\u0430 (HTTP ${String(response.status)})`
+      `the login server did not register the client (HTTP ${String(response.status)})`
     );
   }
-  return (await readJson(response, Registration, "\u0440\u0435\u0454\u0441\u0442\u0440\u0430\u0446\u0456\u044F \u043A\u043B\u0456\u0454\u043D\u0442\u0430")).client_id;
+  return (await readJson(response, Registration, "client registration")).client_id;
 }
 function authorizationUrl(endpoint, request) {
   const url = new URL(endpoint);
@@ -517,7 +522,7 @@ async function revokeRefreshToken(fetchFn, revocationEndpoint, refreshToken, cli
   if (!response.ok) {
     throw new PredokError(
       "failed",
-      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u0432 \u0434\u043E\u0437\u0432\u0456\u043B (HTTP ${String(response.status)})`
+      `the login server did not revoke the grant (HTTP ${String(response.status)})`
     );
   }
 }
@@ -528,17 +533,17 @@ async function tokenRequest(fetchFn, tokenEndpoint, form) {
     body: new URLSearchParams(form).toString()
   });
   if (response.status === 400 || response.status === 401) {
-    const error = await readJson(response, ErrorResponse, "\u0432\u0456\u0434\u043C\u043E\u0432\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0430 \u0432\u0445\u043E\u0434\u0443");
+    const error = await readJson(response, ErrorResponse, "refusal of the login server");
     throw new OAuthError(error.error, error.error_description);
   }
   if (!response.ok) {
     await response.body?.cancel();
     throw new PredokError(
       "failed",
-      `\u0441\u0435\u0440\u0432\u0435\u0440 \u0432\u0445\u043E\u0434\u0443 \u043D\u0435 \u0432\u0438\u0434\u0430\u0432 \u0442\u043E\u043A\u0435\u043D (HTTP ${String(response.status)})`
+      `the login server did not issue a token (HTTP ${String(response.status)})`
     );
   }
-  const tokens = await readJson(response, TokenResponse, "\u0432\u0438\u0434\u0430\u0447\u0430 \u0442\u043E\u043A\u0435\u043D\u0430");
+  const tokens = await readJson(response, TokenResponse, "token issue");
   return {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
@@ -573,10 +578,11 @@ function createPredokClient(deps) {
   let nextId = 1;
   async function load() {
     const stored = await deps.store.read();
-    if (stored.kind === "none") throw loginRequired("\u0432\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E");
-    if (stored.kind === "invalid") throw loginRequired(`\u0444\u0430\u0439\u043B ${deps.store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E`);
+    if (stored.kind === "none") throw loginRequired("not logged in to Predok");
+    if (stored.kind === "invalid")
+      throw loginRequired(`the file ${deps.store.location} is damaged`);
     if (deps.mcp !== void 0 && deps.mcp !== stored.credentials.mcp) {
-      throw loginRequired(`\u0432\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${stored.credentials.mcp}, \u0430 \u043D\u0435 \u0434\u043B\u044F ${deps.mcp}`);
+      throw loginRequired(`logged in to ${stored.credentials.mcp}, not to ${deps.mcp}`);
     }
     return stored.credentials;
   }
@@ -594,10 +600,10 @@ function createPredokClient(deps) {
         );
       } catch (error) {
         if (error instanceof OAuthError && error.error === "invalid_grant") {
-          throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u0431\u0456\u043B\u044C\u0448\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0446\u0435\u0439 \u0432\u0445\u0456\u0434");
+          throw loginRequired("Predok no longer accepts this login");
         }
         if (error instanceof OAuthError) {
-          throw new PredokError("failed", `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043E\u043D\u043E\u0432\u0438\u0432 \u0442\u043E\u043A\u0435\u043D (${error.error})`);
+          throw new PredokError("failed", `Predok did not refresh the token (${error.error})`);
         }
         throw error;
       }
@@ -621,7 +627,7 @@ function createPredokClient(deps) {
     const second = await attempt(await refresh(credentials.refresh_token));
     if (second.status !== 401) return second;
     await second.body?.cancel();
-    throw loginRequired("\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0442\u043E\u043A\u0435\u043D");
+    throw loginRequired("Predok does not accept the token");
   }
   async function rpc(method, params) {
     const id = nextId++;
@@ -641,12 +647,15 @@ function createPredokClient(deps) {
       await response.body?.cancel();
       throw new PredokError(
         "failed",
-        `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 HTTP ${String(response.status)} \u043D\u0430 ${method}`
+        `the MCP of Predok answered HTTP ${String(response.status)} to ${method}`
       );
     }
     const answer2 = await readJson(response, RpcResponse, `MCP ${method}`);
     if ("error" in answer2) {
-      throw new PredokError("failed", `MCP \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043C\u043E\u0432\u0438\u0432 \u0443 ${method}: ${answer2.error.message}`);
+      throw new PredokError(
+        "failed",
+        `the MCP of Predok refused ${method}: ${answer2.error.message}`
+      );
     }
     return answer2.result;
   }
@@ -668,7 +677,7 @@ function createPredokClient(deps) {
       for (let attempt = 0; ; attempt++) {
         const parsed = ToolCallResult.safeParse(await rpc("tools/call", { name, arguments: args }));
         if (!parsed.success) {
-          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0430 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C`);
+          throw new PredokError("failed", `tool ${name}: unexpected answer`);
         }
         const result = parsed.data;
         const text = result.content.flatMap(
@@ -693,11 +702,11 @@ function createPredokClient(deps) {
             await deps.sleep(deps.busyPauseMs ?? 3e3);
             continue;
           }
-          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: ${text.join("\n")}`);
+          throw new PredokError("failed", `tool ${name}: ${text.join("\n")}`);
         }
         const data = schema.safeParse(result.structuredContent);
         if (!data.success) {
-          throw new PredokError("failed", `\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442 ${name}: \u043D\u0435\u0441\u043F\u043E\u0434\u0456\u0432\u0430\u043D\u0438\u0439 structuredContent`);
+          throw new PredokError("failed", `tool ${name}: unexpected structuredContent`);
         }
         return { data: data.data, text };
       }
@@ -808,19 +817,19 @@ The snapshots are the base under the dictionary of the case: hints, reading and 
 and a word of the case overrides the same word of a snapshot.
 --json   one JSON object on stdout, the text on stderr`;
 var KIND_TITLES = {
-  surnames: "\u043F\u0440\u0456\u0437\u0432\u0438\u0449\u0430",
-  places: "\u043C\u0456\u0441\u0446\u044F",
-  sources: "\u0441\u043F\u0440\u0430\u0432\u0438"
+  surnames: "surnames",
+  places: "places",
+  sources: "cases"
 };
 var STATUS_TEXT = {
-  fetched: "\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043E",
-  kept: "\u0442\u0430 \u0441\u0430\u043C\u0430 \u0432\u0435\u0440\u0441\u0456\u044F \u0432\u0436\u0435 \u0454",
-  today: "\u0443\u0436\u0435 \u0432\u0437\u044F\u0442\u043E \u0441\u044C\u043E\u0433\u043E\u0434\u043D\u0456, \u041F\u0440\u0435\u0434\u043A\u0430 \u043D\u0435 \u043F\u0438\u0442\u0430\u043B\u0438"
+  fetched: "fetched",
+  kept: "the same version is already here",
+  today: "already taken today, Predok was not asked"
 };
 function caseFolder(context, arg) {
   const { io, values } = context;
   const location = localCase(arg, io.workspace(values.workspace), io.cwd);
-  if (!existsSync(location.dir)) throw new PredokError("failed", `\u043D\u0435\u043C\u0430\u0454 \u0441\u043F\u0440\u0430\u0432\u0438: ${location.dir}`);
+  if (!existsSync(location.dir)) throw new PredokError("failed", `no such case: ${location.dir}`);
   return location.dir;
 }
 async function pull(context, caseArg, placeArg) {
@@ -842,7 +851,7 @@ async function pull(context, caseArg, placeArg) {
     if (!response.ok) {
       throw new PredokError(
         "failed",
-        `\u0437\u043D\u0456\u043C\u043E\u043A \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0432\u0441\u044F: \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C ${String(response.status)}`
+        `the snapshot did not download: response ${String(response.status)}`
       );
     }
     return new Uint8Array(await response.arrayBuffer());
@@ -868,7 +877,7 @@ async function pull(context, caseArg, placeArg) {
     }
     const { entry } = result;
     out.say(
-      `${place} ${KIND_TITLES[kind]}: \u0432\u0435\u0440\u0441\u0456\u044F ${entry.version}, \u0437\u0430\u043F\u0438\u0441\u0456\u0432 ${String(entry.count)} \u2014 ${STATUS_TEXT[result.status]}`
+      `${place} ${KIND_TITLES[kind]}: version ${entry.version}, ${String(entry.count)} records \u2014 ${STATUS_TEXT[result.status]}`
     );
     pulled.push({
       place,
@@ -890,10 +899,10 @@ function list(context, caseArg) {
     const entry = index.pulls[key];
     return entry === void 0 ? [] : [entry];
   });
-  if (snapshots.length === 0) out.say("\u0423 \u0441\u043F\u0440\u0430\u0432\u0456 \u043D\u0435\u043C\u0430\u0454 \u0437\u043D\u0456\u043C\u043A\u0456\u0432 \u0441\u043B\u043E\u0432\u043D\u0438\u043A\u0456\u0432 \u041F\u0440\u0435\u0434\u043A\u0430.");
+  if (snapshots.length === 0) out.say("The case has no dictionary snapshots of Predok.");
   for (const entry of snapshots) {
     out.say(
-      `${entry.place} ${KIND_TITLES[entry.kind]}: \u0432\u0435\u0440\u0441\u0456\u044F ${entry.version}, \u0437\u0430\u043F\u0438\u0441\u0456\u0432 ${String(entry.count)}, \u0432\u0437\u044F\u0442\u043E ${entry.pulled_on}`
+      `${entry.place} ${KIND_TITLES[entry.kind]}: version ${entry.version}, ${String(entry.count)} records, taken ${entry.pulled_on}`
     );
   }
   out.result({
@@ -981,18 +990,18 @@ function checkBank(db, header, accept) {
     sample: void 0
   };
   if (Buffer.from(header.subarray(0, 16)).toString("latin1") !== SQLITE_HEADER) {
-    add("format", "\u0444\u0430\u0439\u043B \u043D\u0435 \u0441\u0445\u043E\u0436\u0438\u0439 \u043D\u0430 \u0431\u0430\u0437\u0443 SQLite");
+    add("format", "the file does not look like an SQLite database");
     return { facts: empty, problems, unverified };
   }
   if (header[18] === 2 || header[19] === 2) {
-    add("format", "\u0437\u043D\u0456\u043C\u043E\u043A \u0431\u0430\u043D\u043A\u0438 \u0432 \u0440\u0435\u0436\u0438\u043C\u0456 WAL: \u043F\u043E\u0442\u0440\u0456\u0431\u0435\u043D \u0447\u0438\u0441\u0442\u0438\u0439 \u0437\u043D\u0456\u043C\u043E\u043A \u0431\u0435\u0437 \u0444\u0430\u0439\u043B\u0456\u0432 \u0436\u0443\u0440\u043D\u0430\u043B\u0443");
+    add("format", "the bank is in WAL mode: a clean copy without journal files is needed");
   }
   if (accept === void 0) {
-    unverified.push("\u0432\u0435\u0440\u0441\u0456\u044F \u0431\u0430\u043D\u043A\u0438 \u0439 \u0440\u043E\u0437\u043C\u0456\u0440 \u043F\u0430\u043A\u0435\u0442\u0430: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432, \u0449\u043E \u043F\u0440\u0438\u0439\u043C\u0430\u0454");
+    unverified.push("bank version and package size: Predok did not say what it accepts");
   } else if (!accept.bankVersions.includes(userVersion)) {
     add(
       "version",
-      `\u041F\u0440\u0435\u0434\u043E\u043A \u043F\u043E\u043A\u0438 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438 \u0432\u0435\u0440\u0441\u0456\u0439 ${accept.bankVersions.join(", ")}, \u0430 \u0446\u044F \u043C\u0430\u0454 \u0432\u0435\u0440\u0441\u0456\u044E ${String(userVersion)}. \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0438\u0436\u0443\u0454 \u0432\u0435\u0440\u0441\u0456\u044E \u0431\u0430\u043D\u043A\u0438, \u0442\u043E\u0436 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0457\u0457 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430: \u0434\u043E\u0447\u0435\u043A\u0430\u0439\u0442\u0435\u0441\u044C, \u043F\u043E\u043A\u0438 \u041F\u0440\u0435\u0434\u043E\u043A \u043F\u043E\u0447\u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0442\u0438 \u0446\u044E \u0432\u0435\u0440\u0441\u0456\u044E.`
+      `Predok accepts banks of version ${accept.bankVersions.join(", ")} for now, and this one is version ${String(userVersion)}. Imennyk does not downgrade a bank, so it cannot be sent now: wait until Predok accepts this version.`
     );
   }
   let expected;
@@ -1001,7 +1010,7 @@ function checkBank(db, header, accept) {
   } catch {
     add(
       "version",
-      `\u0431\u0430\u043D\u043A\u0430 \u043C\u0430\u0454 \u0432\u0435\u0440\u0441\u0456\u044E ${String(userVersion)}, \u044F\u043A\u043E\u0457 \u0446\u0435\u0439 \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0430\u0454: \u043E\u043D\u043E\u0432\u0456\u0442\u044C \u0406\u043C\u0435\u043D\u043D\u0438\u043A`
+      `the bank is version ${String(userVersion)}, which this Imennyk does not know: update Imennyk`
     );
   }
   if (expected !== void 0) {
@@ -1015,7 +1024,7 @@ function checkBank(db, header, accept) {
     if (extra.length > 0 || missing.length > 0) {
       add(
         "schema",
-        `\u0441\u0445\u0435\u043C\u0430 \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0430\u0454 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(userVersion)}` + (extra.length > 0 ? `; \u0437\u0430\u0439\u0432\u0435: ${extra.join(", ")}` : "") + (missing.length > 0 ? `; \u0431\u0440\u0430\u043A\u0443\u0454: ${missing.join(", ")}` : "")
+        `the schema does not match version ${String(userVersion)}` + (extra.length > 0 ? `; extra: ${extra.join(", ")}` : "") + (missing.length > 0 ? `; missing: ${missing.join(", ")}` : "")
       );
     }
   }
@@ -1028,16 +1037,16 @@ function checkBank(db, header, accept) {
     "pragma integrity_check"
   );
   if (integrity.length !== 1 || integrity[0]?.integrity_check !== "ok") {
-    add("content", "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 \u0446\u0456\u043B\u0456\u0441\u043D\u043E\u0441\u0442\u0456 \u0431\u0430\u043D\u043A\u0438 (integrity_check) \u043D\u0435 \u043F\u0440\u043E\u0439\u0448\u043B\u0430");
+    add("content", "the integrity check of the bank (integrity_check) failed");
   }
   if (db.prepare("pragma foreign_key_check").all().length > 0) {
-    add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u0454 \u043F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u0432 \u043D\u0456\u043A\u0443\u0434\u0438 (foreign_key_check)");
+    add("content", "the bank has references to nothing (foreign_key_check)");
   }
   const kind = db.prepare("select value from meta where key = 'kind'").get();
   if (kind?.value === "familysearch-tree") {
     add(
       "content",
-      "\u0446\u0435 \u0431\u0430\u043D\u043A\u0430 \u0434\u0435\u0440\u0435\u0432\u0430 FamilySearch: \u0442\u0430\u043A\u0456 \u0431\u0430\u043D\u043A\u0438 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454, \u0434\u0435\u0440\u0435\u0432\u0430 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u044E\u0442\u044C \u044F\u043A GEDCOM"
+      "this is the bank of a FamilySearch tree: Predok does not accept such banks, trees are sent as GEDCOM"
     );
   }
   const runs = selectRows(
@@ -1059,19 +1068,19 @@ function checkBank(db, header, accept) {
   const run5 = withData[0];
   let sample;
   if (runs.length === 0) {
-    add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0436\u043E\u0434\u043D\u043E\u0433\u043E \u043F\u0440\u043E\u0433\u043E\u043D\u0443");
+    add("content", "the bank has no run");
   } else if (run5 === void 0) {
-    add("content", "\u0436\u043E\u0434\u0435\u043D \u043F\u0440\u043E\u0433\u0456\u043D \u043D\u0435 \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0443 \u0431\u0430\u043D\u0446\u0456 \u043B\u044E\u0434\u0438\u043D\u0438, \u043F\u043E\u0434\u0456\u0457 \u0447\u0438 \u0437\u0432'\u044F\u0437\u043A\u0443");
+    add("content", "no run left a person, an event or a tie in the bank");
   } else {
     const sound = [];
     for (const r of withData) {
       const m = measure(r);
       if (m === void 0) {
-        add("quality", `\u043F\u0440\u043E\u0433\u0456\u043D \u2116${String(r.id)} \u0437\u0430\u043B\u0438\u0448\u0438\u0432 \u0434\u0430\u043D\u0456, \u0430 \u0439\u043E\u0433\u043E \u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u043D\u0435 \u0432\u0438\u043C\u0456\u0440\u044F\u043D\u0430`);
+        add("quality", `run #${String(r.id)} left data, but its sample is not measured`);
       } else if (m.sample_errors > m.sample_size || Math.abs(m.wer - errorPercent(m.sample_errors, m.sample_size)) >= 0.05) {
         add(
           "quality",
-          `\u043F\u0440\u043E\u0433\u0456\u043D \u2116${String(m.id)}: \u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(m.wer)}% \u043D\u0435 \u0432\u0438\u043F\u043B\u0438\u0432\u0430\u0454 \u0437 \u0432\u0438\u0431\u0456\u0440\u043A\u0438 (${String(m.sample_errors)} \u0437 ${String(m.sample_size)})`
+          `run #${String(m.id)}: the error rate ${String(m.wer)}% does not follow from the sample (${String(m.sample_errors)} of ${String(m.sample_size)})`
         );
       } else {
         sound.push(m);
@@ -1083,22 +1092,22 @@ function checkBank(db, header, accept) {
       sample = { size, errors, percent: errorPercent(errors, size) };
     }
     if (accept === void 0) {
-      unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043D\u0430\u0437\u0432\u0430\u0432 \u0439\u043E\u0433\u043E");
+      unverified.push("sample threshold: Predok did not name it");
     } else if (sample !== void 0) {
       if (accept.minSample === void 0 || accept.maxWer === void 0) {
-        unverified.push("\u043F\u043E\u0440\u0456\u0433 \u0432\u0438\u0431\u0456\u0440\u043A\u0438: \u041F\u0440\u0435\u0434\u043E\u043A \u0439\u043E\u0433\u043E \u043F\u043E\u043A\u0438 \u043D\u0435 \u0432\u0456\u0434\u0434\u0430\u0454");
+        unverified.push("sample threshold: Predok does not give it yet");
       }
       if (accept.minSample !== void 0 && sample.size < accept.minSample) {
         add(
           "quality",
-          `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0437\u0430\u043C\u0430\u043B\u0430: ${String(sample.size)} \u043C\u0456\u0441\u0446\u044C \u043F\u0440\u0438 \u043C\u0456\u043D\u0456\u043C\u0443\u043C\u0456 ${String(accept.minSample)}`,
+          `the sample is too small: ${String(sample.size)} places, the minimum is ${String(accept.minSample)}`,
           true
         );
       }
       if (accept.maxWer !== void 0 && sample.percent > accept.maxWer) {
         add(
           "quality",
-          `\u0447\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(sample.percent)}% (${String(sample.errors)} \u0437 ${String(sample.size)}) \u0431\u0456\u043B\u044C\u0448\u0430 \u0437\u0430 \u043F\u043E\u0440\u0456\u0433 ${String(accept.maxWer)}%`,
+          `the error rate ${String(sample.percent)}% (${String(sample.errors)} of ${String(sample.size)}) is above the threshold ${String(accept.maxWer)}%`,
           true
         );
       }
@@ -1108,7 +1117,7 @@ function checkBank(db, header, accept) {
   if (orphans > 0) {
     add(
       "content",
-      `${String(orphans)} \u043B\u044E\u0434\u0435\u0439 \u0431\u0435\u0437 \u043F\u043E\u0434\u0456\u0457 (person.event_id): \u043A\u043E\u0436\u043D\u0430 \u043B\u044E\u0434\u0438\u043D\u0430 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u043F\u043E\u0434\u0456\u0457`
+      `${String(orphans)} persons without an event (person.event_id): every person belongs to an event`
     );
   }
   const readTables = READING_TABLES.filter(
@@ -1126,14 +1135,14 @@ function checkBank(db, header, accept) {
   if (badUrl.length > 0) {
     add(
       "content",
-      `${String(badUrl.length)} \u0441\u043A\u0430\u043D\u0456\u0432 \u0456\u0437 \u0447\u0438\u0442\u0430\u043D\u043D\u044F\u043C \u043D\u0435 \u043C\u0430\u044E\u0442\u044C \u043F\u0443\u0431\u043B\u0456\u0447\u043D\u043E\u0457 \u0430\u0434\u0440\u0435\u0441\u0438 http(s): ${listNames(badUrl.map((s) => s.name))}`
+      `${String(badUrl.length)} scans with a reading have no public http(s) address: ${listNames(badUrl.map((s) => s.name))}`
     );
   }
   const noSource = scans.filter((scan) => scan.source_id === null);
   if (noSource.length > 0 && sources !== 1) {
     add(
       "content",
-      `${String(noSource.length)} \u0441\u043A\u0430\u043D\u0456\u0432 \u0456\u0437 \u0447\u0438\u0442\u0430\u043D\u043D\u044F\u043C \u0431\u0435\u0437 \u0434\u0436\u0435\u0440\u0435\u043B\u0430 (scan.source_id), \u0430 \u0434\u0436\u0435\u0440\u0435\u043B \u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435 \u043E\u0434\u043D\u0435: ${listNames(noSource.map((s) => s.name))}`
+      `${String(noSource.length)} scans with a reading have no source (scan.source_id), and the bank has more or fewer than one source: ${listNames(noSource.map((s) => s.name))}`
     );
   }
   const source = selectRows(
@@ -1146,7 +1155,7 @@ function checkBank(db, header, accept) {
     }),
     "select s.title, s.callno, r.abbr, r.name from source s left join repository r on r.id = s.repo_id order by s.id limit 1"
   )[0];
-  if (source === void 0) add("content", "\u0443 \u0431\u0430\u043D\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0434\u0436\u0435\u0440\u0435\u043B\u0430 (source)");
+  if (source === void 0) add("content", "the bank has no source (source)");
   const repository = source?.abbr ?? source?.name ?? void 0;
   const facts = {
     userVersion,
@@ -1174,7 +1183,7 @@ function checkBank(db, header, accept) {
   return { facts, problems, unverified };
 }
 var PRIVATE_V4 = /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./u;
-var KNOWN_SOURCE_NOTICE = "\u0441\u043F\u0440\u0430\u0432\u0430 \u0446\u0456\u0454\u0457 \u0431\u0430\u043D\u043A\u0438 \u0432\u0436\u0435 \u0432\u0456\u0434\u043E\u043C\u0430 \u041F\u0440\u0435\u0434\u043A\u0443: \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0438, \u044F\u043A\u0456 \u0432\u0436\u0435 \u0437\u0430\u043B\u0438\u0442\u043E, \u0432\u0434\u0440\u0443\u0433\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u044E\u0442\u044C\u0441\u044F, \u0442\u043E\u0436 \u0437\u0430\u043F\u0438\u0441\u0438 \u043D\u0430 \u043D\u0438\u0445 (\u0434\u043E\u0447\u0438\u0442\u0430\u043D\u0456 \u0447\u0438 \u0437 \u043D\u043E\u0432\u043E\u044E \u0440\u043E\u0437\u043C\u0456\u0442\u043A\u043E\u044E) \u0434\u043E \u041F\u0440\u0435\u0434\u043A\u0430 \u043D\u0435 \u043F\u043E\u0442\u0440\u0430\u043F\u043B\u044F\u0442\u044C. \u042F\u043A\u0456 \u0441\u0430\u043C\u0435 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0438 \u0437\u0430\u043B\u0438\u0442\u043E, \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0430\u0454; \u0432\u043D\u0435\u0441\u043E\u043A, \u0434\u0435 \u043D\u043E\u0432\u0438\u0445 \u0441\u043A\u0430\u043D\u0456\u0432 \u043D\u0435\u043C\u0430\u0454, \u041F\u0440\u0435\u0434\u043E\u043A \u0432\u0456\u0434\u0445\u0438\u043B\u0438\u0442\u044C \u044F\u043A \u0434\u0443\u0431\u043B\u044C.";
+var KNOWN_SOURCE_NOTICE = "Predok already knows the case of this bank: pages already loaded are not taken a second time, so records on them (read further or with new markup) will not reach Predok. Imennyk does not know which pages are loaded; a submission with no new scans Predok rejects as a duplicate.";
 function hasKnownSource(db) {
   return hasTable(db, "ddb_map") && count(db, "select count(*) as n from ddb_map where kind = 'source'") > 0;
 }
@@ -1299,22 +1308,22 @@ function writeZip(files, at) {
 }
 function readZip(bytes, limits) {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (buffer.length < 22) throw new ZipError("\u043D\u0435 \u0430\u0440\u0445\u0456\u0432 zip: \u0437\u0430\u043C\u0430\u043B\u0438\u0439 \u0444\u0430\u0439\u043B");
+  if (buffer.length < 22) throw new ZipError("not a zip archive: the file is too small");
   const endAt = buffer.length - 22;
   if (buffer.readUInt32LE(endAt) !== END) {
-    throw new ZipError("\u043D\u0435 \u0430\u0440\u0445\u0456\u0432 zip: \u043D\u0435\u043C\u0430\u0454 \u0437\u0430\u043F\u0438\u0441\u0443 \u043A\u0456\u043D\u0446\u044F \u0431\u0435\u0437 \u043A\u043E\u043C\u0435\u043D\u0442\u0430\u0440\u044F");
+    throw new ZipError("not a zip archive: no end record without a comment");
   }
   const disk = buffer.readUInt16LE(endAt + 4);
   const directoryDisk = buffer.readUInt16LE(endAt + 6);
   const count2 = buffer.readUInt16LE(endAt + 10);
   if (disk !== 0 || directoryDisk !== 0 || buffer.readUInt16LE(endAt + 8) !== count2) {
-    throw new ZipError("\u0430\u0440\u0445\u0456\u0432 \u0443 \u043A\u0456\u043B\u044C\u043A\u043E\u0445 \u0442\u043E\u043C\u0430\u0445 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454\u0442\u044C\u0441\u044F");
+    throw new ZipError("a multi-volume archive is not accepted");
   }
   let cursor = buffer.readUInt32LE(endAt + 16);
   const files = [];
   for (let i = 0; i < count2; i++) {
     if (cursor + 46 > endAt || buffer.readUInt32LE(cursor) !== CENTRAL) {
-      throw new ZipError("\u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0430\u0440\u0445\u0456\u0432\u0443");
+      throw new ZipError("the directory of the archive is damaged");
     }
     const flags = buffer.readUInt16LE(cursor + 8);
     const method = buffer.readUInt16LE(cursor + 10);
@@ -1327,19 +1336,19 @@ function readZip(bytes, limits) {
     const local = buffer.readUInt32LE(cursor + 42);
     const name = buffer.toString("utf8", cursor + 46, cursor + 46 + nameLength);
     cursor += 46 + nameLength + extraLength + commentLength;
-    if ((flags & 1) !== 0) throw new ZipError(`\xAB${name}\xBB \u0437\u0430\u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u043E`);
+    if ((flags & 1) !== 0) throw new ZipError(`"${name}" is encrypted`);
     if (packedSize === 4294967295 || size === 4294967295 || local === 4294967295) {
-      throw new ZipError("ZIP64 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454\u0442\u044C\u0441\u044F");
+      throw new ZipError("ZIP64 is not accepted");
     }
     if (name === "" || /[\\/]/u.test(name) || name.includes("..")) {
-      throw new ZipError(`\u043D\u0435\u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0435 \u0456\u043C'\u044F \u0437\u0430\u043F\u0438\u0441\u0443: \xAB${name}\xBB`);
+      throw new ZipError(`a forbidden entry name: "${name}"`);
     }
-    if (size > limits.maxFileBytes) throw new ZipError(`\xAB${name}\xBB \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439 \u043F\u0456\u0441\u043B\u044F \u0440\u043E\u0437\u043F\u0430\u043A\u0443\u0432\u0430\u043D\u043D\u044F`);
+    if (size > limits.maxFileBytes) throw new ZipError(`"${name}" is too large when unpacked`);
     if (local + 30 > endAt || buffer.readUInt32LE(local) !== LOCAL) {
-      throw new ZipError(`\u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \xAB${name}\xBB`);
+      throw new ZipError(`the entry "${name}" is damaged`);
     }
     const dataAt = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-    if (dataAt + packedSize > endAt) throw new ZipError(`\u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u0438\u0439 \u0437\u0430\u043F\u0438\u0441 \xAB${name}\xBB`);
+    if (dataAt + packedSize > endAt) throw new ZipError(`the entry "${name}" is damaged`);
     const body = buffer.subarray(dataAt, dataAt + packedSize);
     let data;
     if (method === 0) {
@@ -1348,13 +1357,14 @@ function readZip(bytes, limits) {
       try {
         data = inflateRawSync(body, { maxOutputLength: Math.max(size, 1) });
       } catch {
-        throw new ZipError(`\xAB${name}\xBB \u043D\u0435 \u0440\u043E\u0437\u043F\u0430\u043A\u043E\u0432\u0443\u0454\u0442\u044C\u0441\u044F \u0434\u043E \u0437\u0430\u044F\u0432\u043B\u0435\u043D\u043E\u0433\u043E \u0440\u043E\u0437\u043C\u0456\u0440\u0443`);
+        throw new ZipError(`"${name}" does not unpack to the declared size`);
       }
     } else {
-      throw new ZipError(`\xAB${name}\xBB: \u0441\u043F\u043E\u0441\u0456\u0431 \u0441\u0442\u0438\u0441\u043D\u0435\u043D\u043D\u044F ${String(method)} \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454\u0442\u044C\u0441\u044F`);
+      throw new ZipError(`"${name}": compression method ${String(method)} is not accepted`);
     }
-    if (data.length !== size) throw new ZipError(`\xAB${name}\xBB: \u0440\u043E\u0437\u043C\u0456\u0440 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0456\u0437 \u0437\u0430\u044F\u0432\u043B\u0435\u043D\u0438\u043C`);
-    if (crc32(data) !== crc) throw new ZipError(`\xAB${name}\xBB: \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C\u043D\u0430 \u0441\u0443\u043C\u0430 \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F`);
+    if (data.length !== size)
+      throw new ZipError(`"${name}": the size does not match the declared one`);
+    if (crc32(data) !== crc) throw new ZipError(`"${name}": the checksum does not match`);
     files.push({ name, data: new Uint8Array(data) });
   }
   return files;
@@ -1395,7 +1405,7 @@ function packBank(input) {
     if (input.accept?.maxUnpackedBytes !== void 0 && bytes.length > input.accept.maxUnpackedBytes) {
       problems.push({
         code: "format",
-        message: `\u0431\u0430\u043D\u043A\u0430 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0430: ${String(bytes.length)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(input.accept.maxUnpackedBytes)}`
+        message: `the bank is too large: ${String(bytes.length)} bytes, the limit is ${String(input.accept.maxUnpackedBytes)}`
       });
     }
     const blocking = problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
@@ -1448,7 +1458,7 @@ function packBank(input) {
         problems: [
           {
             code: "format",
-            message: `\u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439: ${String(zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(input.accept.maxBytes)}`
+            message: `the package is too large: ${String(zip.length)} bytes, the limit is ${String(input.accept.maxBytes)}`
           }
         ],
         unverified: check.unverified,
@@ -1500,10 +1510,10 @@ async function answer(response, schema, what) {
   }
   if (REFUSED.has(response.status)) {
     const reason = body.error ?? "refused";
-    const current = reason === "consent_version" && typeof body.version === "string" ? ` \u0427\u0438\u043D\u043D\u0430 \u0432\u0435\u0440\u0441\u0456\u044F \u0442\u0435\u043A\u0441\u0442\u0443 \u0437\u0433\u043E\u0434\u0438 \u2014 ${body.version}: \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439\u0442\u0435 \u0439\u043E\u0433\u043E \u0449\u0435 \u0440\u0430\u0437.` : "";
+    const current = reason === "consent_version" && typeof body.version === "string" ? ` The current version of the consent text is ${body.version}: read it again.` : "";
     throw new PredokError(
       "rejected",
-      `${body.message ?? `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u0432 \u0437\u0430\u043F\u0438\u0442 (HTTP ${String(response.status)})`}${current}`,
+      `${body.message ?? `Predok did not accept the request (HTTP ${String(response.status)})`}${current}`,
       {
         reason,
         status: response.status,
@@ -1513,12 +1523,12 @@ async function answer(response, schema, what) {
   }
   throw new PredokError(
     "failed",
-    `${what}: \u041F\u0440\u0435\u0434\u043E\u043A \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432 HTTP ${String(response.status)}${body.message === void 0 ? "" : `: ${body.message}`}`
+    `${what}: Predok answered HTTP ${String(response.status)}${body.message === void 0 ? "" : `: ${body.message}`}`
   );
 }
 async function readConsent(client, lang) {
   const response = await client.publicRequest(`/consent?lang=${encodeURIComponent(lang)}`);
-  const body = await answer(response, ConsentResponse, "\u0442\u0435\u043A\u0441\u0442 \u0437\u0433\u043E\u0434\u0438");
+  const body = await answer(response, ConsentResponse, "consent text");
   return {
     version: body.version,
     text: body.text,
@@ -1555,7 +1565,7 @@ async function openSubmission(client, request) {
       consent: { version: request.consentVersion, accepted: true }
     }
   });
-  const opened = await answer(response, Opened, "\u0441\u0442\u0432\u043E\u0440\u0435\u043D\u043D\u044F \u0432\u043D\u0435\u0441\u043A\u0443");
+  const opened = await answer(response, Opened, "opening the submission");
   return {
     id: opened.id,
     method: opened.upload.method,
@@ -1573,7 +1583,7 @@ async function putFile(fetchFn, ticket, bytes) {
   if (!response.ok) {
     throw new PredokError(
       "failed",
-      `\u0441\u0445\u043E\u0432\u0438\u0449\u0435 \u043D\u0435 \u043F\u0440\u0438\u0439\u043D\u044F\u043B\u043E \u0444\u0430\u0439\u043B (HTTP ${String(response.status)}): \u043D\u0430\u0434\u0456\u0448\u043B\u0456\u0442\u044C \u043F\u0430\u043A\u0435\u0442 \u0437\u043D\u043E\u0432\u0443`
+      `the storage did not take the file (HTTP ${String(response.status)}): send the package again`
     );
   }
 }
@@ -1592,7 +1602,7 @@ async function completeSubmission(client, id, lang) {
       method: "POST"
     }
   );
-  return answer(response, Completed, "\u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0432\u043D\u0435\u0441\u043A\u0443");
+  return answer(response, Completed, "completing the submission");
 }
 
 // src/predok/commands/pack.ts
@@ -1613,13 +1623,13 @@ anyway unless the threshold changes). A version of the bank Predok does not acce
 --json       one JSON object on stdout, the text on stderr`;
 async function acceptFromServer(context) {
   if (context.values.offline === true)
-    return { accept: void 0, why: "\u0437\u0430\u043F\u0438\u0442 \u0434\u043E \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0438\u043C\u043A\u043D\u0435\u043D\u043E (--offline)" };
+    return { accept: void 0, why: "asking Predok is off (--offline)" };
   try {
     const consent = await readConsent(context.client(), "uk");
     return { accept: consent.accept, why: void 0 };
   } catch (error) {
     if (!(error instanceof PredokError)) throw error;
-    return { accept: void 0, why: `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0432: ${error.message}` };
+    return { accept: void 0, why: `Predok did not answer: ${error.message}` };
   }
 }
 function describe(problem) {
@@ -1632,11 +1642,14 @@ async function run2(context) {
   const workspace = io.workspace(values.workspace);
   const location = localCase(arg, workspace, io.cwd);
   if (!existsSync2(location.bank)) {
-    throw new PredokError("failed", `\u0443 \u0441\u043F\u0440\u0430\u0432\u0456 \u043D\u0435\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438: ${location.bank}`);
+    throw new PredokError("failed", `the case has no bank: ${location.bank}`);
   }
   const target = resolve(io.cwd, values.out ?? `${location.key}.imennyk.zip`);
   if (existsSync2(target) && values.force !== true) {
-    throw new PredokError("failed", `${target} \u0443\u0436\u0435 \u0454: --force \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0438\u0448\u0435, --out \u0432\u043A\u0430\u0436\u0435 \u0456\u043D\u0448\u0435 \u043C\u0456\u0441\u0446\u0435`);
+    throw new PredokError(
+      "failed",
+      `${target} already exists: --force overwrites it, --out names another place`
+    );
   }
   const { accept, why } = await acceptFromServer(context);
   const credit = readOperator(workspace, { env: io.env, home: io.home });
@@ -1658,7 +1671,7 @@ async function run2(context) {
   const unverified = [...why === void 0 ? [] : [why], ...result.unverified];
   if (!result.ok) {
     for (const problem of result.problems) out.note(`\u2717 ${describe(problem)}`);
-    for (const line of unverified) out.note(`? \u043D\u0435 \u0437\u0432\u0456\u0440\u0435\u043D\u043E: ${line}`);
+    for (const line of unverified) out.note(`? not checked: ${line}`);
     const wrongVersion = result.problems.find((problem) => problem.code === "version");
     if (wrongVersion !== void 0) {
       throw new PredokError("rejected", wrongVersion.message, {
@@ -1669,7 +1682,7 @@ async function run2(context) {
         unverified
       });
     }
-    throw new PredokError("failed", "\u0411\u0430\u043D\u043A\u0443 \u043D\u0435 \u0437\u0430\u043F\u0430\u043A\u043E\u0432\u0430\u043D\u043E: \u0432\u043E\u043D\u0430 \u043D\u0435 \u043F\u0440\u043E\u0445\u043E\u0434\u0438\u0442\u044C \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0443", {
+    throw new PredokError("failed", "The bank is not packed: it does not pass the checks", {
       problems: result.problems,
       unverified
     });
@@ -1678,12 +1691,12 @@ async function run2(context) {
   writeFileSync(target, result.zip);
   const { manifest } = result;
   out.say(
-    `\u041F\u0430\u043A\u0435\u0442 ${target}: ${String(result.zip.length)} \u0431\u0430\u0439\u0442\u0456\u0432, \u0431\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(manifest.bank.user_version)}, ${String(manifest.counts.persons)} \u043B\u044E\u0434\u0435\u0439, ${String(manifest.counts.events)} \u043F\u043E\u0434\u0456\u0439, ${String(manifest.counts.ties)} \u0437\u0432'\u044F\u0437\u043A\u0456\u0432; ` + (result.sample === void 0 ? "" : `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 \u0431\u0430\u043D\u043A\u0438 ${String(result.sample.size)} \u043C\u0456\u0441\u0446\u044C, \u043F\u043E\u043C\u0438\u043B\u043E\u043A ${String(result.sample.percent)}%.`)
+    `Package ${target}: ${String(result.zip.length)} bytes, bank version ${String(manifest.bank.user_version)}, ${String(manifest.counts.persons)} persons, ${String(manifest.counts.events)} events, ${String(manifest.counts.ties)} ties; ` + (result.sample === void 0 ? "" : `bank sample ${String(result.sample.size)} places, errors ${String(result.sample.percent)}%.`)
   );
   for (const warning of result.warnings)
-    out.say(`! \u043F\u0440\u043E\u043F\u0443\u0449\u0435\u043D\u043E \u0437\u0430 --allow-weak-sample: ${describe(warning)}`);
+    out.say(`! let through by --allow-weak-sample: ${describe(warning)}`);
   for (const line of result.notices) out.say(`! ${line}`);
-  for (const line of unverified) out.say(`? \u043D\u0435 \u0437\u0432\u0456\u0440\u0435\u043D\u043E: ${line}`);
+  for (const line of unverified) out.say(`? not checked: ${line}`);
   out.result({
     packed: true,
     file: target,
@@ -1740,13 +1753,13 @@ async function login(mcp, deps) {
     if (back.state !== state) {
       throw new PredokError(
         "failed",
-        "\u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430 \u043D\u0435 \u043D\u0430\u043B\u0435\u0436\u0438\u0442\u044C \u0446\u044C\u043E\u043C\u0443 \u0432\u0445\u043E\u0434\u0443 (state \u043D\u0435 \u0437\u0431\u0456\u0433\u0441\u044F)"
+        "the answer of the browser does not belong to this login (state does not match)"
       );
     }
     if (back.kind === "error") {
       throw new PredokError(
         "failed",
-        back.error === "access_denied" ? "\u0434\u043E\u0441\u0442\u0443\u043F \u043D\u0435 \u043D\u0430\u0434\u0430\u043D\u043E: \u0432\u0445\u0456\u0434 \u0441\u043A\u0430\u0441\u043E\u0432\u0430\u043D\u043E \u043D\u0430 \u0441\u0442\u043E\u0440\u0456\u043D\u0446\u0456 \u041F\u0440\u0435\u0434\u043A\u0430" : `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0434\u0430\u0432 \u043A\u043E\u0434\u0443 \u0432\u0445\u043E\u0434\u0443 (${back.error})`
+        back.error === "access_denied" ? "access not granted: the login was cancelled on the page of Predok" : `Predok gave no login code (${back.error})`
       );
     }
     let tokens;
@@ -1760,7 +1773,7 @@ async function login(mcp, deps) {
       });
     } catch (error) {
       if (error instanceof OAuthError) {
-        throw new PredokError("failed", `\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u0434\u0430\u0432 \u0442\u043E\u043A\u0435\u043D (${error.error})`);
+        throw new PredokError("failed", `Predok did not issue a token (${error.error})`);
       }
       throw error;
     }
@@ -1789,7 +1802,7 @@ function withTimeout(promise, ms) {
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => {
       reject(
-        new PredokError("failed", "\u0431\u0440\u0430\u0443\u0437\u0435\u0440 \u043D\u0435 \u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0432\u0441\u044F \u0434\u043E \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430 \u0432\u0447\u0430\u0441\u043D\u043E; \u0441\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437")
+        new PredokError("failed", "the browser did not come back to Imennyk in time; try again")
       );
     }, ms);
   });
@@ -1821,13 +1834,13 @@ async function login_(context) {
     store,
     startLoopback: io.startLoopback,
     openBrowser: async (url) => {
-      out.note(`\u0412\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0456: ${url}`);
+      out.note(`Open in the browser: ${url}`);
       if (browser) await io.openBrowser(url);
     },
     randomBytes: io.randomBytes,
     now: io.now
   });
-  out.say(`\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E. \u0422\u043E\u043A\u0435\u043D \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E \u0432 ${done.location}`);
+  out.say(`Logged in. The token is saved in ${done.location}`);
   out.result({
     logged_in: true,
     mcp: done.mcp,
@@ -1843,7 +1856,7 @@ async function revoke(context) {
   try {
     const endpoints = await discover(credentials.mcp, context.io.fetch);
     if (endpoints.revocationEndpoint === void 0) {
-      return { revoked: false, why: "\u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u043C\u0430\u0454 \u0430\u0434\u0440\u0435\u0441\u0438 \u0434\u043B\u044F \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043D\u044F" };
+      return { revoked: false, why: "Predok has no revocation address" };
     }
     await revokeRefreshToken(
       context.io.fetch,
@@ -1855,7 +1868,7 @@ async function revoke(context) {
   } catch (error) {
     return {
       revoked: false,
-      why: error instanceof Error ? error.message : "\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0437\u0432'\u044F\u0437\u0430\u0442\u0438\u0441\u044F \u0437 \u041F\u0440\u0435\u0434\u043A\u043E\u043C"
+      why: error instanceof Error ? error.message : "could not reach Predok"
     };
   }
 }
@@ -1866,12 +1879,14 @@ async function logout(context) {
     return { ...result, removed: await store.remove() };
   });
   if (!removed) {
-    out.say(`\u0412\u0445\u043E\u0434\u0443 \u043D\u0435 \u0431\u0443\u043B\u043E: ${store.location} \u043D\u0435\u043C\u0430\u0454.`);
+    out.say(`There was no login: ${store.location} does not exist.`);
   } else if (revoked) {
-    out.say(`\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E, \u0434\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u041F\u0440\u0435\u0434\u043A\u0430 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E.`);
+    out.say(
+      `Login forgotten: ${store.location} removed, the grant on the server of Predok revoked.`
+    );
   } else {
     out.say(
-      `\u0412\u0445\u0456\u0434 \u0437\u0430\u0431\u0443\u0442\u043E: ${store.location} \u0432\u0438\u0434\u0430\u043B\u0435\u043D\u043E. ` + (why === void 0 ? "" : `\u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u043D\u0435 \u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E (${why}). `) + "\u0414\u043E\u0437\u0432\u0456\u043B \u043D\u0430 \u0441\u0435\u0440\u0432\u0435\u0440\u0456 \u0434\u0456\u044F\u0442\u0438\u043C\u0435 \u0434\u043E \u043A\u0456\u043D\u0446\u044F \u0441\u0442\u0440\u043E\u043A\u0443 refresh-\u0442\u043E\u043A\u0435\u043D\u0430 (\u0437\u0430\u0440\u0430\u0437 \u0434\u043E 30 \u0434\u043D\u0456\u0432 \u0432\u0456\u0434 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u043E\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044F)."
+      `Login forgotten: ${store.location} removed. ` + (why === void 0 ? "" : `The grant on the server is not revoked (${why}). `) + "The grant on the server stays valid until the refresh token expires (now up to 30 days from the last refresh)."
     );
   }
   out.result({
@@ -1890,7 +1905,7 @@ async function status(context) {
     const { mcp, access_expires_at: expires } = stored.credentials;
     const fresh = accessFresh(stored.credentials, io.now(), 0);
     out.say(
-      `\u0412\u0445\u0456\u0434 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E \u0434\u043B\u044F ${mcp}. \u0422\u043E\u043A\u0435\u043D \u0434\u043E\u0441\u0442\u0443\u043F\u0443 ${fresh ? `\u0434\u0456\u0439\u0441\u043D\u0438\u0439 \u0434\u043E ${expires}` : "\u043F\u0440\u043E\u0441\u0442\u0440\u043E\u0447\u0435\u043D\u0438\u0439"} (\u043E\u043D\u043E\u0432\u0438\u0442\u044C\u0441\u044F \u0441\u0430\u043C \u0437\u0430 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0437\u0432\u0435\u0440\u043D\u0435\u043D\u043D\u044F).`
+      `Logged in to ${mcp}. The access token ${fresh ? `is valid until ${expires}` : "has expired"} (it refreshes itself on the next call).`
     );
     out.result({
       logged_in: true,
@@ -1901,7 +1916,7 @@ async function status(context) {
     });
   } else {
     out.say(
-      stored.kind === "invalid" ? `\u0424\u0430\u0439\u043B ${store.location} \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E: \u0443\u0432\u0456\u0439\u0434\u0456\u0442\u044C \u0437\u043D\u043E\u0432\u0443: \`imennyk login\`` : "\u0412\u0445\u0456\u0434 \u0443 \u041F\u0440\u0435\u0434\u043E\u043A \u043D\u0435 \u0432\u0438\u043A\u043E\u043D\u0430\u043D\u043E: `imennyk login`"
+      stored.kind === "invalid" ? `The file ${store.location} is damaged: log in again: \`imennyk login\`` : "Not logged in to Predok: `imennyk login`"
     );
     out.result({
       logged_in: false,
@@ -1945,25 +1960,27 @@ function readPackage(bytes) {
   try {
     files = readZip(bytes, { maxFileBytes: MAX_UNPACKED });
   } catch (error) {
-    throw new PackageError(error instanceof ZipError ? error.message : "\u043D\u0435 \u0430\u0440\u0445\u0456\u0432 zip");
+    throw new PackageError(error instanceof ZipError ? error.message : "not a zip archive");
   }
   const names = files.map((file) => file.name).toSorted();
   if (names.length !== 2 || names[0] !== BANK_ENTRY || names[1] !== MANIFEST_FILE) {
-    throw new PackageError(`\u043F\u0430\u043A\u0435\u0442 \u043C\u0430\u0454 \u043C\u0456\u0441\u0442\u0438\u0442\u0438 \u0440\u0456\u0432\u043D\u043E ${MANIFEST_FILE} \u0456 ${BANK_ENTRY}`);
+    throw new PackageError(`the package must hold exactly ${MANIFEST_FILE} and ${BANK_ENTRY}`);
   }
   const manifestFile = files.find((file) => file.name === MANIFEST_FILE);
   const bank = files.find((file) => file.name === BANK_ENTRY);
-  if (manifestFile === void 0 || bank === void 0) throw new PackageError("\u043F\u0430\u043A\u0435\u0442 \u043F\u043E\u0448\u043A\u043E\u0434\u0436\u0435\u043D\u043E");
+  if (manifestFile === void 0 || bank === void 0)
+    throw new PackageError("the package is damaged");
   let json;
   try {
     json = JSON.parse(new TextDecoder().decode(manifestFile.data));
   } catch {
-    throw new PackageError(`${MANIFEST_FILE} \u043D\u0435 JSON`);
+    throw new PackageError(`${MANIFEST_FILE} is not JSON`);
   }
   const manifest = Manifest.safeParse(json);
-  if (!manifest.success) throw new PackageError(`${MANIFEST_FILE} \u043D\u0435 \u0437\u0430 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u043C \u043F\u0430\u043A\u0435\u0442\u0430`);
+  if (!manifest.success)
+    throw new PackageError(`${MANIFEST_FILE} does not follow the package contract`);
   if (manifest.data.bank.size !== bank.data.length || manifest.data.bank.sha256 !== sha256Hex(bank.data)) {
-    throw new PackageError(`${BANK_ENTRY} \u043D\u0435 \u0437\u0431\u0456\u0433\u0430\u0454\u0442\u044C\u0441\u044F \u0437 \u0440\u043E\u0437\u043C\u0456\u0440\u043E\u043C \u0447\u0438 \u0441\u0443\u043C\u043E\u044E \u0432 \u043C\u0430\u043D\u0456\u0444\u0435\u0441\u0442\u0456`);
+    throw new PackageError(`${BANK_ENTRY} does not match the size or checksum in the manifest`);
   }
   return { manifest: manifest.data, sha256: sha256Hex(bytes), size: bytes.length, bank: bank.data };
 }
@@ -1992,14 +2009,14 @@ async function run3(context) {
   try {
     bytes = new Uint8Array(readFileSync2(path));
   } catch {
-    throw new PredokError("failed", `\u043D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u0438 ${path}`);
+    throw new PredokError("failed", `could not read ${path}`);
   }
   let pack;
   try {
     pack = readPackage(bytes);
   } catch (error) {
     if (error instanceof PackageError) {
-      throw new PredokError("failed", `${path} \u043D\u0435 \u043F\u0430\u043A\u0435\u0442 \u0406\u043C\u0435\u043D\u043D\u0438\u043A\u0430: ${error.message}`);
+      throw new PredokError("failed", `${path} is not a package of Imennyk: ${error.message}`);
     }
     throw error;
   }
@@ -2007,7 +2024,7 @@ async function run3(context) {
   await client.mcp();
   const consent = await readConsent(client, lang);
   if (!consent.uploadsEnabled) {
-    throw new PredokError("rejected", "\u041F\u0440\u0435\u0434\u043E\u043A \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0432\u043D\u0435\u0441\u043A\u0438", {
+    throw new PredokError("rejected", "Predok does not take submissions now", {
       reason: "uploads_disabled"
     });
   }
@@ -2015,14 +2032,14 @@ async function run3(context) {
   if (!consent.accept.bankVersions.includes(version)) {
     throw new PredokError(
       "rejected",
-      `\u041F\u0440\u0435\u0434\u043E\u043A \u043F\u043E\u043A\u0438 \u043F\u0440\u0438\u0439\u043C\u0430\u0454 \u0431\u0430\u043D\u043A\u0438 \u0432\u0435\u0440\u0441\u0456\u0439 ${consent.accept.bankVersions.join(", ")}, \u0430 \u0432 \u043F\u0430\u043A\u0435\u0442\u0456 \u0431\u0430\u043D\u043A\u0430 \u0432\u0435\u0440\u0441\u0456\u0457 ${String(version)}. \u0406\u043C\u0435\u043D\u043D\u0438\u043A \u043D\u0435 \u0437\u043D\u0438\u0436\u0443\u0454 \u0432\u0435\u0440\u0441\u0456\u044E \u0431\u0430\u043D\u043A\u0438: \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u0442\u0438 \u0446\u0435\u0439 \u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0440\u0430\u0437 \u043D\u0435 \u043C\u043E\u0436\u043D\u0430.`,
+      `Predok accepts banks of version ${consent.accept.bankVersions.join(", ")} for now, and the package holds a bank of version ${String(version)}. Imennyk does not downgrade a bank: this package cannot be sent now.`,
       { reason: "version", accepted_versions: consent.accept.bankVersions, bank_version: version }
     );
   }
   if (pack.size > consent.accept.maxBytes) {
     throw new PredokError(
       "rejected",
-      `\u043F\u0430\u043A\u0435\u0442 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0438\u0439: ${String(pack.size)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(consent.accept.maxBytes)}`,
+      `the package is too large: ${String(pack.size)} bytes, the limit is ${String(consent.accept.maxBytes)}`,
       { reason: "too_large", max_bytes: consent.accept.maxBytes }
     );
   }
@@ -2030,13 +2047,13 @@ async function run3(context) {
   if (unpacked !== void 0 && pack.manifest.bank.size > unpacked) {
     throw new PredokError(
       "rejected",
-      `\u0431\u0430\u043D\u043A\u0430 \u0437\u0430\u0432\u0435\u043B\u0438\u043A\u0430: ${String(pack.manifest.bank.size)} \u0431\u0430\u0439\u0442\u0456\u0432 \u043F\u0440\u0438 \u043C\u0435\u0436\u0456 ${String(unpacked)}`,
+      `the bank is too large: ${String(pack.manifest.bank.size)} bytes, the limit is ${String(unpacked)}`,
       { reason: "too_large", max_unpacked_bytes: unpacked }
     );
   }
   const notices = knownSourceNotices(pack.bank);
   for (const line of notices) out.note(`! ${line}`);
-  out.say(`\u0423\u043C\u043E\u0432\u0438 \u043D\u0430\u0434\u0441\u0438\u043B\u0430\u043D\u043D\u044F (\u0432\u0435\u0440\u0441\u0456\u044F ${consent.version}):`);
+  out.say(`Terms of sending (version ${consent.version}):`);
   out.say(consent.text);
   if (consent.url !== void 0) out.say(consent.url);
   const given = values["accept-terms"];
@@ -2044,14 +2061,14 @@ async function run3(context) {
     if (given !== consent.version) {
       throw new PredokError(
         "rejected",
-        `\u0432\u0438 \u043F\u043E\u0433\u043E\u0434\u0438\u043B\u0438 \u0432\u0435\u0440\u0441\u0456\u044E ${given}, \u0430 \u0447\u0438\u043D\u043D\u0430 \u2014 ${consent.version}: \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0439\u0442\u0435 \u0443\u043C\u043E\u0432\u0438 \u0432\u0438\u0449\u0435 \u0439 \u043F\u043E\u0432\u0442\u043E\u0440\u0456\u0442\u044C \u0437 --accept-terms ${consent.version}`,
+        `you accepted version ${given}, but the current one is ${consent.version}: read the terms above and repeat with --accept-terms ${consent.version}`,
         { reason: "consent_version", version: consent.version }
       );
     }
   } else if (io.interactive) {
-    const answer2 = await io.ask("\u041F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0443\u0454\u0442\u0435? [\u0442\u0430\u043A/\u043D\u0456] ");
+    const answer2 = await io.ask("Confirm? [yes/no] ");
     if (!YES.test(answer2.trim())) {
-      throw new PredokError("failed", "\u0417\u0433\u043E\u0434\u0438 \u043D\u0435 \u043D\u0430\u0434\u0430\u043D\u043E: \u043D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u043E");
+      throw new PredokError("failed", "No consent given: nothing was sent");
     }
   } else {
     throw new UsageError(
@@ -2067,13 +2084,13 @@ async function run3(context) {
   await putFile(io.fetch, ticket, bytes);
   const done = await completeSubmission(client, ticket.id, lang);
   if (done.state === "rejected") {
-    throw new PredokError("rejected", done.message ?? `\u0412\u043D\u0435\u0441\u043E\u043A \u2116${String(ticket.id)} \u0432\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E`, {
+    throw new PredokError("rejected", done.message ?? `Submission #${String(ticket.id)} rejected`, {
       reason: done.reason ?? "rejected",
       id: ticket.id,
       state: done.state
     });
   }
-  out.say(done.message ?? `\u0412\u043D\u0435\u0441\u043E\u043A \u2116${String(ticket.id)} \u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E.`);
+  out.say(done.message ?? `Submission #${String(ticket.id)} received.`);
   out.result({
     submitted: true,
     id: ticket.id,
@@ -2112,8 +2129,9 @@ var submitCommand = {
 // src/predok/commands/units.ts
 var HELP4 = `usage: imennyk units [--days] [--json]
 Says how many units are left in the monthly limit and how many are saved, when the limit renews,
-and lists your submissions with their states (and the reason of a rejected or returned one). The
-text about the units is Predok's own, as it came; the states of the submissions are put in words.
+and lists your submissions with their states (and the reason of a rejected or returned one, or the
+note of Predok on another). The text about the units is Predok's own, as it came; the states of the
+submissions are put in words.
 Does not cost units and works when the limit is spent. Needs a login (\`imennyk login\`).
 --days   also print the last 30 days: spent from the limit, spent from saved, available
 --json   one JSON object on stdout: points, days, submissions (the text on stderr)`;
@@ -2152,34 +2170,37 @@ var Units = external_exports.looseObject({
   )
 });
 var STATES = {
-  uploading: "\u0432\u0438\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0454\u0442\u044C\u0441\u044F",
-  received: "\u043E\u0442\u0440\u0438\u043C\u0430\u043D\u043E",
-  accepted: "\u043F\u0440\u0438\u0439\u043D\u044F\u0442\u043E",
-  returned: "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u043E",
-  rejected: "\u0432\u0456\u0434\u0445\u0438\u043B\u0435\u043D\u043E",
-  resolved: "\u0440\u043E\u0437\u0432'\u044F\u0437\u0430\u043D\u043E",
-  reversed: "\u0432\u0456\u0434\u043A\u043B\u0438\u043A\u0430\u043D\u043E"
+  uploading: "uploading",
+  received: "received",
+  accepted: "accepted",
+  returned: "returned",
+  rejected: "rejected",
+  resolved: "resolved",
+  reversed: "reversed"
 };
-var KINDS = { bank: "\u0431\u0430\u043D\u043A\u0430", tree: "\u0434\u0435\u0440\u0435\u0432\u043E" };
+var KINDS = { bank: "bank", tree: "tree" };
+var REASON_STATES = /* @__PURE__ */ new Set(["returned", "rejected"]);
 async function run4(context) {
   const { out, values } = context;
   const { data, text } = await context.client().callTool("units", {}, Units);
   for (const line of text) out.say(line);
   if (data.submissions.length > 0) {
-    out.say("\u0412\u043D\u0435\u0441\u043A\u0438:");
+    out.say("Submissions:");
     for (const item of data.submissions) {
       out.say(
-        `  \u2116${String(item.id)} ${KINDS[item.kind] ?? item.kind}, ${STATES[item.state] ?? item.state}, ${item.sent_at.slice(0, 10)} ${item.title}` + (item.units === void 0 ? "" : ` \u2014 \u043D\u0430\u0440\u0430\u0445\u043E\u0432\u0430\u043D\u043E \u044E\u043D\u0456\u0442\u0456\u0432: ${String(item.units)}`)
+        `  #${String(item.id)} ${KINDS[item.kind] ?? item.kind}, ${STATES[item.state] ?? item.state}, ${item.sent_at.slice(0, 10)} ${item.title}` + (item.units === void 0 ? "" : ` \u2014 units awarded: ${String(item.units)}`)
       );
       const why = item.reason_text ?? item.reason;
-      if (why !== void 0) out.say(`    \u041F\u0440\u0438\u0447\u0438\u043D\u0430: ${why}`);
+      if (why !== void 0) {
+        out.say(`    ${REASON_STATES.has(item.state) ? "Reason" : "Note"}: ${why}`);
+      }
     }
   }
   if (values.days === true) {
-    out.say("\u0414\u043E\u0431\u0430        \u0437 \u043B\u0456\u043C\u0456\u0442\u0443  \u0437 \u043D\u0430\u043A\u043E\u043F\u0438\u0447\u0435\u043D\u0438\u0445  \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E");
+    out.say("Day         from limit  from saved  available");
     for (const day of data.days) {
       out.say(
-        `${day.date}  ${String(day.spent_limit).padStart(8)}  ${String(day.spent_saved).padStart(13)}  ${String(day.available).padStart(8)}`
+        `${day.date}  ${String(day.spent_limit).padStart(10)}  ${String(day.spent_saved).padStart(10)}  ${String(day.available).padStart(9)}`
       );
     }
   }
@@ -2274,7 +2295,7 @@ ${USAGE}
 `);
       return 2;
     }
-    const known = error instanceof PredokError ? error : new PredokError("failed", error instanceof Error ? error.message : "\u043D\u0435\u0432\u0456\u0434\u043E\u043C\u0430 \u043F\u043E\u043C\u0438\u043B\u043A\u0430");
+    const known = error instanceof PredokError ? error : new PredokError("failed", error instanceof Error ? error.message : "unknown error");
     io.stderr(`${known.message}
 `);
     if (json) {

@@ -88,8 +88,8 @@ describe("pack", () => {
     if (result.ok) return;
     expect(result.problems).toHaveLength(1);
     expect(result.problems[0]?.code).toBe("version");
-    expect(result.problems[0]?.message).toContain("версій 18");
-    expect(result.problems[0]?.message).toContain("не знижує");
+    expect(result.problems[0]?.message).toContain("version 18");
+    expect(result.problems[0]?.message).toContain("does not downgrade");
     // The flag for a weak sample is not a way round.
     expect(
       problems(
@@ -257,8 +257,8 @@ describe("pack", () => {
   it("without the numbers of the server checks the rest and names what it did not check", () => {
     const offline = pack(bankIn(), { accept: undefined });
     expect(offline.ok).toBe(true);
-    expect(offline.unverified.join("\n")).toContain("версія банки");
-    expect(offline.unverified.join("\n")).toContain("поріг вибірки");
+    expect(offline.unverified.join("\n")).toContain("bank version");
+    expect(offline.unverified.join("\n")).toContain("sample threshold");
     // The rest is still checked.
     expect(problems(pack(bankIn({ url: "file:///x" }), { accept: undefined }))).toEqual([
       "content",
@@ -268,7 +268,7 @@ describe("pack", () => {
       accept: { bankVersions: [19], maxBytes: 1e9 },
     });
     expect(noThresholds.ok).toBe(true);
-    expect(noThresholds.unverified.join("\n")).toContain("поріг вибірки");
+    expect(noThresholds.unverified.join("\n")).toContain("sample threshold");
   });
 
   it("does not pack more than the server takes", () => {

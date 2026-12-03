@@ -12,7 +12,7 @@ const EXIT_CODES: Readonly<Record<PredokErrorCode, number>> = {
 };
 
 /** What a person is told when the login is lost or was never made. */
-export const LOGIN_AGAIN = "увійдіть знову: `imennyk login`";
+export const LOGIN_AGAIN = "log in again: `imennyk login`";
 
 /**
  * A failure the person can act on. The message never holds a token: it is built only from the

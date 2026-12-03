@@ -11,7 +11,7 @@ export async function send(fetchFn: Fetch, url: string, init: RequestInit): Prom
   try {
     return await fetchFn(url, { ...init, redirect: "error" });
   } catch {
-    throw new PredokError("failed", `не вдалося з'єднатися з ${originOf(url)}`);
+    throw new PredokError("failed", `could not connect to ${originOf(url)}`);
   }
 }
 
@@ -25,14 +25,14 @@ export async function readJson<T>(
   try {
     body = await response.json();
   } catch {
-    throw new PredokError("failed", `${what}: відповідь не JSON (HTTP ${String(response.status)})`);
+    throw new PredokError(
+      "failed",
+      `${what}: the answer is not JSON (HTTP ${String(response.status)})`,
+    );
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    throw new PredokError(
-      "failed",
-      `${what}: несподівана відповідь (HTTP ${String(response.status)})`,
-    );
+    throw new PredokError("failed", `${what}: unexpected answer (HTTP ${String(response.status)})`);
   }
   return parsed.data;
 }
@@ -41,6 +41,6 @@ function originOf(url: string): string {
   try {
     return new URL(url).origin;
   } catch {
-    return "сервером";
+    return "the server";
   }
 }

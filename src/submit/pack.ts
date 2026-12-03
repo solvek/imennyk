@@ -99,7 +99,7 @@ export function packBank(input: PackInput): PackResult {
     ) {
       problems.push({
         code: "format",
-        message: `банка завелика: ${String(bytes.length)} байтів при межі ${String(input.accept.maxUnpackedBytes)}`,
+        message: `the bank is too large: ${String(bytes.length)} bytes, the limit is ${String(input.accept.maxUnpackedBytes)}`,
       });
     }
     const blocking = problems.filter((p) => p.weakSample !== true || !input.allowWeakSample);
@@ -151,7 +151,7 @@ export function packBank(input: PackInput): PackResult {
         problems: [
           {
             code: "format",
-            message: `пакет завеликий: ${String(zip.length)} байтів при межі ${String(input.accept.maxBytes)}`,
+            message: `the package is too large: ${String(zip.length)} bytes, the limit is ${String(input.accept.maxBytes)}`,
           },
         ],
         unverified: check.unverified,

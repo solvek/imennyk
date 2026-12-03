@@ -84,7 +84,7 @@ export async function pullSnapshot(input: PullInput): Promise<PullResult> {
   const link = data.dictionary;
   if (link.kind !== kind || link.place.toUpperCase() !== place) {
     throw new SnapshotMismatch(
-      `Предок дав знімок ${link.place} ${link.kind} замість ${place} ${kind}`,
+      `Predok gave the snapshot ${link.place} ${link.kind} instead of ${place} ${kind}`,
     );
   }
   const file = snapshotFile(place, kind, link.version);
@@ -93,16 +93,20 @@ export async function pullSnapshot(input: PullInput): Promise<PullResult> {
     const bytes = await input.download(link.url);
     if (bytes.byteLength !== link.size) {
       throw new SnapshotMismatch(
-        `розмір знімка ${String(bytes.byteLength)} замість ${String(link.size)}: файл не збережено`,
+        `the snapshot is ${String(bytes.byteLength)} bytes instead of ${String(link.size)}: the file is not saved`,
       );
     }
     const sum = createHash("sha256").update(bytes).digest("hex");
     if (sum !== link.sha256) {
-      throw new SnapshotMismatch("контрольна сума знімка не збігається: файл не збережено");
+      throw new SnapshotMismatch(
+        "the checksum of the snapshot does not match: the file is not saved",
+      );
     }
     const snapshot = parseSnapshot(bytes);
     if (snapshot.kind !== kind || snapshot.place !== place || snapshot.version !== link.version) {
-      throw new SnapshotMismatch("заголовок знімка не відповідає запиту: файл не збережено");
+      throw new SnapshotMismatch(
+        "the header of the snapshot does not match the request: the file is not saved",
+      );
     }
     store.write(file, bytes);
     status = "fetched";

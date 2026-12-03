@@ -31,21 +31,21 @@ and a word of the case overrides the same word of a snapshot.
 --json   one JSON object on stdout, the text on stderr`;
 
 const KIND_TITLES: Readonly<Record<DictionaryKind, string>> = {
-  surnames: "прізвища",
-  places: "місця",
-  sources: "справи",
+  surnames: "surnames",
+  places: "places",
+  sources: "cases",
 };
 
 const STATUS_TEXT: Readonly<Record<PullResult["status"], string>> = {
-  fetched: "завантажено",
-  kept: "та сама версія вже є",
-  today: "уже взято сьогодні, Предка не питали",
+  fetched: "fetched",
+  kept: "the same version is already here",
+  today: "already taken today, Predok was not asked",
 };
 
 function caseFolder(context: CommandContext, arg: string): string {
   const { io, values } = context;
   const location = localCase(arg, io.workspace(values.workspace), io.cwd);
-  if (!existsSync(location.dir)) throw new PredokError("failed", `немає справи: ${location.dir}`);
+  if (!existsSync(location.dir)) throw new PredokError("failed", `no such case: ${location.dir}`);
   return location.dir;
 }
 
@@ -68,7 +68,7 @@ async function pull(context: CommandContext, caseArg: string, placeArg: string):
     if (!response.ok) {
       throw new PredokError(
         "failed",
-        `знімок не завантажився: відповідь ${String(response.status)}`,
+        `the snapshot did not download: response ${String(response.status)}`,
       );
     }
     return new Uint8Array(await response.arrayBuffer());
@@ -94,7 +94,7 @@ async function pull(context: CommandContext, caseArg: string, placeArg: string):
     }
     const { entry } = result;
     out.say(
-      `${place} ${KIND_TITLES[kind]}: версія ${entry.version}, записів ${String(entry.count)} — ${STATUS_TEXT[result.status]}`,
+      `${place} ${KIND_TITLES[kind]}: version ${entry.version}, ${String(entry.count)} records — ${STATUS_TEXT[result.status]}`,
     );
     pulled.push({
       place,
@@ -119,10 +119,10 @@ function list(context: CommandContext, caseArg: string): number {
       const entry = index.pulls[key];
       return entry === undefined ? [] : [entry];
     });
-  if (snapshots.length === 0) out.say("У справі немає знімків словників Предка.");
+  if (snapshots.length === 0) out.say("The case has no dictionary snapshots of Predok.");
   for (const entry of snapshots) {
     out.say(
-      `${entry.place} ${KIND_TITLES[entry.kind]}: версія ${entry.version}, записів ${String(entry.count)}, взято ${entry.pulled_on}`,
+      `${entry.place} ${KIND_TITLES[entry.kind]}: version ${entry.version}, ${String(entry.count)} records, taken ${entry.pulled_on}`,
     );
   }
   out.result({

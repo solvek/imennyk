@@ -51,15 +51,15 @@ export async function login(mcp: string, deps: LoginDeps): Promise<LoginResult> 
     if (back.state !== state) {
       throw new PredokError(
         "failed",
-        "відповідь браузера не належить цьому входу (state не збігся)",
+        "the answer of the browser does not belong to this login (state does not match)",
       );
     }
     if (back.kind === "error") {
       throw new PredokError(
         "failed",
         back.error === "access_denied"
-          ? "доступ не надано: вхід скасовано на сторінці Предка"
-          : `Предок не дав коду входу (${back.error})`,
+          ? "access not granted: the login was cancelled on the page of Predok"
+          : `Predok gave no login code (${back.error})`,
       );
     }
     let tokens;
@@ -73,7 +73,7 @@ export async function login(mcp: string, deps: LoginDeps): Promise<LoginResult> 
       });
     } catch (error) {
       if (error instanceof OAuthError) {
-        throw new PredokError("failed", `Предок не видав токен (${error.error})`);
+        throw new PredokError("failed", `Predok did not issue a token (${error.error})`);
       }
       throw error;
     }
@@ -113,7 +113,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(
-        new PredokError("failed", "браузер не повернувся до Іменника вчасно; спробуйте ще раз"),
+        new PredokError("failed", "the browser did not come back to Imennyk in time; try again"),
       );
     }, ms);
   });

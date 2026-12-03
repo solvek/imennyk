@@ -75,7 +75,7 @@ describe("imennyk dictionary pull", () => {
         file: SNAPSHOTS[kind].file,
       })),
     );
-    expect(result.stderr).toContain("P256 прізвища");
+    expect(result.stderr).toContain("P256 surnames");
     expect(m.predok.counts.downloads).toBe(3);
     for (const snapshot of Object.values(SNAPSHOTS)) {
       expect(readFileSync(join(caseDir, "dictionaries", snapshot.file))).toEqual(snapshot.bytes);
@@ -98,7 +98,7 @@ describe("imennyk dictionary pull", () => {
     expect(again.code).toBe(0);
     expect(m.predok.counts.toolCalls).toBe(calls);
     expect(jsonOf(again.stdout).pulled).toMatchObject([{ status: "today" }]);
-    expect(again.stderr).toContain("уже взято сьогодні");
+    expect(again.stderr).toContain("already taken today");
     // --force asks, and the same version is not fetched again.
     const forced = await m.run([
       "dictionary",
@@ -121,7 +121,7 @@ describe("imennyk dictionary pull", () => {
     const result = await m.run(["dictionary", "pull", KEY, "P256", "--kind", "surnames", "--json"]);
     expect(result.code).toBe(1);
     expect(jsonOf(result.stdout)).toMatchObject({ error: "failed", reason: "checksum" });
-    expect(result.stderr).toContain("контрольна сума");
+    expect(result.stderr).toContain("checksum");
     expect(existsSync(join(caseDir, "dictionaries", SNAPSHOTS.surnames.file))).toBe(false);
     expect(existsSync(join(caseDir, "dictionaries", "pulls.json"))).toBe(false);
   });

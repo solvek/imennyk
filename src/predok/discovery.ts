@@ -48,29 +48,30 @@ export async function discover(mcp: string, fetchFn: Fetch): Promise<PredokEndpo
   if (probe.status !== 401 || metadataUrl === undefined) {
     throw new PredokError(
       "failed",
-      `${mcp} не схожий на MCP Предка: немає відповіді 401 з адресою документа ресурсу`,
+      `${mcp} does not look like the MCP of Predok: no 401 answer with the address of the resource document`,
     );
   }
   const resource = await readJson(
     await send(fetchFn, metadataUrl, { headers: { accept: "application/json" } }),
     ResourceDocument,
-    "документ ресурсу",
+    "resource document",
   );
   const [issuer] = resource.authorization_servers;
-  if (issuer === undefined) throw new PredokError("failed", "документ ресурсу без сервера входу");
+  if (issuer === undefined)
+    throw new PredokError("failed", "the resource document names no login server");
   const server = await readJson(
     await send(fetchFn, serverMetadataUrl(issuer), { headers: { accept: "application/json" } }),
     ServerDocument,
-    "документ сервера входу",
+    "login server document",
   );
   if (trimSlash(server.issuer) !== trimSlash(issuer)) {
-    throw new PredokError("failed", "документ сервера входу належить іншому серверу");
+    throw new PredokError("failed", "the login server document belongs to another server");
   }
   if (!(server.code_challenge_methods_supported ?? []).includes("S256")) {
-    throw new PredokError("failed", "сервер входу не підтримує PKCE S256");
+    throw new PredokError("failed", "the login server does not support PKCE S256");
   }
   if (server.registration_endpoint === undefined) {
-    throw new PredokError("failed", "сервер входу не має адреси реєстрації клієнта");
+    throw new PredokError("failed", "the login server has no client registration address");
   }
   return {
     mcp,
@@ -88,7 +89,7 @@ export async function discover(mcp: string, fetchFn: Fetch): Promise<PredokEndpo
 export function submissionsUrl(mcp: string): string {
   const url = new URL(mcp);
   if (!/\/mcp\/?$/.test(url.pathname)) {
-    throw new PredokError("failed", `адреса MCP ${mcp} не закінчується на /mcp`);
+    throw new PredokError("failed", `the MCP address ${mcp} does not end in /mcp`);
   }
   url.pathname = url.pathname.replace(/\/mcp\/?$/, "/submissions");
   url.search = "";

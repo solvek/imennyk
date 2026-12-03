@@ -92,22 +92,22 @@ export interface ZipLimits {
  */
 export function readZip(bytes: Uint8Array, limits: ZipLimits): ZipFile[] {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (buffer.length < 22) throw new ZipError("не архів zip: замалий файл");
+  if (buffer.length < 22) throw new ZipError("not a zip archive: the file is too small");
   const endAt = buffer.length - 22;
   if (buffer.readUInt32LE(endAt) !== END) {
-    throw new ZipError("не архів zip: немає запису кінця без коментаря");
+    throw new ZipError("not a zip archive: no end record without a comment");
   }
   const disk = buffer.readUInt16LE(endAt + 4);
   const directoryDisk = buffer.readUInt16LE(endAt + 6);
   const count = buffer.readUInt16LE(endAt + 10);
   if (disk !== 0 || directoryDisk !== 0 || buffer.readUInt16LE(endAt + 8) !== count) {
-    throw new ZipError("архів у кількох томах не приймається");
+    throw new ZipError("a multi-volume archive is not accepted");
   }
   let cursor = buffer.readUInt32LE(endAt + 16);
   const files: ZipFile[] = [];
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > endAt || buffer.readUInt32LE(cursor) !== CENTRAL) {
-      throw new ZipError("пошкоджений каталог архіву");
+      throw new ZipError("the directory of the archive is damaged");
     }
     const flags = buffer.readUInt16LE(cursor + 8);
     const method = buffer.readUInt16LE(cursor + 10);
@@ -120,19 +120,19 @@ export function readZip(bytes: Uint8Array, limits: ZipLimits): ZipFile[] {
     const local = buffer.readUInt32LE(cursor + 42);
     const name = buffer.toString("utf8", cursor + 46, cursor + 46 + nameLength);
     cursor += 46 + nameLength + extraLength + commentLength;
-    if ((flags & 1) !== 0) throw new ZipError(`«${name}» зашифровано`);
+    if ((flags & 1) !== 0) throw new ZipError(`"${name}" is encrypted`);
     if (packedSize === 0xffffffff || size === 0xffffffff || local === 0xffffffff) {
-      throw new ZipError("ZIP64 не приймається");
+      throw new ZipError("ZIP64 is not accepted");
     }
     if (name === "" || /[\\/]/u.test(name) || name.includes("..")) {
-      throw new ZipError(`недозволене ім'я запису: «${name}»`);
+      throw new ZipError(`a forbidden entry name: "${name}"`);
     }
-    if (size > limits.maxFileBytes) throw new ZipError(`«${name}» завеликий після розпакування`);
+    if (size > limits.maxFileBytes) throw new ZipError(`"${name}" is too large when unpacked`);
     if (local + 30 > endAt || buffer.readUInt32LE(local) !== LOCAL) {
-      throw new ZipError(`пошкоджений запис «${name}»`);
+      throw new ZipError(`the entry "${name}" is damaged`);
     }
     const dataAt = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-    if (dataAt + packedSize > endAt) throw new ZipError(`пошкоджений запис «${name}»`);
+    if (dataAt + packedSize > endAt) throw new ZipError(`the entry "${name}" is damaged`);
     const body = buffer.subarray(dataAt, dataAt + packedSize);
     let data: Buffer;
     if (method === 0) {
@@ -141,13 +141,14 @@ export function readZip(bytes: Uint8Array, limits: ZipLimits): ZipFile[] {
       try {
         data = inflateRawSync(body, { maxOutputLength: Math.max(size, 1) });
       } catch {
-        throw new ZipError(`«${name}» не розпаковується до заявленого розміру`);
+        throw new ZipError(`"${name}" does not unpack to the declared size`);
       }
     } else {
-      throw new ZipError(`«${name}»: спосіб стиснення ${String(method)} не приймається`);
+      throw new ZipError(`"${name}": compression method ${String(method)} is not accepted`);
     }
-    if (data.length !== size) throw new ZipError(`«${name}»: розмір не збігається із заявленим`);
-    if (crc32(data) !== crc) throw new ZipError(`«${name}»: контрольна сума не збігається`);
+    if (data.length !== size)
+      throw new ZipError(`"${name}": the size does not match the declared one`);
+    if (crc32(data) !== crc) throw new ZipError(`"${name}": the checksum does not match`);
     files.push({ name, data: new Uint8Array(data) });
   }
   return files;

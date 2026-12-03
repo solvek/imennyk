@@ -40,6 +40,19 @@ async function packed(options: Parameters<typeof makeBank>[1] = {}): Promise<str
 }
 
 describe("imennyk pack", () => {
+  it("answers in English: a case without a bank is an English error, exit code 1", async () => {
+    const result = await m.run(["pack", "ВОА-1-77-9999", "--json"]);
+    expect(result.code).toBe(1);
+    const out = jsonOf(result.stdout);
+    expect(out.error).toBe("failed");
+    expect(String(out.message)).toMatch(/^the case has no bank: /u);
+    expect(result.stderr).toContain("the case has no bank");
+    // Everything the command says is English; only the key of the case may be Cyrillic.
+    expect(result.stdout.replaceAll("ВОА", "") + result.stderr.replaceAll("ВОА", "")).not.toMatch(
+      /[А-Яа-яІіЇїЄєҐґ]/u,
+    );
+  });
+
   it("packs a case of the workspace by its key, with the credit of the workspace", async () => {
     await m.login();
     caseBank();
@@ -56,7 +69,7 @@ describe("imennyk pack", () => {
     });
     expect(statSync(String(out.file)).size).toBe(out.size);
     expect(out.sample).toEqual({ size: 50, errors: 2, percent: 4 });
-    expect(result.stderr + result.stdout).toContain("вибірка банки 50 місць, помилок 4%");
+    expect(result.stderr + result.stdout).toContain("bank sample 50 places, errors 4%");
     expect(m.predok.requests.filter((r) => r.path === "/submissions/consent")).toHaveLength(1);
   });
 
@@ -84,8 +97,8 @@ describe("imennyk pack", () => {
     for (const flags of [[], ["--allow-weak-sample"]]) {
       const result = await m.run(["pack", "ВОА-1-77-1234", ...flags]);
       expect(result.code).toBe(5);
-      expect(result.stderr).toContain("Предок поки приймає банки версій 18");
-      expect(result.stderr).toContain("не знижує версію");
+      expect(result.stderr).toContain("Predok accepts banks of version 18");
+      expect(result.stderr).toContain("does not downgrade a bank");
     }
     const json = await m.run(["pack", "ВОА-1-77-1234", "--json"]);
     expect(json.code).toBe(5);
@@ -123,9 +136,9 @@ describe("imennyk pack", () => {
     expect(result.code).toBe(0);
     const unverified = String(jsonOf(result.stdout).unverified);
     expect(unverified).toContain("--offline");
-    expect(unverified).toContain("версія банки");
-    expect(unverified).toContain("поріг вибірки");
-    expect(result.stderr).toContain("не звірено");
+    expect(unverified).toContain("bank version");
+    expect(unverified).toContain("sample threshold");
+    expect(result.stderr).toContain("not checked");
     // The rest is checked: a bank with a local scan is not packed.
     caseBank("ВОА-1-77-1235", { url: "file:///home/me/0001.jpg" });
     expect((await m.run(["pack", "ВОА-1-77-1235", "--offline"])).code).toBe(1);
@@ -138,7 +151,7 @@ describe("imennyk pack", () => {
     });
     expect(plain.code).toBe(0);
     expect(jsonOf(plain.stdout)).toMatchObject({ known_source: false, notices: [] });
-    expect(plain.stderr + plain.stdout).not.toContain("вже відома Предку");
+    expect(plain.stderr + plain.stdout).not.toContain("already knows the case");
 
     const known = caseBank("ВОА-1-77-1235");
     sql(known, "insert into ddb_map (kind, local_id, ddb_id) values ('source', 1, 77)");
@@ -146,8 +159,8 @@ describe("imennyk pack", () => {
     expect(result.code).toBe(0);
     const out = jsonOf(result.stdout);
     expect(out).toMatchObject({ packed: true, known_source: true });
-    expect(String(out.notices)).toContain("вдруге не приймаються");
-    expect(result.stderr).toContain("вже відома Предку");
+    expect(String(out.notices)).toContain("not taken a second time");
+    expect(result.stderr).toContain("already knows the case");
 
     // A person's own case (`source-add`) has no such row: nothing to warn about, and a place is not a source.
     const placed = caseBank("ВОА-1-77-1236");
@@ -162,7 +175,7 @@ describe("imennyk pack", () => {
     const sent = await m.run(["submit", zip, "--accept-terms", "2026-12-01", "--json"]);
     expect(sent.code).toBe(0);
     expect(jsonOf(sent.stdout)).toMatchObject({ known_source: true });
-    expect(sent.stderr).toContain("вже відома Предку");
+    expect(sent.stderr).toContain("already knows the case");
   });
 
   it("with --offline does not go to the network at all", async () => {
@@ -219,7 +232,7 @@ describe("imennyk submit", () => {
       notices: [],
       known_source: false,
     });
-    expect(result.stderr).toContain("Умови надсилання (версія 2026-12-01)");
+    expect(result.stderr).toContain("Terms of sending (version 2026-12-01)");
     expect(result.stderr).toContain("Внесок №1 отримано");
 
     expect(fake.created).toEqual([
@@ -264,21 +277,26 @@ describe("imennyk submit", () => {
     expect(result.stderr).toContain("нарахують юніти");
   });
 
-  it("asks a person, and sends only on «так»", async () => {
+  it("asks a person in English, and sends only on «yes» (or «так»)", async () => {
     await m.login();
     const file = await packed();
-    m.answers = ["ні"];
+    m.answers = ["no"];
     const refused = await m.run(["submit", file]);
     expect(refused.code).toBe(1);
-    expect(refused.stderr).toContain("Згоди не надано");
-    expect(m.asked).toHaveLength(1);
+    expect(refused.stderr).toContain("No consent given");
+    expect(m.asked).toEqual(["Confirm? [yes/no] "]);
     expect(fake.created).toEqual([]);
 
-    m.answers = ["так"];
+    m.answers = ["yes"];
     const agreed = await m.run(["submit", file]);
     expect(agreed.code).toBe(0);
-    expect(agreed.stdout).toContain("Умови надсилання");
+    expect(agreed.stdout).toContain("Terms of sending");
     expect(fake.created).toHaveLength(1);
+
+    m.answers = ["так"];
+    const again = await m.run(["submit", file]);
+    expect(again.code).toBe(0);
+    expect(fake.created).toHaveLength(2);
   });
 
   it("without a terminal sends nothing unless the terms are accepted by version", async () => {
@@ -307,7 +325,7 @@ describe("imennyk submit", () => {
       accepted_versions: [18],
       bank_version: 19,
     });
-    expect(result.stderr).toContain("не знижує версію");
+    expect(result.stderr).toContain("does not downgrade a bank");
     expect(fake.created).toEqual([]);
     expect(fake.puts).toEqual([]);
   });
@@ -359,7 +377,7 @@ describe("imennyk submit", () => {
       body: { error: "consent_version", message: "Текст згоди змінився.", version: "2026-12-02" },
     };
     const result = await m.run(["submit", file, "--accept-terms", "2026-12-01"]);
-    expect(result.stderr).toContain("Чинна версія тексту згоди — 2026-12-02");
+    expect(result.stderr).toContain("The current version of the consent text is 2026-12-02");
   });
 
   it("exits with 3 when the login is lost, and with 1 when the storage refuses the file", async () => {
@@ -384,7 +402,7 @@ describe("imennyk submit", () => {
         "2026-12-01",
       ]);
       expect(sent.code).toBe(1);
-      expect(sent.stderr).toContain("сховище не прийняло файл");
+      expect(sent.stderr).toContain("the storage did not take the file");
       expect(f.completed).toEqual([]);
     } finally {
       await third.close();
@@ -409,7 +427,7 @@ describe("imennyk submit", () => {
     const noTerminal = await m.run(["submit", file, "--json"]);
     expect(noTerminal.code).toBe(3);
     expect(jsonOf(noTerminal.stdout)).toMatchObject({ error: "login_required" });
-    expect(noTerminal.stdout + noTerminal.stderr).not.toContain("Умови надсилання");
+    expect(noTerminal.stdout + noTerminal.stderr).not.toContain("Terms of sending");
     await m.login();
     const down = await m.run(["submit", file, "--accept-terms", "2026-12-01", "--json"], {
       unreachable: true,
@@ -459,7 +477,7 @@ describe("imennyk logout", () => {
     });
     expect(m.predok.revoked).toEqual([refresh]);
     expect(existsSync(credentials())).toBe(false);
-    expect(result.stderr).toContain("відкликано");
+    expect(result.stderr).toContain("revoked");
     // The grant is gone on the server too.
     expect(m.predok.counts.refresh).toBe(0);
     expect(result.stderr).not.toContain(refresh);
@@ -471,7 +489,7 @@ describe("imennyk logout", () => {
     expect(result.code).toBe(0);
     expect(jsonOf(result.stdout)).toMatchObject({ removed: true, revoked: false });
     expect(m.predok.revoked).toEqual([]);
-    expect(result.stderr).toContain("діятиме до кінця строку refresh-токена");
+    expect(result.stderr).toContain("stays valid until the refresh token expires");
     expect(existsSync(credentials())).toBe(false);
   });
 
@@ -481,7 +499,7 @@ describe("imennyk logout", () => {
     const failed = await m.run(["logout", "--json"]);
     expect(failed.code).toBe(0);
     expect(jsonOf(failed.stdout)).toMatchObject({ removed: true, revoked: false });
-    expect(failed.stderr).toContain("діятиме до кінця строку refresh-токена");
+    expect(failed.stderr).toContain("stays valid until the refresh token expires");
     expect(existsSync(credentials())).toBe(false);
 
     await m.login();
@@ -489,7 +507,7 @@ describe("imennyk logout", () => {
     const down = await m.run(["logout", "--json"]);
     expect(down.code).toBe(0);
     expect(jsonOf(down.stdout)).toMatchObject({ removed: true, revoked: false });
-    expect(down.stderr).toContain("діятиме до кінця строку refresh-токена");
+    expect(down.stderr).toContain("stays valid until the refresh token expires");
     expect(existsSync(credentials())).toBe(false);
   });
 });

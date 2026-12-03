@@ -111,7 +111,7 @@ export async function runImennyk(argv: readonly string[], io: CommandIo): Promis
     const known =
       error instanceof PredokError
         ? error
-        : new PredokError("failed", error instanceof Error ? error.message : "невідома помилка");
+        : new PredokError("failed", error instanceof Error ? error.message : "unknown error");
     io.stderr(`${known.message}\n`);
     if (json) {
       io.stdout(

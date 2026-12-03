@@ -61,9 +61,11 @@ describe("imennyk units", () => {
     const human = await m.run(["units", "--days"]);
     expect(human.code).toBe(0);
     expect(human.stdout).toContain("Місячний ліміт: лишилось 660 з 1 000 юнітів.");
-    expect(human.stdout).toContain("№12 банка, прийнято, 2026-11-27 ВОА 1-77-1234");
-    expect(human.stdout).toContain("нараховано юнітів: 1604");
-    expect(human.stdout).toContain("№13 банка, отримано");
+    expect(human.stdout).toContain("Submissions:");
+    expect(human.stdout).toContain("#12 bank, accepted, 2026-11-27 ВОА 1-77-1234");
+    expect(human.stdout).toContain("units awarded: 1604");
+    expect(human.stdout).toContain("#13 bank, received");
+    expect(human.stdout).toContain("Day         from limit  from saved  available");
     expect(human.stdout).toContain("2026-11-29");
 
     const json = await m.run(["units", "--json"]);
@@ -88,11 +90,41 @@ describe("imennyk units", () => {
       structuredContent: name === "units" ? { ...UNITS, submissions: [returned] } : {},
     });
     const human = await m.run(["units"]);
-    expect(human.stdout).toContain("№14 банка, повернуто, 2026-11-29 a.zip");
-    expect(human.stdout).toContain("Причина: Вибірка замала: 30 місць.");
-    expect(human.stdout).not.toContain("bank returned");
+    expect(human.stdout).toContain("#14 bank, returned, 2026-11-29 a.zip");
+    expect(human.stdout).toContain("    Reason: Вибірка замала: 30 місць.");
+    expect(human.stdout).not.toContain("Note:");
     const json = await m.run(["units", "--json"]);
     expect(jsonOf(json.stdout).submissions).toEqual([returned]);
+  });
+
+  it("labels the text of an accepted submission as a note, not a reason", async () => {
+    await m.login();
+    const accepted = {
+      id: 16,
+      kind: "bank",
+      state: "accepted",
+      sent_at: "2026-11-30T10:00:00Z",
+      title: "b.zip",
+      reason_text: "Скани 3, 4 пропущено: їх уже залито.",
+    };
+    const rejected = {
+      id: 17,
+      kind: "bank",
+      state: "rejected",
+      sent_at: "2026-11-30T10:00:00Z",
+      title: "b.zip",
+      reason: "duplicate",
+    };
+    m.predok.tool = (name) => ({
+      content: [{ type: "text", text: "Ліміт." }],
+      structuredContent: name === "units" ? { ...UNITS, submissions: [accepted, rejected] } : {},
+    });
+    const human = await m.run(["units"]);
+    expect(human.stdout).toContain("#16 bank, accepted, 2026-11-30 b.zip");
+    expect(human.stdout).toContain("    Note: Скани 3, 4 пропущено: їх уже залито.");
+    expect(human.stdout).toContain("#17 bank, rejected, 2026-11-30 b.zip");
+    expect(human.stdout).toContain("    Reason: duplicate");
+    expect(human.stdout).not.toContain("Reason: Скани");
   });
 
   it("names a reversed submission with the word the site uses", async () => {
@@ -109,7 +141,7 @@ describe("imennyk units", () => {
       structuredContent: name === "units" ? { ...UNITS, submissions: [reversed] } : {},
     });
     const human = await m.run(["units"]);
-    expect(human.stdout).toContain("№15 банка, відкликано, 2026-11-29 a.zip");
+    expect(human.stdout).toContain("#15 bank, reversed, 2026-11-29 a.zip");
   });
 
   it("says nothing about earning units of its own: only what the text of Predok says", async () => {

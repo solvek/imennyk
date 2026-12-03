@@ -107,19 +107,19 @@ describe("the base under the dictionary of the case", () => {
     const surnames = hints.dictionary.filter((entry) => entry.kind === "surname");
     expect(surnames).toEqual([
       { kind: "surname", word: "Тестенко", canon: "Тестенків", note: null },
-      { kind: "surname", word: "Вигаданенко", canon: null, note: "Предок", origin: "predok" },
+      { kind: "surname", word: "Вигаданенко", canon: null, note: "Predok", origin: "predok" },
       {
         kind: "surname",
         word: "Wygadanenko",
         canon: "Вигаданенко",
-        note: "Предок",
+        note: "Predok",
         origin: "predok",
       },
       {
         kind: "surname",
         word: "Выгаданенко",
         canon: "Вигаданенко",
-        note: "Предок",
+        note: "Predok",
         origin: "predok",
       },
     ]);
@@ -127,10 +127,10 @@ describe("the base under the dictionary of the case", () => {
       kind: "place",
       word: "Нижня Вигадка",
       canon: null,
-      note: "Предок P302 hamlet",
+      note: "Predok P302 hamlet",
       origin: "predok",
     });
-    expect(formatHints(hints)).toContain("surname\tWygadanenko\tВигаданенко\tПредок");
+    expect(formatHints(hints)).toContain("surname\tWygadanenko\tВигаданенко\tPredok");
     expect(caseHints(db, { kind: "given", base: loadBase(allThree()) }).dictionary).toEqual([]);
   });
 

@@ -36,14 +36,14 @@ async function run(context: CommandContext): Promise<number> {
   try {
     bytes = new Uint8Array(readFileSync(path));
   } catch {
-    throw new PredokError("failed", `не вдалося прочитати ${path}`);
+    throw new PredokError("failed", `could not read ${path}`);
   }
   let pack;
   try {
     pack = readPackage(bytes);
   } catch (error) {
     if (error instanceof PackageError) {
-      throw new PredokError("failed", `${path} не пакет Іменника: ${error.message}`);
+      throw new PredokError("failed", `${path} is not a package of Imennyk: ${error.message}`);
     }
     throw error;
   }
@@ -53,7 +53,7 @@ async function run(context: CommandContext): Promise<number> {
   await client.mcp();
   const consent = await readConsent(client, lang);
   if (!consent.uploadsEnabled) {
-    throw new PredokError("rejected", "Предок зараз не приймає внески", {
+    throw new PredokError("rejected", "Predok does not take submissions now", {
       reason: "uploads_disabled",
     });
   }
@@ -61,15 +61,15 @@ async function run(context: CommandContext): Promise<number> {
   if (!consent.accept.bankVersions.includes(version)) {
     throw new PredokError(
       "rejected",
-      `Предок поки приймає банки версій ${consent.accept.bankVersions.join(", ")}, а в пакеті банка версії ${String(version)}. ` +
-        "Іменник не знижує версію банки: надіслати цей пакет зараз не можна.",
+      `Predok accepts banks of version ${consent.accept.bankVersions.join(", ")} for now, and the package holds a bank of version ${String(version)}. ` +
+        "Imennyk does not downgrade a bank: this package cannot be sent now.",
       { reason: "version", accepted_versions: consent.accept.bankVersions, bank_version: version },
     );
   }
   if (pack.size > consent.accept.maxBytes) {
     throw new PredokError(
       "rejected",
-      `пакет завеликий: ${String(pack.size)} байтів при межі ${String(consent.accept.maxBytes)}`,
+      `the package is too large: ${String(pack.size)} bytes, the limit is ${String(consent.accept.maxBytes)}`,
       { reason: "too_large", max_bytes: consent.accept.maxBytes },
     );
   }
@@ -78,7 +78,7 @@ async function run(context: CommandContext): Promise<number> {
   if (unpacked !== undefined && pack.manifest.bank.size > unpacked) {
     throw new PredokError(
       "rejected",
-      `банка завелика: ${String(pack.manifest.bank.size)} байтів при межі ${String(unpacked)}`,
+      `the bank is too large: ${String(pack.manifest.bank.size)} bytes, the limit is ${String(unpacked)}`,
       { reason: "too_large", max_unpacked_bytes: unpacked },
     );
   }
@@ -86,7 +86,7 @@ async function run(context: CommandContext): Promise<number> {
   const notices = knownSourceNotices(pack.bank);
   for (const line of notices) out.note(`! ${line}`);
 
-  out.say(`Умови надсилання (версія ${consent.version}):`);
+  out.say(`Terms of sending (version ${consent.version}):`);
   out.say(consent.text);
   if (consent.url !== undefined) out.say(consent.url);
   const given = values["accept-terms"];
@@ -94,14 +94,14 @@ async function run(context: CommandContext): Promise<number> {
     if (given !== consent.version) {
       throw new PredokError(
         "rejected",
-        `ви погодили версію ${given}, а чинна — ${consent.version}: прочитайте умови вище й повторіть з --accept-terms ${consent.version}`,
+        `you accepted version ${given}, but the current one is ${consent.version}: read the terms above and repeat with --accept-terms ${consent.version}`,
         { reason: "consent_version", version: consent.version },
       );
     }
   } else if (io.interactive) {
-    const answer = await io.ask("Підтверджуєте? [так/ні] ");
+    const answer = await io.ask("Confirm? [yes/no] ");
     if (!YES.test(answer.trim())) {
-      throw new PredokError("failed", "Згоди не надано: нічого не надіслано");
+      throw new PredokError("failed", "No consent given: nothing was sent");
     }
   } else {
     throw new UsageError(
@@ -118,13 +118,13 @@ async function run(context: CommandContext): Promise<number> {
   await putFile(io.fetch, ticket, bytes);
   const done = await completeSubmission(client, ticket.id, lang);
   if (done.state === "rejected") {
-    throw new PredokError("rejected", done.message ?? `Внесок №${String(ticket.id)} відхилено`, {
+    throw new PredokError("rejected", done.message ?? `Submission #${String(ticket.id)} rejected`, {
       reason: done.reason ?? "rejected",
       id: ticket.id,
       state: done.state,
     });
   }
-  out.say(done.message ?? `Внесок №${String(ticket.id)} отримано.`);
+  out.say(done.message ?? `Submission #${String(ticket.id)} received.`);
   out.result({
     submitted: true,
     id: ticket.id,

@@ -208,12 +208,12 @@ describe("client", () => {
     await loginTo(predok, store);
     const failing: CredentialStore = {
       ...store,
-      write: () => Promise.reject(new PredokError("failed", "не вдалося записати")),
+      write: () => Promise.reject(new PredokError("failed", "could not write")),
     };
     const error = await failure(
       clientAt(failing, new Date(T0.getTime() + 2 * HOUR)).callTool("points", {}, Ok),
     );
-    expect(error.message).toContain("не вдалося записати");
+    expect(error.message).toContain("could not write");
     expect(predok.counts.refresh).toBe(1);
     expect(predok.counts.toolCalls).toBe(0);
   });
