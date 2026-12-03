@@ -16,7 +16,7 @@ import {
 const SPREAD = { width: 6000, height: 4600 };
 const LINES = [
   { id: 11, ord: 1, x: 1100, y: 1000, w: 1000, h: 90 },
-  { id: 12, ord: 2, x: 1100, y: 1100, w: 1000, h: 90 },
+  { id: 12, ord: 2, x: 1100, y: 1040, w: 1000, h: 90 },
   { id: 13, ord: 3, x: 3700, y: 1000, w: 900, h: 90 },
 ];
 
@@ -51,7 +51,7 @@ describe("cropPlan", () => {
       });
     }
     const left = crops.find((c) => c.name === "L-1");
-    expect(left).toMatchObject({ x: 1090, w: 1020, scale: 1.75 });
+    expect(left).toMatchObject({ x: 950, w: 1180, scale: 1.75 });
   });
 
   it("keeps every image inside the largest the model takes", () => {

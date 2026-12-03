@@ -59,7 +59,8 @@ var MAX_EDGE = 2576;
 var MAX_PIXELS = 36e5;
 var RULER = 90;
 var IDS = 120;
-var COLUMN_PAD = 60;
+var COLUMN_PAD_LEFT = 200;
+var COLUMN_PAD_RIGHT = 80;
 var CROP_OVERLAP = 150;
 function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value));
@@ -138,8 +139,16 @@ function cropPlan(scan, options) {
   }
   for (const page of pages) {
     const col = options.cols?.[page.name];
-    const x0 = clamp((col?.[0] ?? page.x0) - (col === void 0 ? 0 : COLUMN_PAD), 0, width - 1);
-    const x1 = clamp((col?.[1] ?? page.x1) + (col === void 0 ? 0 : COLUMN_PAD), x0 + 1, width);
+    const x0 = clamp(
+      (col?.[0] ?? page.x0) - (col === void 0 ? 0 : COLUMN_PAD_LEFT),
+      0,
+      width - 1
+    );
+    const x1 = clamp(
+      (col?.[1] ?? page.x1) + (col === void 0 ? 0 : COLUMN_PAD_RIGHT),
+      x0 + 1,
+      width
+    );
     const w = x1 - x0;
     const scale = Math.min(options.columnZoom, (MAX_EDGE - RULER - IDS) / w);
     const outWidth = Math.round(w * scale) + RULER + IDS;

@@ -23,8 +23,12 @@ const MAX_PIXELS = 3_600_000;
 /** Margins of a crop, in pixels of the image sent: the ruler on the left, the ids on the right. */
 const RULER = 90;
 const IDS = 120;
-/** Scan pixels added on each side of the name column, so a long name is whole. */
-const COLUMN_PAD = 60;
+/**
+ * Scan pixels added to the name column: more on the left, where a surname written first often
+ * starts before the column the reader gave (408, scan 336: 160 px), less on the right.
+ */
+const COLUMN_PAD_LEFT = 200;
+const COLUMN_PAD_RIGHT = 80;
 /** Scan pixels two neighbouring crops of a column share, so a row on the edge is whole in one. */
 const CROP_OVERLAP = 150;
 
@@ -178,8 +182,16 @@ export function cropPlan(
   }
   for (const page of pages) {
     const col = options.cols?.[page.name];
-    const x0 = clamp((col?.[0] ?? page.x0) - (col === undefined ? 0 : COLUMN_PAD), 0, width - 1);
-    const x1 = clamp((col?.[1] ?? page.x1) + (col === undefined ? 0 : COLUMN_PAD), x0 + 1, width);
+    const x0 = clamp(
+      (col?.[0] ?? page.x0) - (col === undefined ? 0 : COLUMN_PAD_LEFT),
+      0,
+      width - 1,
+    );
+    const x1 = clamp(
+      (col?.[1] ?? page.x1) + (col === undefined ? 0 : COLUMN_PAD_RIGHT),
+      x0 + 1,
+      width,
+    );
     const w = x1 - x0;
     const scale = Math.min(options.columnZoom, (MAX_EDGE - RULER - IDS) / w);
     const outWidth = Math.round(w * scale) + RULER + IDS;
