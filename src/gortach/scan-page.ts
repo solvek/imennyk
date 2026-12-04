@@ -1,0 +1,627 @@
+// The page of a scan: the image with the segments of its markup, the scans before and after it,
+// and beside it the panel of blocks (scan-blocks.ts) where a reviewer reads and fixes what was
+// read: names of persons, the text of a segment, the state of doubts and sample places, the mark
+// «checked by a human». Forms post to Gortach; the script of the page sends them with fetch and
+// puts the block the server answers in place, so the scan stays where it was. Pure functions.
+import { reviewTone, type ReviewItem, type ReviewSet } from "../indexing/review.ts";
+import {
+  defaultLayouts,
+  type LayoutSummary,
+  type ScanImage,
+  type ScanView,
+  type SegmentView,
+} from "./browse.ts";
+import {
+  eventTitle,
+  frame,
+  ORIGIN_LABELS,
+  SEGMENT_LABELS,
+  tieWords,
+  word,
+} from "./browse-pages.ts";
+import { esc } from "./html.ts";
+import { scanHref, sectionHref } from "./nav.ts";
+import { elementLabel, STATUS_LABELS } from "./pages.ts";
+import type { BlockPerson, Jumps, Neighbour, ScanBlock, ScanPanel } from "./scan-blocks.ts";
+
+/** The share of the width of a scan the viewport shows at first: a hand is read without zooming. */
+export const DEFAULT_WIDTH_SHARE = 0.5;
+
+/**
+ * Where the viewport stands: without a box, the default scale from the top left corner; with a box
+ * (x, y, w, h in pixels of the scan), the box in the centre at the scale `keep` (the default one
+ * when null), or smaller when the box does not fit. Runs in the browser as well: its source is
+ * put into the page, so it uses nothing outside itself.
+ */
+export function homeView(
+  width: number,
+  height: number,
+  scanWidth: number,
+  share: number,
+  box: readonly [number, number, number, number] | null,
+  keep: number | null,
+): { scale: number; tx: number; ty: number } {
+  const typical = width / (scanWidth * share);
+  if (box === null) return { scale: typical, tx: 0, ty: 0 };
+  const [x, y, w, h] = box;
+  let scale = keep ?? typical;
+  if (w * scale > width * 0.9 || h * scale > height * 0.9)
+    scale = Math.min((width * 0.9) / w, (height * 0.9) / h);
+  return { scale, tx: width / 2 - (x + w / 2) * scale, ty: height / 2 - (y + h / 2) * scale };
+}
+
+const STYLE = `<style>
+  :root { --amber: #b7791f; --amber-tint: #fbf1dc; --sky: #1b6fae; --sky-tint: #e3f0fa; --danger-tint: #f8e6e3; }
+  html[data-theme="night"] { --amber: #e0a94a; --amber-tint: #3a2f1a; --sky: #62b6ea; --sky-tint: #18303f; --danger-tint: #3a2220; }
+  .g-layouts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; align-items: center; }
+  .g-layouts a { padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); font-size: 14px; }
+  .g-layouts a[aria-current="page"] { border-color: var(--grape); font-weight: 600; }
+  .g-scanhead { display: flex; align-items: center; gap: 16px; margin: 20px 0 4px; }
+  .g-scanhead h2 { margin: 0; }
+  .g-arrow { padding: 3px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); white-space: nowrap; }
+  .g-arrow.off { color: var(--muted); opacity: 0.5; }
+  .g-scan { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .g-scan { grid-template-columns: 1fr; } }
+  .vp { position: relative; overflow: hidden; height: clamp(360px, 76vh, 1000px); border: 1px solid var(--line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
+  .vp.drag { cursor: grabbing; }
+  .vp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .vp-in img { display: block; max-width: none; pointer-events: none; }
+  .vp-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
+  .vp-zoom button { width: 32px; padding: 2px 0; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+  .vp-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 6px 0; }
+  .vp-tools a { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); }
+  .g-mk { position: absolute; left: 0; top: 0; overflow: visible; }
+  .g-mk polygon { fill: transparent; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: pointer; }
+  .g-mk .k-record { stroke: var(--grape); stroke-dasharray: 6 4; }
+  .g-mk .k-line { stroke: #2f7fb5; }
+  .g-mk .k-word { stroke: #c27c0e; }
+  .g-mk polygon.sel { stroke: var(--danger); stroke-width: 3; fill: rgb(163 53 43 / 0.12); }
+  .vp.hide-record .k-record, .vp.hide-line .k-line, .vp.hide-word .k-word { display: none; }
+  .g-scan-side { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .g-side-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
+  .g-side-head label { display: inline-flex; gap: 4px; align-items: center; }
+  .g-side-toggle { display: none; margin-left: auto; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; padding: 2px 10px; }
+  .g-side-body { position: relative; max-height: 76vh; overflow: auto; padding: 6px 10px 12px; }
+  .g-run { margin: 12px 0 4px; color: var(--grape); font-size: 13px; font-weight: 600; }
+  .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 8px; cursor: pointer; }
+  .g-blk .g-blk { margin: 6px 0 0 6px; }
+  .g-blk.sel { outline: 2px solid var(--grape); background: var(--tint); }
+  .g-blk.k-record > .g-tx { color: var(--muted); font-size: 13px; }
+  .g-tx { font: 17px/1.45 var(--serif); display: flex; gap: 6px; align-items: baseline; }
+  .g-tx .t { flex: 1; }
+  .g-tx mark { background: transparent; border-bottom: 2px solid #c27c0e; color: inherit; }
+  .g-tx mark.sel { background: rgb(194 124 14 / 0.25); }
+  .g-rest > .g-tx { font: 13px var(--sans); color: var(--muted); }
+  .g-note { color: var(--muted); font-style: italic; }
+  .g-p { margin: 6px 0 0; padding: 4px 8px; border-left: 4px solid var(--line); border-radius: 4px; cursor: default; }
+  .g-p.v-1 { border-left-color: var(--leaf); background: var(--leaf-tint); }
+  .g-p.has-sample { border-left-color: var(--sky); background: var(--sky-tint); }
+  .g-p.has-doubt { border-left-color: var(--amber); background: var(--amber-tint); }
+  .g-p.v-1.has-doubt, .g-p.v-1.has-sample { border-left-color: var(--leaf); background: var(--leaf-tint); }
+  .g-p-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .g-p-name { font-weight: 600; color: inherit; }
+  .g-chk { display: inline; margin: 0; }
+  .g-chk input { width: 16px; height: 16px; accent-color: var(--leaf); vertical-align: -3px; }
+  .g-tag { font-size: 12px; padding: 0 6px; border-radius: 99px; color: #fff; }
+  .g-tag.doubt { background: var(--amber); }
+  .g-tag.sample { background: var(--sky); }
+  .g-jumps { display: inline-flex; gap: 2px; align-items: center; font-size: 12px; color: var(--muted); }
+  .g-jumps a, .g-jumps span.off { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; color: inherit; background: var(--card); }
+  .g-jumps span.off { opacity: 0.4; }
+  .g-jumps .w { margin: 0 2px; }
+  .g-edit { display: inline-block; }
+  .g-edit summary { list-style: none; cursor: pointer; color: var(--muted); padding: 0 4px; }
+  .g-edit summary::-webkit-details-marker { display: none; }
+  .g-edit[open] { display: block; }
+  .g-edit form, .g-it form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 0; }
+  .g-edit input, .g-edit textarea, .g-it input { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+  .g-edit textarea { width: 100%; min-height: 3em; font: 16px var(--serif); }
+  .g-blk button { font: inherit; font-size: 14px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+  .g-blk button.ok { border-color: var(--leaf); color: var(--leaf); }
+  .g-blk button.bad { border-color: var(--danger); color: var(--danger); }
+  .g-it { margin: 4px 0 0; padding: 4px 8px; border-radius: 6px; font-size: 14px; background: var(--card); border: 1px solid var(--soft); }
+  .g-it.tone-ok { background: var(--leaf-tint); box-shadow: inset 4px 0 var(--leaf); }
+  .g-it.tone-error { background: var(--danger-tint); box-shadow: inset 4px 0 var(--danger); }
+  .g-it .read { font: 500 16px var(--serif); }
+  .g-it .meta { color: var(--muted); }
+  .g-ev, .g-tie { margin: 4px 0 0; font-size: 14px; cursor: default; }
+  .g-ev::before { content: "подія: "; color: var(--muted); }
+  .g-err { color: var(--danger); font-size: 14px; margin: 4px 0 0; }
+  .g-imgfail { display: none; }
+  .img-failed .g-imgfail { display: block; }
+  html.g-lock { overflow: hidden; }
+  .g-scan.g-full { position: fixed; inset: 0; z-index: 1000; display: block; background: #2c2824; }
+  .g-scan.g-full .vp { height: 100vh; border: 0; }
+  .g-scan.g-full .vp-tools, .g-scan.g-full .g-imgfail { display: none; }
+  .g-scan.g-full .g-scan-side { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: min(440px, 42vw); box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); z-index: 3; }
+  .g-scan.g-full .g-side-body { max-height: 78vh; }
+  .g-scan.g-full .g-side-toggle { display: inline-block; }
+  .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
+  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers { display: none; }
+</style>`;
+
+const SCRIPT = `<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const scan = document.querySelector(".g-scan");
+  const vp = scan && scan.querySelector(".vp");
+  if (!vp) return;
+  const side = scan.querySelector(".g-scan-side");
+  const body = side.querySelector(".g-side-body");
+  const inner = vp.querySelector(".vp-in");
+  const sw = +vp.dataset.sw, share = +vp.dataset.share;
+  const homeView = ${homeView.toString()};
+  let scale = 1, tx = 0, ty = 0, touched = false, focus = null, current = null;
+  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")"; };
+  const place = (keep) => {
+    const v = homeView(vp.clientWidth, vp.clientHeight, sw, share, focus, keep);
+    scale = v.scale; tx = v.tx; ty = v.ty; apply();
+  };
+  const zoom = (k, cx, cy) => {
+    touched = true;
+    const next = Math.min(8, Math.max(0.02, scale * k));
+    tx = cx - (cx - tx) * next / scale;
+    ty = cy - (cy - ty) * next / scale;
+    scale = next;
+    apply();
+  };
+  const blockOf = (id) => {
+    const el = body.querySelector('[data-seg="' + id + '"]');
+    return el ? [el, el.closest("[data-blk]")] : [null, null];
+  };
+  // how.panel: bring the block to the middle of the panel; how.scan: "home" (default scale) or
+  // "keep" (the scale as it is) puts the segment in the middle of the viewport, null leaves it.
+  const select = (id, how) => {
+    for (const el of scan.querySelectorAll(".sel")) el.classList.remove("sel");
+    current = id;
+    if (!id) return;
+    const poly = vp.querySelector('polygon[data-seg="' + id + '"]');
+    const [el, blk] = blockOf(id);
+    if (poly) poly.classList.add("sel");
+    if (el) el.classList.add("sel");
+    if (blk) blk.classList.add("sel");
+    if (how.panel && blk) body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
+    if (poly) {
+      const b = poly.getBBox();
+      focus = [b.x, b.y, b.width, b.height];
+      if (how.scan === "home") { touched = false; place(null); }
+      else if (how.scan === "keep") { touched = true; place(scale); }
+    }
+    const url = new URL(location.href);
+    url.searchParams.set("seg", id);
+    url.hash = "";
+    history.replaceState(null, "", url);
+  };
+  let last = null, down = null;
+  vp.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    const poly = e.target.closest("polygon");
+    down = [poly ? poly.dataset.seg : null, e.clientX, e.clientY];
+    last = [e.clientX, e.clientY];
+    vp.setPointerCapture(e.pointerId);
+    vp.classList.add("drag");
+  });
+  vp.addEventListener("pointermove", (e) => {
+    if (!last) return;
+    touched = true;
+    tx += e.clientX - last[0];
+    ty += e.clientY - last[1];
+    last = [e.clientX, e.clientY];
+    apply();
+  });
+  const stop = (e) => {
+    // A click on a segment, not a drag of the scan: the pointer moved less than a few pixels.
+    if (down && down[0] && e && Math.abs(e.clientX - down[1]) + Math.abs(e.clientY - down[2]) < 5)
+      select(down[0], { panel: true, scan: null });
+    last = null; down = null;
+    vp.classList.remove("drag");
+  };
+  vp.addEventListener("pointerup", stop);
+  vp.addEventListener("pointercancel", () => stop(null));
+  vp.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const r = vp.getBoundingClientRect();
+    zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  const setFull = (on) => {
+    scan.classList.toggle("g-full", on);
+    document.documentElement.classList.toggle("g-lock", on);
+    const button = vp.querySelector('[data-act="full"]');
+    if (button) button.setAttribute("aria-pressed", String(on));
+    if (on && scan.requestFullscreen && !document.fullscreenElement) scan.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    requestAnimationFrame(() => { if (focus) place(touched ? scale : null); else if (!touched) place(null); });
+  };
+  for (const button of vp.querySelectorAll("button[data-act]")) {
+    button.addEventListener("click", () => {
+      const W = vp.clientWidth, H = vp.clientHeight, act = button.dataset.act;
+      if (act === "in") zoom(1.5, W / 2, H / 2);
+      else if (act === "out") zoom(1 / 1.5, W / 2, H / 2);
+      else if (act === "full") setFull(!scan.classList.contains("g-full"));
+      else { touched = false; place(null); }
+    });
+  }
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) setFull(false);
+  });
+  const toggle = side.querySelector(".g-side-toggle");
+  if (toggle) toggle.addEventListener("click", () => {
+    const collapsed = side.classList.toggle("g-collapsed");
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.textContent = collapsed ? "⟨ блоки" : "⟩";
+  });
+  for (const box of side.querySelectorAll("[data-layer]"))
+    box.addEventListener("change", () => vp.classList.toggle("hide-" + box.dataset.layer, !box.checked));
+  // A click on a block (not on a link or a field) selects its segment and brings it to the middle
+  // of the viewport at the scale as it is.
+  body.addEventListener("click", (e) => {
+    if (e.target.closest("a, button, input, textarea, select, summary, label, form, .g-p, .g-ev, .g-tie")) return;
+    const el = e.target.closest("[data-seg]");
+    if (el) select(el.dataset.seg, { panel: false, scan: "keep" });
+  });
+  body.addEventListener("change", (e) => {
+    if (e.target.matches("input[data-auto]")) e.target.form.requestSubmit();
+  });
+  body.addEventListener("submit", async (e) => {
+    const form = e.target;
+    const blk = form.closest("[data-blk]");
+    if (!blk) return;
+    e.preventDefault();
+    const data = new URLSearchParams(new FormData(form, e.submitter));
+    let answer;
+    try {
+      answer = await fetch(form.action, { method: "POST", body: data, headers: { "x-gortach": "block" } });
+    } catch (error) {
+      form.submit();
+      return;
+    }
+    const text = await answer.text();
+    if (answer.ok) {
+      const t = document.createElement("template");
+      t.innerHTML = text.trim();
+      const fresh = t.content.firstElementChild;
+      if (fresh) blk.replaceWith(fresh);
+      if (current) {
+        const [el, again] = blockOf(current);
+        if (el) el.classList.add("sel");
+        if (again) again.classList.add("sel");
+      }
+    } else {
+      let err = blk.querySelector(":scope > .g-err");
+      if (!err) { err = document.createElement("p"); err.className = "g-err"; blk.append(err); }
+      err.textContent = text;
+    }
+  });
+  new ResizeObserver(() => { if (!touched) place(null); }).observe(vp);
+  if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
+  else place(null);
+});
+</script>`;
+
+// --- Pieces -------------------------------------------------------------------------------------
+
+const KIND_ORDER: Readonly<Record<string, number>> = { record: 0, line: 1, word: 2 };
+
+const num = (n: number): string => String(n);
+
+function points(segment: SegmentView, width: number, height: number): string {
+  return (segment.polygon ?? [])
+    .map(
+      ([x, y]) =>
+        `${String(Math.round(x * width * 10) / 10)},${String(Math.round(y * height * 10) / 10)}`,
+    )
+    .join(" ");
+}
+
+/**
+ * Every layout of the scan; with two readings or more, «усе прочитане» comes first and is the
+ * default, otherwise the one default layout is marked so.
+ */
+function layoutPicker(ctx: PageContext, view: ScanView): string {
+  if (view.layouts.length === 0) return `<p class="g-note">Розмітки в цього скана немає.</p>`;
+  const defaults = defaultLayouts(view.layouts);
+  const together =
+    defaults.length < 2
+      ? ""
+      : `<a href="${esc(scanHref(ctx.caseName, view.scan.id, null, undefined, ctx.run))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`усе прочитане (${defaults.map((l) => `v${num(l.version)}`).join(" + ")}) · типова`)}</a>`;
+  const links = view.layouts
+    .map((l: LayoutSummary) => {
+      const isDefault = defaults.length === 1 && defaults[0]?.id === l.id;
+      const current = view.shown.length === 1 && view.shown[0]?.id === l.id;
+      const label = `v${num(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} · ${num(l.segments)}${isDefault ? " · типова" : ""}`;
+      return `<a href="${esc(scanHref(ctx.caseName, view.scan.id, null, l.version, ctx.run))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
+    })
+    .join("");
+  return `<div class="g-layouts"><span class="fine">Розмітки:</span>${together}${links}</div>`;
+}
+
+/** The address the browser loads the image from: Gortach's route to the raw store, or the scan's. */
+function imageSrc(caseName: string, image: ScanImage): string | null {
+  if (image === null) return null;
+  return image.kind === "raw"
+    ? `/c/${encodeURIComponent(caseName)}/raw/${encodeURIComponent(image.file)}`
+    : image.url;
+}
+
+/** What every form and link of the page keeps: the case, the scan, the layout and the run. */
+interface PageContext {
+  readonly caseName: string;
+  readonly scanId: number;
+  /** The version asked for, when the page shows one layout that is not the default view. */
+  readonly version: number | undefined;
+  /** The run named in links and forms, when the case has several. */
+  readonly run: number | null;
+}
+
+function contextOf(data: ScanPageData): PageContext {
+  const one = data.view.shown[0];
+  return {
+    caseName: data.caseName,
+    scanId: data.view.scan.id,
+    version: data.view.combined || one === undefined ? undefined : one.version,
+    run: data.run,
+  };
+}
+
+function hidden(name: string, value: string): string {
+  return `<input type="hidden" name="${name}" value="${esc(value)}">`;
+}
+
+/** The fields every form of a block sends: the block to answer with, the layout and the run. */
+function keep(ctx: PageContext, block: string): string {
+  return `${hidden("blk", block)}${ctx.version === undefined ? "" : hidden("layout", num(ctx.version))}${ctx.run === null ? "" : hidden("run", num(ctx.run))}`;
+}
+
+/** The address of an action on the scan: `/c/<case>/scans/<scan>/<path>`. */
+export function scanActionHref(caseName: string, scanId: number, path: string): string {
+  return `${sectionHref(caseName, "scans", scanId)}/${path}`;
+}
+
+function form(ctx: PageContext, block: string, path: string, inner: string, cls = ""): string {
+  return `<form method="post"${cls === "" ? "" : ` class="${cls}"`} action="${esc(scanActionHref(ctx.caseName, ctx.scanId, path))}">${keep(ctx, block)}${inner}</form>`;
+}
+
+function neighbourLink(
+  ctx: PageContext,
+  view: ScanView,
+  scan: Neighbour | null,
+  rel: "prev" | "next",
+): string {
+  const arrow = rel === "prev" ? "←" : "→";
+  const title = rel === "prev" ? "попередній скан" : "наступний скан";
+  if (scan === null)
+    return `<span class="g-arrow off" aria-disabled="true" title="${title}: немає">${arrow}</span>`;
+  // The layout asked for is kept when the next scan has one of that version; else its default.
+  const version =
+    ctx.version !== undefined && scan.versions.includes(ctx.version) && !view.combined
+      ? ctx.version
+      : undefined;
+  const text = rel === "prev" ? `← ${scan.name}` : `${scan.name} →`;
+  return `<a class="g-arrow" rel="${rel}" title="${title}" href="${esc(scanHref(ctx.caseName, scan.id, null, version, ctx.run))}">${esc(text)}</a>`;
+}
+
+/** The text of a block: words that have a text are marked in it, the others only anchor. */
+function blockText(segment: SegmentView, words: readonly SegmentView[]): string {
+  if (segment.text === null) {
+    const label = `${word(SEGMENT_LABELS, segment.kind)} ${num(segment.ord)}`;
+    const anchors = words.map((w) => `<a id="s${num(w.id)}" data-seg="${num(w.id)}"></a>`).join("");
+    return `<span class="g-note">${esc(label)}</span>${anchors}`;
+  }
+  let at = 0;
+  let out = "";
+  const anchors: string[] = [];
+  for (const w of words) {
+    const found = w.text === null ? -1 : segment.text.indexOf(w.text, at);
+    if (w.text === null || found === -1) {
+      anchors.push(`<a id="s${num(w.id)}" data-seg="${num(w.id)}"></a>`);
+      continue;
+    }
+    out += `${esc(segment.text.slice(at, found))}<mark id="s${num(w.id)}" data-seg="${num(w.id)}">${esc(w.text)}</mark>`;
+    at = found + w.text.length;
+  }
+  return out + esc(segment.text.slice(at)) + anchors.join("");
+}
+
+function textEditor(ctx: PageContext, segment: SegmentView): string {
+  const key = num(segment.id);
+  return `<details class="g-edit"><summary title="правити текст">✎</summary>${form(
+    ctx,
+    key,
+    `segments/${key}/text`,
+    `<textarea name="text" aria-label="текст сегмента">${esc(segment.text ?? "")}</textarea><button>зберегти текст</button>`,
+  )}</details>`;
+}
+
+function jumpLinks(ctx: PageContext, jumps: Jumps, label: string, what: string): string {
+  const one = (rel: "prev" | "next"): string => {
+    const target = jumps[rel];
+    const arrow = rel === "prev" ? "‹" : "›";
+    const title = `${rel === "prev" ? "попередній" : "наступний"} ${what}`;
+    if (target === null)
+      return `<span class="off" aria-disabled="true" title="${esc(title)}: немає">${arrow}</span>`;
+    const href = scanHref(ctx.caseName, target.scan.id, target.segment, undefined, ctx.run);
+    const anchor = target.segment === null ? "" : `#s${num(target.segment)}`;
+    return `<a rel="${rel}" data-jump="${esc(label)}" title="${esc(`${title}: скан ${target.scan.name}`)}" href="${esc(href + anchor)}">${arrow}</a>`;
+  };
+  return `${one("prev")}<span class="w">${esc(label)}</span>${one("next")}`;
+}
+
+const SET_LABELS: Readonly<Record<ReviewSet, string>> = { doubt: "сумнів", sample: "вибірка" };
+
+function itemHtml(ctx: PageContext, block: string, item: ReviewItem): string {
+  const tone = reviewTone(item.status);
+  const route = `items/${item.set}/${num(item.id)}`;
+  const title =
+    item.set === "doubt"
+      ? `сумнів · ${elementLabel(item.element)}`
+      : `вибірка ${num(item.rank ?? item.id)} · ${elementLabel(item.element)}`;
+  const facts = [
+    item.variants === null ? "" : `варіанти: ${esc(item.variants)}`,
+    item.agentNote === null ? "" : `агент: ${esc(item.agentNote)}`,
+    item.status !== "open" && item.currentValue !== null && item.currentValue !== item.readText
+      ? `зараз у базі: ${esc(item.currentValue)}`
+      : "",
+  ].filter((fact) => fact !== "");
+  const state = `стан: <strong>${esc(STATUS_LABELS[item.status])}</strong>${item.note === null ? "" : ` · ${esc(item.note)}`}`;
+  const actions =
+    item.status === "open"
+      ? form(
+          ctx,
+          block,
+          `${route}/status`,
+          `<input name="note" placeholder="примітка" size="14" aria-label="примітка"><button class="ok" name="status" value="confirmed">правильно</button><button class="bad" name="status" value="unknown">не читається</button>`,
+        )
+      : form(ctx, block, `${route}/reopen`, `<button>відкрити знову</button>`);
+  return `<div class="g-it${tone === null ? "" : ` tone-${tone}`}" id="i-${item.set}-${num(item.id)}">${esc(title)}: <span class="read">«${esc(item.readText ?? "—")}»</span>${facts.length === 0 ? "" : ` <span class="meta">${facts.join(" · ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
+}
+
+function personHtml(ctx: PageContext, block: string, person: BlockPerson): string {
+  const key = num(person.id);
+  const open = (set: ReviewSet): boolean =>
+    person.items.some((item) => item.set === set && item.status === "open");
+  const classes = [
+    "g-p",
+    person.verified ? "v-1" : "v-0",
+    open("doubt") ? "has-doubt" : "",
+    open("sample") ? "has-sample" : "",
+  ].filter((c) => c !== "");
+  const check = form(
+    ctx,
+    block,
+    `persons/${key}/check`,
+    `${hidden("on", "0")}<label title="перевірено людиною"><input type="checkbox" name="on" value="1" data-auto${person.verified ? " checked" : ""} aria-label="перевірено людиною"></label><noscript><button>зберегти</button></noscript>`,
+    "g-chk",
+  );
+  const tags = (["doubt", "sample"] as const)
+    .filter(open)
+    .map((set) => `<span class="g-tag ${set}">${SET_LABELS[set]}</span>`)
+    .join("");
+  const arrows = `<span class="g-jumps">${jumpLinks(ctx, person.jumps.doubt, "сумн.", "сумнівний")} ${jumpLinks(ctx, person.jumps.sample, "вибірка", "з вибірки")}</span>`;
+  const field = (name: "given" | "patronymic" | "surname", label: string): string =>
+    `<input name="${name}" value="${esc(person[name] ?? "")}" placeholder="${label}" aria-label="${label}" size="12">`;
+  const editor = `<details class="g-edit"><summary title="правити ім'я">✎</summary>${form(
+    ctx,
+    block,
+    `persons/${key}/name`,
+    `${field("given", "ім'я")}${field("patronymic", "по батькові")}${field("surname", "прізвище")}<button>зберегти</button>`,
+  )}</details>`;
+  const items = person.items.map((item) => itemHtml(ctx, block, item)).join("");
+  return `<div class="${classes.join(" ")}" id="p${key}" data-person="${key}"><div class="g-p-line">${check}<a class="g-p-name" href="${esc(sectionHref(ctx.caseName, "persons", person.id))}">${esc(person.label)}</a>${tags}${arrows}${editor}</div>${items}</div>`;
+}
+
+function blockHtml(ctx: PageContext, block: ScanBlock): string {
+  const key = block.segment === null ? "rest" : num(block.segment.id);
+  const head =
+    block.segment === null
+      ? `<div class="g-tx">Без місця на цьому вигляді скана</div>`
+      : `<div class="g-tx"><span class="t">${blockText(block.segment, block.words)}${block.segment.polygon === null ? ' <span class="fine">(без місця на скані)</span>' : ""}</span>${textEditor(ctx, block.segment)}</div>`;
+  const persons = block.persons.map((p) => personHtml(ctx, key, p)).join("");
+  const loose = block.items.map((item) => itemHtml(ctx, key, item)).join("");
+  const ties = block.ties
+    .map(
+      (t) =>
+        `<div class="g-tie"><a href="${esc(sectionHref(ctx.caseName, "persons", t.person.id))}">${esc(t.person.label)}</a> — ${esc(tieWords(t))} — <a href="${esc(sectionHref(ctx.caseName, "persons", t.other.id))}">${esc(t.other.label)}</a></div>`,
+    )
+    .join("");
+  const events = block.events
+    .map(
+      (e) =>
+        `<div class="g-ev"><a href="${esc(sectionHref(ctx.caseName, "events", e.id))}">${esc(eventTitle(e))}</a></div>`,
+    )
+    .join("");
+  const children = block.children.map((child) => blockHtml(ctx, child)).join("");
+  const attrs =
+    block.segment === null
+      ? `class="g-blk g-rest" id="s-rest" data-blk="rest"`
+      : `class="g-blk k-${block.segment.kind}" id="s${key}" data-blk="${key}" data-seg="${key}"`;
+  return `<section ${attrs}>${head}${loose}${persons}${ties}${events}${children}</section>`;
+}
+
+/** The blocks in reading order; with several readings shown, each reading has its heading. */
+function blocksHtml(ctx: PageContext, view: ScanView, panel: ScanPanel): string {
+  if (view.shown.length === 0 && panel.rest === null)
+    return `<p class="g-note">На цьому скані нічого не прочитано.</p>`;
+  const headed = view.shown.length > 1;
+  let version: number | null = null;
+  const out: string[] = [];
+  for (const block of panel.blocks) {
+    const v = block.segment?.layoutVersion ?? null;
+    if (headed && v !== null && v !== version)
+      out.push(`<div class="g-run">читання v${num(v)}</div>`);
+    version = v;
+    out.push(blockHtml(ctx, block));
+  }
+  if (view.shown.length > 0 && !view.segments.some((s) => s.text !== null))
+    out.unshift(`<p class="g-note">У цій розмітці тексту немає (лише місця рядків).</p>`);
+  if (panel.rest !== null) out.push(blockHtml(ctx, panel.rest));
+  return out.join("");
+}
+
+// --- The page -----------------------------------------------------------------------------------
+
+export interface ScanPageData {
+  readonly caseName: string;
+  readonly view: ScanView;
+  readonly image: ScanImage;
+  readonly panel: ScanPanel;
+  /** The run named in links and forms, when the case has several; null otherwise. */
+  readonly run: number | null;
+}
+
+/** One block of the page, as the answer to a form sent from it; null when there is no such block. */
+export function blockFragment(data: ScanPageData, block: ScanBlock): string {
+  return blockHtml(contextOf(data), block);
+}
+
+export function scanPage(data: ScanPageData): string {
+  const { caseName, view, panel } = data;
+  const ctx = contextOf(data);
+  const { width, height } = view.scan;
+  const src = imageSrc(caseName, data.image);
+  const shape = view.segments
+    .filter((s) => s.polygon !== null)
+    .toSorted((a, b) => (KIND_ORDER[a.kind] ?? 0) - (KIND_ORDER[b.kind] ?? 0))
+    .map(
+      (s) =>
+        `<polygon class="k-${s.kind}" data-seg="${num(s.id)}" points="${points(s, width, height)}"><title>${esc(`${word(SEGMENT_LABELS, s.kind)} ${num(s.ord)}${s.text === null ? "" : `: ${s.text}`}`)}</title></polygon>`,
+    )
+    .join("");
+  const img =
+    src === null
+      ? ""
+      : `<img src="${esc(src)}" width="${num(width)}" height="${num(height)}" alt="скан ${esc(view.scan.name)}" draggable="false" onerror="this.closest('.g-scan').classList.add('img-failed')">`;
+  const noImage =
+    src === null
+      ? `<p class="g-note">Зображення скана немає: файла ${esc(view.scan.name)}.jpg немає в сховищі сирих сканів, а адреса скана не http(s). Розмітку й транскрипцію показано без нього.</p>`
+      : "";
+  const failed = `<p class="g-note g-imgfail">Зображення не завантажилось${data.image?.kind === "url" ? " за адресою скана (можливо, це сторінка переглядача, а не зображення)" : ""}. Розмітку й транскрипцію показано без нього.</p>`;
+  const sel = view.selected === null ? "" : ` data-sel="${num(view.selected)}"`;
+  const viewport = `<div class="vp" data-sw="${num(width)}" data-sh="${num(height)}" data-share="${String(DEFAULT_WIDTH_SHARE)}"${sel}>
+      <div class="vp-in" style="width:${num(width)}px;height:${num(height)}px">${img}<svg class="g-mk" viewBox="0 0 ${num(width)} ${num(height)}" width="${num(width)}" height="${num(height)}">${shape}</svg></div>
+      <div class="vp-zoom"><button type="button" data-act="out" title="менше">−</button><button type="button" data-act="home" title="типовий масштаб">◎</button><button type="button" data-act="in" title="більше">+</button><button type="button" data-act="full" title="на весь екран і назад" aria-pressed="false">⛶</button></div>
+    </div>
+    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; Ctrl + колесо — масштаб; клік по сегменту — його блок; клік по блоку — його місце на скані; ⛶ — на весь екран</span></div>`;
+  const layers = (["record", "line", "word"] as const)
+    .map(
+      (k) =>
+        `<label><input type="checkbox" data-layer="${k}" checked> ${word(SEGMENT_LABELS, k)}</label>`,
+    )
+    .join("");
+  const original = /^https?:\/\//iu.test(view.scan.url)
+    ? ` · <a href="${esc(view.scan.url)}" target="_blank" rel="noopener">оригінал ↗</a>`
+    : "";
+  const body = `<div class="g-scanhead">${neighbourLink(ctx, view, panel.prev, "prev")}<h2>Скан ${esc(view.scan.name)}</h2>${neighbourLink(ctx, view, panel.next, "next")}</div>
+    <p class="fine">${num(width)} × ${num(height)}${original}</p>
+    ${layoutPicker(ctx, view)}${noImage}
+    <div class="g-scan">
+      <div class="g-vpwrap">${failed}${viewport}</div>
+      <aside class="g-scan-side" aria-label="Прочитане на скані">
+        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}<button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
+        <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
+      </aside>
+    </div>`;
+  return frame(caseName, `скан ${view.scan.name}`, "scans", body, STYLE + SCRIPT);
+}

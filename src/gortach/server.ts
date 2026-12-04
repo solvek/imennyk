@@ -3,10 +3,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { DatabaseSync } from "node:sqlite";
 import { openCaseDb } from "../indexing/db.ts";
 import { REVIEW_STATUSES } from "../indexing/enums.ts";
+import { selectRows } from "../indexing/db.ts";
 import {
   findItem,
-  fixName,
+  fixPersonNames,
   listItems,
+  NAME_COLUMNS,
+  setSegmentText,
+  type NameChange,
   listRuns,
   progress,
   recordErrorRate,
@@ -42,14 +46,17 @@ import {
   personsListPage,
   placeCardPage,
   placesListPage,
-  scanPage,
   scansListPage,
   searchPage,
   tieCardPage,
   tiesListPage,
 } from "./browse-pages.ts";
 import { findInCases } from "./find.ts";
-import { isBrowseSection, type BrowseSection } from "./nav.ts";
+import { findBlock, scanPanel } from "./scan-blocks.ts";
+import { blockFragment, scanPage, type ScanPageData } from "./scan-page.ts";
+import { clearVerified, setVerified } from "../indexing/verification.ts";
+import { z } from "zod";
+import { isBrowseSection, scanHref, type BrowseSection } from "./nav.ts";
 import { caseHref, casePage, casesPage, errorPage, noDatabasePage } from "./pages.ts";
 
 export interface GortachOptions {
@@ -220,6 +227,29 @@ async function handle(
     redirect(res, caseHref(caseName, "doubt"));
     return;
   }
+  if (section === "scans" && method === "POST") {
+    if (!options.catalog.hasBank(caseName)) throw new NotFound();
+    const form = await readForm(req);
+    const fragment = req.headers["x-gortach"] === "block";
+    const db = openCaseDb(options.catalog.bankPath(caseName));
+    try {
+      const answer = scanAct(db, raw, caseName, rest, form, clock(options), fragment);
+      if (answer.kind === "block") send(res, 200, TEXT, answer.html);
+      else redirect(res, answer.location);
+    } catch (error) {
+      // The script of the page shows the reason in the block; a plain form gets the error page.
+      if (!fragment || error instanceof NotFound || error instanceof NotInBank) throw error;
+      send(
+        res,
+        400,
+        "text/plain; charset=utf-8",
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      db.close();
+    }
+    return;
+  }
   if (isBrowseSection(section)) {
     if (method !== "GET" || rest.length > 1) throw new NotFound();
     if (!options.catalog.hasBank(caseName)) {
@@ -249,7 +279,7 @@ async function handle(
       send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
     } else if (method === "POST") {
       const form = await readForm(req);
-      const back = act(db, caseName, set, rest, form, clock(options));
+      const back = act(db, caseName, set, rest, form);
       redirect(res, back);
     } else {
       throw new NotFound();
@@ -286,56 +316,183 @@ function showCase(
       caseName,
       filter,
       run: shownRun(runs, run),
-      hasScan: (file) => raw.has(file),
     },
   });
 }
 
-/** Runs one action; returns where to go next. A failed action throws and changes nothing. */
+/**
+ * The one action of a review list: «Записати» of the sample. The items themselves are reviewed in
+ * the blocks of their scan (see {@link scanAct}).
+ */
 function act(
   db: DatabaseSync,
   caseName: string,
   set: ReviewSet,
   rest: readonly string[],
   form: URLSearchParams,
-  at: string,
 ): string {
   const filter = filterOf(form, "f_");
   const runs = listRuns(db);
   const run = chooseRun(runs, form.get("run"));
   if (run === null) throw new NotFound();
-  const tab = caseHref(caseName, set, query(filter, shownRun(runs, run)));
-  if (set === "sample" && rest.length === 1 && rest[0] === "rate") {
-    recordErrorRate(db, run);
-    return tab;
+  if (set !== "sample" || rest.length !== 1 || rest[0] !== "rate") throw new NotFound();
+  recordErrorRate(db, run);
+  return caseHref(caseName, set, query(filter, shownRun(runs, run)));
+}
+
+type ScanAnswer =
+  | { readonly kind: "block"; readonly html: string }
+  | { readonly kind: "redirect"; readonly location: string };
+
+const personOnScanRow = z.object({
+  scan_id: z.number(),
+  given: z.string().nullable(),
+  patronymic: z.string().nullable(),
+  surname: z.string().nullable(),
+});
+
+/** The parts of the name the form changes, each with the review items of the run it answers. */
+function nameChanges(
+  db: DatabaseSync,
+  personId: number,
+  person: z.infer<typeof personOnScanRow>,
+  run: number | null,
+  form: URLSearchParams,
+): NameChange[] {
+  const items =
+    run === null
+      ? []
+      : [
+          ...listItems(db, "doubt", run, { scanId: person.scan_id }),
+          ...listItems(db, "sample", run, { scanId: person.scan_id }),
+        ].filter((item) => item.personId === personId && item.editable);
+  const changes: NameChange[] = [];
+  for (const part of NAME_COLUMNS) {
+    const sent = form.get(part);
+    if (sent === null) continue;
+    const value = sent.trim();
+    // Saving a part as it is changes nothing: only a different value is a fix.
+    if (value === (person[part] ?? "")) continue;
+    const answered = items.filter(
+      (item) => (item.set === "sample" ? "surname" : item.element) === part,
+    );
+    if (answered.length === 0) changes.push({ part, value });
+    for (const item of answered)
+      changes.push({ part, value, item: { set: item.set, id: item.id } });
   }
-  const id = whole(rest[0]);
-  const action = rest[1];
-  if (id === undefined || action === undefined || rest.length !== 2) throw new NotFound();
-  const ref = { set, id } as const;
-  if (findItem(db, ref, run) === undefined) throw new NotFound();
-  const note = form.get("note") ?? undefined;
-  switch (action) {
-    case "status": {
-      const status = form.get("status");
-      if (status !== "confirmed" && status !== "unknown") throw new Error("невідомий стан");
-      setStatus(db, ref, status, note);
+  return changes;
+}
+
+const segmentScanRow = z.object({ scan_id: z.number() });
+
+/**
+ * An action in a block of a scan: `persons/<id>/name|check`, `items/<set>/<id>/status|reopen` or
+ * `segments/<id>/text`. Answers the block again for the script of the page, or the address of
+ * the scan with the block selected for a plain form. A failed action throws and changes nothing.
+ */
+function scanAct(
+  db: DatabaseSync,
+  raw: RawStore,
+  caseName: string,
+  rest: readonly string[],
+  form: URLSearchParams,
+  at: string,
+  fragment: boolean,
+): ScanAnswer {
+  const [scanText, kind, idText, action, ...more] = rest;
+  const scanId = whole(scanText);
+  const id = kind === "items" ? whole(action) : whole(idText);
+  if (scanId === undefined || id === undefined || more.length > (kind === "items" ? 1 : 0))
+    throw new NotFound();
+  const runs = listRuns(db);
+  const run = chooseRun(runs, form.get("run"));
+  const version = wholeParam(form.get("layout"));
+  const blk = form.get("blk") ?? "";
+  const block = blk === "rest" ? null : whole(blk);
+  if (block === undefined) throw new NotFound();
+  switch (kind) {
+    case "persons": {
+      const person = selectRows(
+        db,
+        personOnScanRow,
+        "select scan_id, given, patronymic, surname from person where id = ?",
+        [id],
+      )[0];
+      if (person?.scan_id !== scanId) throw new NotFound();
+      if (action === "name") {
+        const changes = nameChanges(db, id, person, run, form);
+        if (changes.length > 0) fixPersonNames(db, id, changes, at);
+      } else if (action === "check") {
+        if (form.getAll("on").at(-1) === "1") setVerified(db, "person", id, at);
+        else clearVerified(db, "person", id);
+      } else {
+        throw new NotFound();
+      }
       break;
     }
-    case "fix": {
-      const value = (form.get("value") ?? "").trim();
-      // Saving the value as it is changes nothing: only a different value is a fix.
-      if (value !== findItem(db, ref, run)?.currentValue) fixName(db, ref, value, at, note);
+    case "items": {
+      const set = idText === "doubt" || idText === "sample" ? idText : undefined;
+      const verb = more[0];
+      if (set === undefined || run === null) throw new NotFound();
+      const ref = { set, id } as const;
+      if (findItem(db, ref, run)?.scanId !== scanId) throw new NotFound();
+      if (verb === "status") {
+        const status = form.get("status");
+        if (status !== "confirmed" && status !== "unknown") throw new Error("невідомий стан");
+        setStatus(db, ref, status, form.get("note") ?? undefined);
+      } else if (verb === "reopen") {
+        reopen(db, ref);
+      } else {
+        throw new NotFound();
+      }
       break;
     }
-    case "reopen":
-      reopen(db, ref);
+    case "segments": {
+      const segment = selectRows(
+        db,
+        segmentScanRow,
+        "select l.scan_id from segment g join layout l on l.id = g.layout_id where g.id = ?",
+        [id],
+      )[0];
+      if (segment?.scan_id !== scanId || action !== "text") throw new NotFound();
+      setSegmentText(db, id, form.get("text") ?? "");
       break;
+    }
     default:
       throw new NotFound();
   }
-  // No anchor: a reviewed item moves below the open ones, so the next open one is at the top.
-  return tab;
+  if (!fragment) {
+    const anchor = block === null ? "#s-rest" : `#s${String(block)}`;
+    return {
+      kind: "redirect",
+      location: `${scanHref(caseName, scanId, block, version, shownRun(runs, run))}${anchor}`,
+    };
+  }
+  const data = scanData(db, raw, caseName, scanId, version, undefined, runs, run);
+  const found = findBlock(data.panel, block);
+  if (found === null) throw new NotFound();
+  return { kind: "block", html: blockFragment(data, found) };
+}
+
+/** Everything the page of a scan shows. */
+function scanData(
+  db: DatabaseSync,
+  raw: RawStore,
+  caseName: string,
+  scanId: number,
+  version: number | undefined,
+  segment: number | undefined,
+  runs: readonly RunSummary[],
+  run: number | null,
+): ScanPageData {
+  const view = scanView(db, scanId, { version, segment });
+  return {
+    caseName,
+    view,
+    image: scanImage(view.scan, (file) => raw.has(file)),
+    panel: scanPanel(db, view, run),
+    run: shownRun(runs, run),
+  };
 }
 
 /** A whole number from a parameter, the default when it is missing; anything else is not found. */
@@ -374,11 +531,20 @@ function browse(
   if (key === undefined) throw new NotFound();
   switch (section) {
     case "scans": {
-      const view = scanView(db, key, {
-        version: wholeParam(params.get("layout")),
-        segment: wholeParam(params.get("seg")),
-      });
-      return scanPage({ caseName, view, image: scanImage(view.scan, (file) => raw.has(file)) });
+      const runs = listRuns(db);
+      const run = chooseRun(runs, params.get("run"));
+      return scanPage(
+        scanData(
+          db,
+          raw,
+          caseName,
+          key,
+          wholeParam(params.get("layout")),
+          wholeParam(params.get("seg")),
+          runs,
+          run,
+        ),
+      );
     }
     case "persons":
       return personCardPage(caseName, personCard(db, key));

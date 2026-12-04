@@ -62,8 +62,9 @@ describe("Gortach over a workspace", () => {
     expect(html).toContain(KEY);
   });
 
-  it("shows the card with the scan from the raw folder of the workspace", async () => {
-    const html = await (await fetch(href("/doubts"))).text();
+  it("shows the scan from the raw folder of the workspace", async () => {
+    const html = await (await fetch(href("/scans/1"))).text();
+    expect(html).toContain(`<img src="/c/${encodeURIComponent(KEY)}/raw/603.jpg"`);
     expect(html).toContain("відкрити скан повністю");
     expect(html).not.toContain("скана немає в raw/");
     const scan = await fetch(href("/raw/603.jpg"));

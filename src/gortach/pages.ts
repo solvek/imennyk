@@ -1,7 +1,8 @@
-// HTML of Gortach: the list of cases and the two tabs of a case. Pure functions of their input.
+// HTML of Gortach: the frame, the list of cases and the two review lists of a case (doubts and the
+// sample). The lists only show and lead to the scan, where items are reviewed. Pure functions.
 import { IMENNYK_MARK, IMENNYK_URL, PREDOK_MARK, PREDOK_URL } from "./brand.ts";
 import { esc, page } from "./html.ts";
-import { BACK_TO_CASES, caseHeader, caseNav, searchForm } from "./nav.ts";
+import { BACK_TO_CASES, caseHeader, caseNav, scanHref, searchForm } from "./nav.ts";
 import { REVIEW_STATUSES } from "../indexing/enums.ts";
 import {
   reviewTone,
@@ -33,27 +34,19 @@ const STYLE = `<style>
   .g-meter .bar { flex: 1; max-width: 320px; height: 8px; background: var(--soft); border-radius: 4px; overflow: hidden; }
   .g-meter .bar i { display: block; height: 100%; background: var(--leaf); }
   .g-filter { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0; }
-  .g-filter select, .g-filter button, .item input, .item select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
-  .item { padding: 14px 16px; margin: 12px 0; background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--line); border-radius: 10px; }
-  .item.tone-ok { background: var(--leaf-tint); border-left-color: var(--leaf); }
-  .item.tone-error { background: var(--danger-tint); border-left-color: var(--danger); }
-  .vp { position: relative; overflow: hidden; height: clamp(260px, 48vh, 520px); margin: 10px 0 6px; border: 1px solid var(--line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
-  .vp.drag { cursor: grabbing; }
-  .vp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .vp-in img { display: block; max-width: none; pointer-events: none; }
-  .vp-box { position: absolute; border: solid var(--danger); box-sizing: border-box; pointer-events: none; }
-  .vp-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; }
-  .vp-zoom button { width: 32px; padding: 2px 0; }
-  .vp-tools { display: flex; gap: 12px; align-items: center; margin: 0 0 6px; }
-  .vp-tools a { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); }
-  .item .noscan { color: var(--muted); font-style: italic; }
-  .item h3 { margin: 0 0 6px; font: 600 15px var(--sans); }
-  .item .read { font: 500 20px var(--serif); margin: 4px 0; }
-  .item .meta { color: var(--muted); font-size: 14px; margin: 2px 0; }
-  .item form { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .item button, .g-record button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
-  .item button.ok { border-color: var(--leaf); color: var(--leaf); }
-  .item button.bad { border-color: var(--danger); color: var(--danger); }
+  .g-filter select, .g-filter button { font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); }
+  .g-meter .pc { color: var(--muted); }
+  .g-items { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 15px; }
+  .g-items th, .g-items td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--soft); }
+  .g-items th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .g-items td.n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .g-items td.read a { font: 500 17px var(--serif); color: inherit; }
+  .g-items .now { color: var(--muted); }
+  .g-items tr[data-href] { cursor: pointer; }
+  .g-items tr[data-href]:hover { background: var(--soft); }
+  .g-items tr.tone-ok { background: var(--leaf-tint); box-shadow: inset 4px 0 var(--leaf); }
+  .g-items tr.tone-error { background: var(--danger-tint); box-shadow: inset 4px 0 var(--danger); }
+  .g-record button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
   .g-record { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .g-record button { background: var(--grape); color: var(--on-grape); border-color: var(--grape); }
   .g-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
@@ -86,14 +79,14 @@ const STATUS_FILTER_LABELS: Record<ReviewStatus, string> = {
   unknown: "не читається",
 };
 
-const STATUS_LABELS: Record<ReviewStatus, string> = {
+export const STATUS_LABELS: Readonly<Record<ReviewStatus, string>> = {
   open: "відкритий",
   confirmed: "правильно",
   fixed: "виправлено",
   unknown: "не читається",
 };
 
-function elementLabel(element: string): string {
+export function elementLabel(element: string): string {
   return ELEMENT_LABELS[element] ?? element;
 }
 
@@ -112,7 +105,7 @@ export function shell(title: string, body: string, head = ""): string {
     "uk",
     `${title} · Гортач-Виправляч`,
     `<div class="wrap">${bar}${body}</div>`,
-    STYLE + VIEWPORT_SCRIPT + head,
+    STYLE + head,
   );
 }
 
@@ -142,7 +135,7 @@ export function errorPage(message: string, backHref: string): string {
 
 function meter(reviewed: number, total: number): string {
   const percent = total === 0 ? 0 : Math.round((reviewed / total) * 100);
-  return `<span class="bar"><i style="width:${String(percent)}%"></i></span><span>${String(reviewed)} / ${String(total)}</span>`;
+  return `<span class="bar"><i style="width:${String(percent)}%"></i></span><span>${String(reviewed)} / ${String(total)}</span><span class="pc">${String(percent)} %</span>`;
 }
 
 /** `?run=N` for the links of a case that shows several runs; nothing when it has one. */
@@ -150,170 +143,52 @@ export function runQuery(run: number | null): string {
   return run === null ? "" : `?run=${String(run)}`;
 }
 
-export interface CardContext {
+export interface ListContext {
   readonly caseName: string;
   readonly filter: ItemFilter;
   /** The run the page shows, or null when the case has a single run and the page does not name it. */
   readonly run: number | null;
-  /** Whether the full scan is in `raw/`. */
-  readonly hasScan: (file: string) => boolean;
 }
 
 function hidden(name: string, value: string): string {
   return `<input type="hidden" name="${name}" value="${esc(value)}">`;
 }
 
-function actionUrl(ctx: CardContext, item: ReviewItem, action: string): string {
-  return `/c/${encodeURIComponent(ctx.caseName)}/${routeOf(item.set)}/${String(item.id)}/${action}`;
+/** The scan of an item with its segment selected and its block in view; no segment, no selection. */
+export function itemHref(ctx: ListContext, item: ReviewItem): string {
+  const href = scanHref(ctx.caseName, item.scanId, item.segmentId, undefined, ctx.run);
+  return item.segmentId === null ? href : `${href}#s${String(item.segmentId)}`;
 }
 
-function keep(ctx: CardContext): string {
-  const run = ctx.run === null ? "" : hidden("run", String(ctx.run));
-  return `${run}${hidden("f_element", ctx.filter.element ?? "")}${hidden("f_status", ctx.filter.status ?? "")}`;
-}
-
-const VIEWPORT_SCRIPT = `<script>
-document.addEventListener("DOMContentLoaded", () => {
-  const load = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const img = entry.target.querySelector("img");
-      if (entry.isIntersecting && img && !img.src) img.src = img.dataset.src;
-    }
-  }, { rootMargin: "600px" });
-  for (const vp of document.querySelectorAll(".vp")) {
-    const inner = vp.querySelector(".vp-in");
-    const frame = vp.querySelector(".vp-box");
-    const d = vp.dataset;
-    const sw = +d.sw, sh = +d.sh;
-    let has = d.w !== undefined;
-    let bx = has ? +d.x : 0, by = has ? +d.y : 0, bw = has ? +d.w : sw, bh = has ? +d.h : sh;
-    let scale = 1, tx = 0, ty = 0;
-    // Until the reviewer moves or zooms, the view follows the size of the viewport.
-    let touched = false;
-    const apply = () => {
-      inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")";
-      if (frame) frame.style.borderWidth = 2 / scale + "px";
-    };
-    const home = () => {
-      const W = vp.clientWidth, H = vp.clientHeight;
-      scale = has ? Math.min(W * 0.6 / bw, H * 0.6 / bh, 4) : Math.min(W / sw, H / sh);
-      tx = W / 2 - (bx + bw / 2) * scale;
-      ty = H / 2 - (by + bh / 2) * scale;
-      apply();
-    };
-    const zoom = (k, cx, cy) => {
-      touched = true;
-      const next = Math.min(8, Math.max(0.05, scale * k));
-      tx = cx - (cx - tx) * next / scale;
-      ty = cy - (cy - ty) * next / scale;
-      scale = next;
-      apply();
-    };
-    let last = null;
-    vp.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("button")) return;
-      last = [e.clientX, e.clientY];
-      vp.setPointerCapture(e.pointerId);
-      vp.classList.add("drag");
-    });
-    vp.addEventListener("pointermove", (e) => {
-      if (!last) return;
-      touched = true;
-      tx += e.clientX - last[0];
-      ty += e.clientY - last[1];
-      last = [e.clientX, e.clientY];
-      apply();
-    });
-    const stop = () => { last = null; vp.classList.remove("drag"); };
-    vp.addEventListener("pointerup", stop);
-    vp.addEventListener("pointercancel", stop);
-    vp.addEventListener("wheel", (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      const r = vp.getBoundingClientRect();
-      zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
-    }, { passive: false });
-    for (const button of vp.querySelectorAll("button")) {
-      button.addEventListener("click", () => {
-        const W = vp.clientWidth, H = vp.clientHeight;
-        if (button.dataset.act === "in") zoom(1.5, W / 2, H / 2);
-        else if (button.dataset.act === "out") zoom(1 / 1.5, W / 2, H / 2);
-        else home();
-      });
-    }
-    // Another script of the page moves the view to a place: x, y, w, h in pixels of the scan.
-    vp.gFocus = (x, y, w, h) => { has = true; bx = x; by = y; bw = w; bh = h; home(); };
-    home();
-    new ResizeObserver(() => { if (!touched) home(); }).observe(vp);
-    load.observe(vp);
-  }
-});
-</script>
-`;
-
-/** A viewport on the full scan, placed at the box and movable by dragging, with a link to the scan. */
-function scanHtml(ctx: CardContext, item: ReviewItem): string {
-  if (!ctx.hasScan(item.scanFile)) {
-    return `<p class="noscan">скана немає в raw/ (${esc(item.scanFile)})</p>`;
-  }
-  const src = `/c/${encodeURIComponent(ctx.caseName)}/raw/${encodeURIComponent(item.scanFile)}`;
-  const box = item.box;
-  const place =
-    box === null
-      ? ""
-      : ` data-x="${String(box.x)}" data-y="${String(box.y)}" data-w="${String(box.w)}" data-h="${String(box.h)}"`;
-  const frame =
-    box === null
-      ? ""
-      : `<div class="vp-box" style="left:${String(box.x)}px;top:${String(box.y)}px;width:${String(box.w)}px;height:${String(box.h)}px"></div>`;
-  return `<div class="vp" data-sw="${String(item.scanWidth)}" data-sh="${String(item.scanHeight)}"${place}>
-      <div class="vp-in" style="width:${String(item.scanWidth)}px;height:${String(item.scanHeight)}px">
-        <img data-src="${esc(src)}" width="${String(item.scanWidth)}" height="${String(item.scanHeight)}" alt="скан ${esc(item.scan)}" draggable="false">${frame}</div>
-      <div class="vp-zoom"><button type="button" data-act="out" title="менше">−</button><button type="button" data-act="home" title="до місця">◎</button><button type="button" data-act="in" title="більше">+</button></div>
-    </div>
-    <div class="vp-tools"><a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a><span class="fine">тягніть, щоб посунути; Ctrl + колесо — масштаб</span></div>`;
-}
-
-function scanLink(item: ReviewItem): string {
-  const label = `скан ${esc(item.scan)} ↗`;
-  return /^https?:\/\//.test(item.url)
-    ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${label}</a>`
-    : label;
-}
-
-function actions(ctx: CardContext, item: ReviewItem): string {
-  if (item.status !== "open") {
-    return `<form method="post" action="${esc(actionUrl(ctx, item, "reopen"))}">${keep(ctx)}<button>відкрити знову</button></form>`;
-  }
-  const status = `<form method="post" action="${esc(actionUrl(ctx, item, "status"))}">${keep(ctx)}
-      <input name="note" placeholder="примітка" size="20">
-      <button class="ok" name="status" value="confirmed">правильно</button>
-      <button class="bad" name="status" value="unknown">не читається</button></form>`;
-  const fix = item.editable
-    ? `<form method="post" action="${esc(actionUrl(ctx, item, "fix"))}">${keep(ctx)}
-        <input name="value" value="${esc(item.currentValue ?? "")}" size="22" aria-label="${esc(elementLabel(item.element))}">
-        <button class="bad">виправити</button></form>`
-    : "";
-  return status + fix;
-}
-
-export function card(ctx: CardContext, item: ReviewItem): string {
+/** One row of the list: the value, the scan and the state; a click opens the scan at the item. */
+function row(ctx: ListContext, item: ReviewItem): string {
   const tone = reviewTone(item.status);
-  const toneClass = tone === null ? "" : ` tone-${tone}`;
-  const lines = [
-    `<div class="read">${esc(item.readText ?? "—")}</div>`,
-    item.variants === null ? "" : `<div class="meta">варіанти: ${esc(item.variants)}</div>`,
-    item.agentNote === null ? "" : `<div class="meta">агент: ${esc(item.agentNote)}</div>`,
-    `<div class="meta">${scanLink(item)}</div>`,
-    `<div class="meta">стан: <strong>${esc(STATUS_LABELS[item.status])}</strong>${item.note === null ? "" : ` · ${esc(item.note)}`}</div>`,
-  ];
-  if (item.status !== "open" && item.currentValue !== null && item.currentValue !== item.readText) {
-    lines.splice(1, 0, `<div class="meta">зараз у базі: ${esc(item.currentValue)}</div>`);
-  }
-  return `<article class="item${toneClass}" id="i${String(item.id)}">
-    <h3>${esc(item.set === "doubt" ? `сумнів ${String(item.id)}` : `вибірка ${String(item.rank ?? item.id)}`)} · ${esc(elementLabel(item.element))}</h3>
-    ${lines.join("")}${scanHtml(ctx, item)}${actions(ctx, item)}</article>`;
+  const href = itemHref(ctx, item);
+  const now =
+    item.currentValue !== null && item.currentValue !== item.readText
+      ? ` <span class="now">→ ${esc(item.currentValue)}</span>`
+      : "";
+  const label = item.set === "doubt" ? String(item.id) : String(item.rank ?? item.id);
+  const note = item.note === null ? "" : ` <span class="fine">· ${esc(item.note)}</span>`;
+  return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "—")}</a>${now}</td><td><a href="${esc(href)}">скан ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}${note}</td></tr>`;
 }
+
+/** The list of items, open ones first (as `listItems` gives them). */
+function itemList(ctx: ListContext, items: readonly ReviewItem[]): string {
+  if (items.length === 0) return `<p class="fine">Записів немає.</p>`;
+  return `<table class="g-items"><thead><tr><th>#</th><th>що</th><th>прочитано</th><th>скан</th><th>стан</th></tr></thead><tbody>${items
+    .map((item) => row(ctx, item))
+    .join("")}</tbody></table>`;
+}
+
+const ROW_SCRIPT = `<script>
+document.addEventListener("click", (e) => {
+  const tr = e.target.closest && e.target.closest("tr[data-href]");
+  if (!tr || e.target.closest("a") || e.button !== 0) return;
+  if (String(getSelection()) !== "") return;
+  location.href = tr.dataset.href;
+});
+</script>`;
 
 export interface CasePage {
   readonly caseName: string;
@@ -333,7 +208,7 @@ export interface CasePage {
     readonly errors: number;
     readonly size: number;
   } | null;
-  readonly context: CardContext;
+  readonly context: ListContext;
 }
 
 function filterForm(data: CasePage): string {
@@ -385,11 +260,18 @@ export function casePage(data: CasePage): string {
     data.rawCount === 0
       ? ""
       : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('Витерти всі скани (${String(data.rawCount)}) з raw/ цієї справи? Скачати їх знову можна, але це довго.')"><button class="bad">Витерти скани (${String(data.rawCount)})</button></form>`;
+  const counts = {
+    doubts: data.doubts,
+    sample: data.sample,
+    query: runQuery(data.context.run),
+  };
   const body = `<div class="g-title">${BACK_TO_CASES}<h1>${esc(data.caseName)}</h1>${wipe}</div>
-    ${caseNav(data.caseName, routeOf(data.set), { doubts: data.doubts, sample: data.sample, query: runQuery(data.context.run) })}
+    ${caseNav(data.caseName, routeOf(data.set), counts)}
     ${runPicker(data)}
+    <h2>${data.set === "doubt" ? "Сумніви" : "Вибірка"}</h2>
     <div class="g-meter">${meter(active.reviewed, active.total)}</div>
     ${head}
-    ${data.items.map((item) => card(data.context, item)).join("\n")}`;
-  return shell(data.caseName, body);
+    <p class="fine">Переглядають і виправляють на скані: клік по рядку відкриває скан із виділеним місцем.</p>
+    ${itemList(data.context, data.items)}`;
+  return shell(data.caseName, body, ROW_SCRIPT);
 }

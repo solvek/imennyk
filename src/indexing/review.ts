@@ -50,6 +50,9 @@ export interface ReviewItem {
   /** Place in the sample of its run (1…), or null for a doubt. */
   readonly rank: number | null;
   readonly scan: string;
+  readonly scanId: number;
+  /** The segment the item points at, or null. */
+  readonly segmentId: number | null;
   readonly url: string;
   /** File of the full scan in `raw/`. */
   readonly scanFile: string;
@@ -78,12 +81,16 @@ export interface ReviewItem {
 export interface ItemFilter {
   readonly element?: string;
   readonly status?: string;
+  /** Items of one scan only. */
+  readonly scanId?: number;
 }
 
 const itemRow = z.object({
   id: z.number(),
   rank: z.number().nullable(),
   scan: z.string(),
+  scan_id: z.number(),
+  segment_id: z.number().nullable(),
   url: z.string(),
   width: z.number(),
   height: z.number(),
@@ -103,7 +110,7 @@ const itemRow = z.object({
 });
 
 const DOUBT_SQL = `
-  select d.id, null as rank, s.name as scan, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
+  select d.id, null as rank, s.name as scan, s.id as scan_id, d.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
          d.person_id, d.run_id, d.element, d.read_text, d.variants, d.note as agent_note,
          d.status, d.resolution as note,
          case d.element when 'given' then p.given when 'patronymic' then p.patronymic
@@ -114,7 +121,7 @@ const DOUBT_SQL = `
     left join person p on p.id = d.person_id`;
 
 const SAMPLE_SQL = `
-  select sm.id, sm.rank, s.name as scan, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
+  select sm.id, sm.rank, s.name as scan, s.id as scan_id, m.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
          m.person_id, m.run_id, 'surname' as element, coalesce(sm.read_text, m.text) as read_text,
          null as variants, null as agent_note, sm.status, sm.note, m.text as current_value
     from sample sm
@@ -139,6 +146,8 @@ function toItem(set: ReviewSet, row: z.infer<typeof itemRow>): ReviewItem {
     id: row.id,
     rank: row.rank,
     scan: row.scan,
+    scanId: row.scan_id,
+    segmentId: row.segment_id,
     url: row.url,
     scanFile: `${row.scan}.jpg`,
     scanWidth: row.width,
@@ -182,6 +191,10 @@ export function listItems(
   if (filter.status !== undefined) {
     where.push(`${statusColumn} = ?`);
     params.push(filter.status);
+  }
+  if (filter.scanId !== undefined) {
+    where.push("s.id = ?");
+    params.push(filter.scanId);
   }
   const sql = `${itemSql(set)}
     where ${where.join(" and ")}

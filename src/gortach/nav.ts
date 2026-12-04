@@ -35,16 +35,21 @@ export function sectionHref(
   return page > 1 ? `${base}?page=${String(page)}` : base;
 }
 
-/** The page of a scan; with a segment, its layout is shown and the segment selected. */
+/**
+ * The page of a scan; with a segment, its layout is shown and the segment selected. `run` names
+ * the run whose review items the page shows, when the case has several.
+ */
 export function scanHref(
   caseName: string,
   scanId: number,
   segment?: number | null,
   version?: number,
+  run?: number | null,
 ): string {
   const params = new URLSearchParams();
   if (version !== undefined) params.set("layout", String(version));
   if (segment !== undefined && segment !== null) params.set("seg", String(segment));
+  if (run !== undefined && run !== null) params.set("run", String(run));
   const query = params.toString();
   return `${sectionHref(caseName, "scans", scanId)}${query === "" ? "" : `?${query}`}`;
 }
