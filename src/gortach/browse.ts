@@ -181,33 +181,71 @@ export interface ScanRow {
   readonly layouts: number;
 }
 
+const NUMBER = /^\d+$/u;
+
+/**
+ * The order of scans everywhere in Gortach: names that are numbers by their value (`434` before
+ * `1000`), then the other names by their characters.
+ */
+export function compareScanNames(a: string, b: string): number {
+  const an = NUMBER.test(a);
+  const bn = NUMBER.test(b);
+  if (an && bn) {
+    const byValue = Number(a) - Number(b);
+    if (byValue !== 0) return byValue;
+  } else if (an !== bn) {
+    return an ? -1 : 1;
+  }
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+/** Every scan of the bank, in the order of {@link compareScanNames}. */
+export function scanOrder(db: DatabaseSync): ScanRef[] {
+  return selectRows(db, z.object({ id: z.number(), name: z.string() }), "select id, name from scan")
+    .toSorted((a, b) => compareScanNames(a.name, b.name) || a.id - b.id)
+    .map((row) => ({ id: row.id, name: row.name }));
+}
+
 export function listScans(db: DatabaseSync, page: number): Page<ScanRow> {
-  const all = total(db, "scan");
-  const at = pageOf(all, page);
-  const rows = selectRows(
-    db,
-    z.object({
-      id: z.number(),
-      name: z.string(),
-      url: z.string(),
-      width: z.number(),
-      height: z.number(),
-    }),
-    "select id, name, url, width, height from scan order by id limit ? offset ?",
-    [PAGE_SIZE, at.offset],
+  const order = scanOrder(db);
+  const at = pageOf(order.length, page);
+  const ids = order.slice(at.offset, at.offset + PAGE_SIZE).map((scan) => scan.id);
+  const rows = new Map(
+    (ids.length === 0
+      ? []
+      : selectRows(
+          db,
+          z.object({
+            id: z.number(),
+            name: z.string(),
+            url: z.string(),
+            width: z.number(),
+            height: z.number(),
+          }),
+          `select id, name, url, width, height from scan where id in (${placeholders(ids)})`,
+          ids,
+        )
+    ).map((row) => [row.id, row]),
   );
-  const ids = rows.map((row) => row.id);
   const persons = countsBy(db, "person", "scan_id", ids);
   const events = countsBy(db, "event", "scan_id", ids);
   const layouts = countsBy(db, "layout", "scan_id", ids);
   return {
-    items: rows.map((row) => ({
-      ...row,
-      persons: persons.get(row.id) ?? 0,
-      events: events.get(row.id) ?? 0,
-      layouts: layouts.get(row.id) ?? 0,
-    })),
-    total: all,
+    items: ids.flatMap((id) => {
+      const row = rows.get(id);
+      return row === undefined
+        ? []
+        : [
+            {
+              ...row,
+              persons: persons.get(id) ?? 0,
+              events: events.get(id) ?? 0,
+              layouts: layouts.get(id) ?? 0,
+            },
+          ];
+    }),
+    total: order.length,
     page: at.page,
     pages: at.pages,
   };

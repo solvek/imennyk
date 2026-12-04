@@ -301,12 +301,13 @@ function pager(caseName: string, section: BrowseSection, page: Page<unknown>): s
   return `<div class="g-pager">${prev}<span>сторінка ${String(page.page)} з ${String(page.pages)} · усього ${String(page.total)}</span>${next}</div>`;
 }
 
-function table(head: readonly string[], rows: readonly string[][]): string {
+/** A table; `numbered` greys its first column, the number of the row. */
+function table(head: readonly string[], rows: readonly string[][], numbered = true): string {
   if (rows.length === 0) return `<p class="g-note">Нічого немає.</p>`;
   return `<table class="g-table"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
     .map(
       (cells) =>
-        `<tr>${cells.map((cell, i) => `<td${i === 0 ? ' class="n"' : ""}>${cell}</td>`).join("")}</tr>`,
+        `<tr>${cells.map((cell, i) => `<td${numbered && i === 0 ? ' class="n"' : ""}>${cell}</td>`).join("")}</tr>`,
     )
     .join("")}</tbody></table>`;
 }
@@ -339,7 +340,6 @@ const num = (n: number): string => String(n);
 
 export function scansListPage(caseName: string, page: Page<ScanRow>): string {
   const rows = page.items.map((s) => [
-    num(s.id),
     link(sectionHref(caseName, "scans", s.id), s.name),
     `${num(s.width)} × ${num(s.height)}`,
     num(s.persons),
@@ -350,7 +350,7 @@ export function scansListPage(caseName: string, page: Page<ScanRow>): string {
     caseName,
     "Скани",
     "scans",
-    `<h2>Скани</h2>${table(["#", "скан", "розмір", "людей", "подій", "розміток"], rows)}${pager(caseName, "scans", page)}`,
+    `<h2>Скани</h2>${table(["скан", "розмір", "людей", "подій", "розміток"], rows, false)}${pager(caseName, "scans", page)}`,
   );
 }
 

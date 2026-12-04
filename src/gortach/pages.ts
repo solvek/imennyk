@@ -150,18 +150,6 @@ export function runQuery(run: number | null): string {
   return run === null ? "" : `?run=${String(run)}`;
 }
 
-function tabs(
-  caseName: string,
-  active: ReviewSet,
-  doubts: Progress,
-  sample: Progress,
-  run: number | null,
-): string {
-  const tab = (set: ReviewSet, label: string, p: Progress): string =>
-    `<a href="${esc(caseHref(caseName, set, runQuery(run)))}"${set === active ? ' aria-current="page"' : ""}>${label} ${String(p.reviewed)} / ${String(p.total)}</a>`;
-  return `<nav class="g-tabs">${tab("doubt", "Сумніви", doubts)}${tab("sample", "Вибірка", sample)}</nav>`;
-}
-
 export interface CardContext {
   readonly caseName: string;
   readonly filter: ItemFilter;
@@ -398,9 +386,8 @@ export function casePage(data: CasePage): string {
       ? ""
       : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('Витерти всі скани (${String(data.rawCount)}) з raw/ цієї справи? Скачати їх знову можна, але це довго.')"><button class="bad">Витерти скани (${String(data.rawCount)})</button></form>`;
   const body = `<div class="g-title">${BACK_TO_CASES}<h1>${esc(data.caseName)}</h1>${wipe}</div>
-    ${caseNav(data.caseName, routeOf(data.set), true)}
+    ${caseNav(data.caseName, routeOf(data.set), { doubts: data.doubts, sample: data.sample, query: runQuery(data.context.run) })}
     ${runPicker(data)}
-    ${tabs(data.caseName, data.set, data.doubts, data.sample, data.context.run)}
     <div class="g-meter">${meter(active.reviewed, active.total)}</div>
     ${head}
     ${data.items.map((item) => card(data.context, item)).join("\n")}`;

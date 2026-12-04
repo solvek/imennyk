@@ -1,4 +1,5 @@
 // The page frame and style of the Grapa site, which Gortach follows.
+import { FAVICON } from "./brand.ts";
 
 /** Language of a page. */
 export type Locale = "uk" | "en";
@@ -19,8 +20,7 @@ export function page(locale: Locale, title: string, body: string, head = ""): st
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<link rel="icon" href="/favicon.ico" sizes="32x32">
-<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="icon" href="${esc(FAVICON)}" type="image/svg+xml">
 <script>
 try {
   if (localStorage.getItem("grapa-theme") === "night")

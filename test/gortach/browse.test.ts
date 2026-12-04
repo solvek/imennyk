@@ -12,6 +12,8 @@ import {
   listPersons,
   listPlaces,
   listScans,
+  compareScanNames,
+  scanOrder,
   listTies,
   NotInBank,
   PAGE_SIZE,
@@ -121,6 +123,37 @@ describe("lists", () => {
       ["Хворостів", 1, 0],
       ["Селець", 1, 0],
     ]);
+  });
+});
+
+describe("the order of scans", () => {
+  it("puts numbers by their value and other names after them", () => {
+    expect(["1000", "n_2", "434", "435", "abc", "0007"].toSorted(compareScanNames)).toEqual([
+      "0007",
+      "434",
+      "435",
+      "1000",
+      "abc",
+      "n_2",
+    ]);
+  });
+
+  it("lists the scans by number and pages the sorted list", () => {
+    const bank = openCaseDb(":memory:");
+    const insert = bank.prepare(
+      "insert into scan (name, url, width, height) values (?, 'u', 10, 10)",
+    );
+    for (const name of ["1000", "434", "435"]) insert.run(name);
+    expect(listScans(bank, 1).items.map((s) => s.name)).toEqual(["434", "435", "1000"]);
+    expect(scanOrder(bank).map((s) => s.name)).toEqual(["434", "435", "1000"]);
+    for (let n = 1; n <= 60; n += 1) insert.run(String(2000 - n));
+    const second = listScans(bank, 2);
+    expect(second.total).toBe(63);
+    // 434, 435, 1000, then 1940…1999: the second page starts at the 51st, 1987.
+    expect(second.items.map((s) => s.name)).toEqual(
+      Array.from({ length: 13 }, (_, i) => String(1987 + i)),
+    );
+    bank.close();
   });
 });
 

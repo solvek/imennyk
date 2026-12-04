@@ -50,3 +50,8 @@ export const PREDOK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg"
   <path d="M0 0C52.8 -18.96 50.4 -97.96 0 -158-50.4 -97.96 -52.8 -18.96 0 0z" fill="url(#pk-lf)"/>
   <path d="M0 -142.2C26.4 -94.8 14.4 -39.5 0 -6.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
 </svg>`;
+
+/** The logo of Imennyk (docs/assets/imennyk-logo.svg) as the icon of every page, inside the page. */
+export const FAVICON = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 213"><defs><linearGradient id="im" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1668ff"/><stop offset="1" stop-color="#12c4f4"/></linearGradient></defs><g fill="none" stroke="url(#im)" stroke-width="16" stroke-linejoin="round"><rect x="18" y="26" width="76" height="76" rx="14"/><rect x="122" y="26" width="76" height="76" rx="14"/><rect x="18" y="130" width="180" height="62" rx="14"/></g></svg>`,
+)}`;

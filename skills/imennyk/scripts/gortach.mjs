@@ -423,33 +423,56 @@ function segmentRef(db, id) {
     text
   };
 }
+var NUMBER = /^\d+$/u;
+function compareScanNames(a, b) {
+  const an = NUMBER.test(a);
+  const bn = NUMBER.test(b);
+  if (an && bn) {
+    const byValue = Number(a) - Number(b);
+    if (byValue !== 0) return byValue;
+  } else if (an !== bn) {
+    return an ? -1 : 1;
+  }
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+function scanOrder(db) {
+  return selectRows(db, external_exports.object({ id: external_exports.number(), name: external_exports.string() }), "select id, name from scan").toSorted((a, b) => compareScanNames(a.name, b.name) || a.id - b.id).map((row) => ({ id: row.id, name: row.name }));
+}
 function listScans(db, page2) {
-  const all = total(db, "scan");
-  const at = pageOf(all, page2);
-  const rows = selectRows(
-    db,
-    external_exports.object({
-      id: external_exports.number(),
-      name: external_exports.string(),
-      url: external_exports.string(),
-      width: external_exports.number(),
-      height: external_exports.number()
-    }),
-    "select id, name, url, width, height from scan order by id limit ? offset ?",
-    [PAGE_SIZE, at.offset]
+  const order = scanOrder(db);
+  const at = pageOf(order.length, page2);
+  const ids = order.slice(at.offset, at.offset + PAGE_SIZE).map((scan) => scan.id);
+  const rows = new Map(
+    (ids.length === 0 ? [] : selectRows(
+      db,
+      external_exports.object({
+        id: external_exports.number(),
+        name: external_exports.string(),
+        url: external_exports.string(),
+        width: external_exports.number(),
+        height: external_exports.number()
+      }),
+      `select id, name, url, width, height from scan where id in (${placeholders(ids)})`,
+      ids
+    )).map((row) => [row.id, row])
   );
-  const ids = rows.map((row) => row.id);
   const persons = countsBy(db, "person", "scan_id", ids);
   const events = countsBy(db, "event", "scan_id", ids);
   const layouts = countsBy(db, "layout", "scan_id", ids);
   return {
-    items: rows.map((row) => ({
-      ...row,
-      persons: persons.get(row.id) ?? 0,
-      events: events.get(row.id) ?? 0,
-      layouts: layouts.get(row.id) ?? 0
-    })),
-    total: all,
+    items: ids.flatMap((id) => {
+      const row = rows.get(id);
+      return row === void 0 ? [] : [
+        {
+          ...row,
+          persons: persons.get(id) ?? 0,
+          events: events.get(id) ?? 0,
+          layouts: layouts.get(id) ?? 0
+        }
+      ];
+    }),
+    total: order.length,
     page: at.page,
     pages: at.pages
   };
@@ -1127,6 +1150,59 @@ function shownSegments(db, segmentIds) {
   return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }
 
+// src/gortach/brand.ts
+var IMENNYK_URL = "https://github.com/solvek/imennyk";
+var PREDOK_URL = "https://predok.ai";
+var IMENNYK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 213" role="img" aria-label="Imennyk">
+<defs><linearGradient id="im" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1668ff"/><stop offset="1" stop-color="#12c4f4"/></linearGradient></defs>
+  <g fill="none" stroke="url(#im)" stroke-width="16" stroke-linejoin="round">
+    <rect x="18" y="26" width="76" height="76" rx="14"/>
+    <rect x="122" y="26" width="76" height="76" rx="14"/>
+    <rect x="18" y="130" width="180" height="62" rx="14"/>
+  </g>
+</svg>`;
+var PREDOK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="190 95 960 915" role="img" aria-label="predok.ai">
+<defs><linearGradient id="pk-lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2f012"/><stop offset=".55" stop-color="#8fd42a"/><stop offset="1" stop-color="#24a63c"/></linearGradient><linearGradient id="pk-tk" gradientUnits="userSpaceOnUse" x1="420" y1="0" x2="920" y2="0"><stop offset="0" stop-color="#e3832f"/><stop offset=".5" stop-color="#ffc066"/><stop offset="1" stop-color="#e3832f"/></linearGradient></defs>
+  <path d="M670 1000L438 1002C560 982 622 930 622 806C622 740 600 690 548 640C500 600 470 586 430 574C470 560 528 562 566 590C535 540 492 470 512 408C552 470 558 548 606 604C628 628 645 660 650 700C656 640 650 560 670 500Z" fill="url(#pk-tk)" stroke="url(#pk-tk)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M670 1000L438 1002C560 982 622 930 622 806C622 740 600 690 548 640C500 600 470 586 430 574C470 560 528 562 566 590C535 540 492 470 512 408C552 470 558 548 606 604C628 628 645 660 650 700C656 640 650 560 670 500Z" fill="url(#pk-tk)" stroke="url(#pk-tk)" stroke-width="3" stroke-linejoin="round" transform="matrix(-1 0 0 1 1340 0)"/>
+  <g transform="translate(670 362) rotate(0)">
+  <path d="M0 0C88 -30.96 84 -159.96 0 -258-84 -159.96 -88 -30.96 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -232.2C44 -154.8 24 -64.5 0 -10.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="6.71" stroke-linecap="round"/></g>
+  <g transform="translate(548 392) rotate(-29)">
+  <path d="M0 0C68.2 -25.56 65.1 -132.06 0 -213-65.1 -132.06 -68.2 -25.56 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -191.7C34.1 -127.8 18.6 -53.25 0 -8.52" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.54" stroke-linecap="round"/></g>
+  <g transform="translate(455 492) rotate(-39)">
+  <path d="M0 0C79.2 -27.84 75.6 -143.84 0 -232-75.6 -143.84 -79.2 -27.84 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -208.8C39.6 -139.2 21.6 -58 0 -9.28" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="6.03" stroke-linecap="round"/></g>
+  <g transform="translate(400 548) rotate(-73)">
+  <path d="M0 0C57.2 -25.08 54.6 -129.58 0 -209-54.6 -129.58 -57.2 -25.08 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -188.1C28.6 -125.4 15.6 -52.25 0 -8.36" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.43" stroke-linecap="round"/></g>
+  <g transform="translate(488 636) rotate(-112)">
+  <path d="M0 0C52.8 -22.92 50.4 -118.42 0 -191-50.4 -118.42 -52.8 -22.92 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -171.9C26.4 -114.6 14.4 -47.75 0 -7.64" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
+  <g transform="translate(632 520) rotate(-11)">
+  <path d="M0 0C52.8 -18.96 50.4 -97.96 0 -158-50.4 -97.96 -52.8 -18.96 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -142.2C26.4 -94.8 14.4 -39.5 0 -6.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
+  <g transform="translate(792 392) rotate(29)">
+  <path d="M0 0C68.2 -25.56 65.1 -132.06 0 -213-65.1 -132.06 -68.2 -25.56 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -191.7C34.1 -127.8 18.6 -53.25 0 -8.52" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.54" stroke-linecap="round"/></g>
+  <g transform="translate(885 492) rotate(39)">
+  <path d="M0 0C79.2 -27.84 75.6 -143.84 0 -232-75.6 -143.84 -79.2 -27.84 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -208.8C39.6 -139.2 21.6 -58 0 -9.28" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="6.03" stroke-linecap="round"/></g>
+  <g transform="translate(940 548) rotate(73)">
+  <path d="M0 0C57.2 -25.08 54.6 -129.58 0 -209-54.6 -129.58 -57.2 -25.08 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -188.1C28.6 -125.4 15.6 -52.25 0 -8.36" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.43" stroke-linecap="round"/></g>
+  <g transform="translate(852 636) rotate(112)">
+  <path d="M0 0C52.8 -22.92 50.4 -118.42 0 -191-50.4 -118.42 -52.8 -22.92 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -171.9C26.4 -114.6 14.4 -47.75 0 -7.64" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
+  <g transform="translate(708 520) rotate(11)">
+  <path d="M0 0C52.8 -18.96 50.4 -97.96 0 -158-50.4 -97.96 -52.8 -18.96 0 0z" fill="url(#pk-lf)"/>
+  <path d="M0 -142.2C26.4 -94.8 14.4 -39.5 0 -6.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
+</svg>`;
+var FAVICON = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 213"><defs><linearGradient id="im" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1668ff"/><stop offset="1" stop-color="#12c4f4"/></linearGradient></defs><g fill="none" stroke="url(#im)" stroke-width="16" stroke-linejoin="round"><rect x="18" y="26" width="76" height="76" rx="14"/><rect x="122" y="26" width="76" height="76" rx="14"/><rect x="18" y="130" width="180" height="62" rx="14"/></g></svg>`
+)}`;
+
 // src/gortach/html.ts
 function esc(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -1138,8 +1214,7 @@ function page(locale, title, body, head = "") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<link rel="icon" href="/favicon.ico" sizes="32x32">
-<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="icon" href="${esc(FAVICON)}" type="image/svg+xml">
 <script>
 try {
   if (localStorage.getItem("grapa-theme") === "night")
@@ -1322,13 +1397,13 @@ function isBrowseSection(value) {
   return BROWSE_SECTIONS.some((section) => section === value);
 }
 var SECTION_LABELS = {
-  doubts: "\u0421\u0443\u043C\u043D\u0456\u0432\u0438",
-  sample: "\u0412\u0438\u0431\u0456\u0440\u043A\u0430",
   scans: "\u0421\u043A\u0430\u043D\u0438",
   persons: "\u041B\u044E\u0434\u0438",
   events: "\u041F\u043E\u0434\u0456\u0457",
   ties: "\u0417\u0432'\u044F\u0437\u043A\u0438",
-  places: "\u041C\u0456\u0441\u0446\u044F"
+  places: "\u041C\u0456\u0441\u0446\u044F",
+  doubts: "\u0421\u0443\u043C\u043D\u0456\u0432\u0438",
+  sample: "\u0412\u0438\u0431\u0456\u0440\u043A\u0430"
 };
 function casePath(caseName) {
   return `/c/${encodeURIComponent(caseName)}`;
@@ -1350,11 +1425,13 @@ function searchForm(caseName, text = "") {
   const placeholder = caseName === void 0 ? "\u0448\u0443\u043A\u0430\u0442\u0438 \u0432 \u0443\u0441\u0456\u0445 \u0441\u043F\u0440\u0430\u0432\u0430\u0445" : "\u0448\u0443\u043A\u0430\u0442\u0438 \u0432 \u0446\u0456\u0439 \u0441\u043F\u0440\u0430\u0432\u0456";
   return `<form class="g-search" method="get" action="/search">${scope}<input type="search" name="q" value="${esc(text)}" placeholder="${placeholder}" aria-label="${placeholder}"><button>\u0437\u043D\u0430\u0439\u0442\u0438</button></form>`;
 }
-function caseNav(caseName, active, review = false) {
-  const sections = review ? BROWSE_SECTIONS : ["doubts", "sample", ...BROWSE_SECTIONS];
-  const links = sections.map((section) => {
-    const href = isBrowseSection(section) ? sectionHref(caseName, section) : `${casePath(caseName)}/${section}`;
-    return `<a href="${esc(href)}"${section === active ? ' aria-current="page"' : ""}>${SECTION_LABELS[section]}</a>`;
+var CASE_SECTIONS = [...BROWSE_SECTIONS, "doubts", "sample"];
+function caseNav(caseName, active, review) {
+  const links = CASE_SECTIONS.map((section) => {
+    const href = isBrowseSection(section) ? sectionHref(caseName, section) : `${casePath(caseName)}/${section}${review?.query ?? ""}`;
+    const done = isBrowseSection(section) || review === void 0 ? void 0 : review[section];
+    const count2 = done === void 0 ? "" : ` ${String(done.reviewed)} / ${String(done.total)}`;
+    return `<a href="${esc(href)}"${section === active ? ' aria-current="page"' : ""}>${SECTION_LABELS[section]}${count2}</a>`;
   }).join("");
   return `<div class="g-nav"><nav class="g-sections" aria-label="\u0420\u043E\u0437\u0434\u0456\u043B\u0438 \u0441\u043F\u0440\u0430\u0432\u0438">${links}</nav>${searchForm(caseName)}</div>`;
 }
@@ -1362,56 +1439,6 @@ var BACK_TO_CASES = `<a class="g-back" href="/" title="\u0434\u043E \u0432\u0441
 function caseHeader(caseName, active) {
   return `<div class="g-title">${BACK_TO_CASES}<h1>${esc(caseName)}</h1></div>${caseNav(caseName, active)}`;
 }
-
-// src/gortach/brand.ts
-var IMENNYK_URL = "https://github.com/solvek/imennyk";
-var PREDOK_URL = "https://predok.ai";
-var IMENNYK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 213" role="img" aria-label="Imennyk">
-<defs><linearGradient id="im" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1668ff"/><stop offset="1" stop-color="#12c4f4"/></linearGradient></defs>
-  <g fill="none" stroke="url(#im)" stroke-width="16" stroke-linejoin="round">
-    <rect x="18" y="26" width="76" height="76" rx="14"/>
-    <rect x="122" y="26" width="76" height="76" rx="14"/>
-    <rect x="18" y="130" width="180" height="62" rx="14"/>
-  </g>
-</svg>`;
-var PREDOK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="190 95 960 915" role="img" aria-label="predok.ai">
-<defs><linearGradient id="pk-lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2f012"/><stop offset=".55" stop-color="#8fd42a"/><stop offset="1" stop-color="#24a63c"/></linearGradient><linearGradient id="pk-tk" gradientUnits="userSpaceOnUse" x1="420" y1="0" x2="920" y2="0"><stop offset="0" stop-color="#e3832f"/><stop offset=".5" stop-color="#ffc066"/><stop offset="1" stop-color="#e3832f"/></linearGradient></defs>
-  <path d="M670 1000L438 1002C560 982 622 930 622 806C622 740 600 690 548 640C500 600 470 586 430 574C470 560 528 562 566 590C535 540 492 470 512 408C552 470 558 548 606 604C628 628 645 660 650 700C656 640 650 560 670 500Z" fill="url(#pk-tk)" stroke="url(#pk-tk)" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M670 1000L438 1002C560 982 622 930 622 806C622 740 600 690 548 640C500 600 470 586 430 574C470 560 528 562 566 590C535 540 492 470 512 408C552 470 558 548 606 604C628 628 645 660 650 700C656 640 650 560 670 500Z" fill="url(#pk-tk)" stroke="url(#pk-tk)" stroke-width="3" stroke-linejoin="round" transform="matrix(-1 0 0 1 1340 0)"/>
-  <g transform="translate(670 362) rotate(0)">
-  <path d="M0 0C88 -30.96 84 -159.96 0 -258-84 -159.96 -88 -30.96 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -232.2C44 -154.8 24 -64.5 0 -10.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="6.71" stroke-linecap="round"/></g>
-  <g transform="translate(548 392) rotate(-29)">
-  <path d="M0 0C68.2 -25.56 65.1 -132.06 0 -213-65.1 -132.06 -68.2 -25.56 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -191.7C34.1 -127.8 18.6 -53.25 0 -8.52" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.54" stroke-linecap="round"/></g>
-  <g transform="translate(455 492) rotate(-39)">
-  <path d="M0 0C79.2 -27.84 75.6 -143.84 0 -232-75.6 -143.84 -79.2 -27.84 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -208.8C39.6 -139.2 21.6 -58 0 -9.28" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="6.03" stroke-linecap="round"/></g>
-  <g transform="translate(400 548) rotate(-73)">
-  <path d="M0 0C57.2 -25.08 54.6 -129.58 0 -209-54.6 -129.58 -57.2 -25.08 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -188.1C28.6 -125.4 15.6 -52.25 0 -8.36" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.43" stroke-linecap="round"/></g>
-  <g transform="translate(488 636) rotate(-112)">
-  <path d="M0 0C52.8 -22.92 50.4 -118.42 0 -191-50.4 -118.42 -52.8 -22.92 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -171.9C26.4 -114.6 14.4 -47.75 0 -7.64" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
-  <g transform="translate(632 520) rotate(-11)">
-  <path d="M0 0C52.8 -18.96 50.4 -97.96 0 -158-50.4 -97.96 -52.8 -18.96 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -142.2C26.4 -94.8 14.4 -39.5 0 -6.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
-  <g transform="translate(792 392) rotate(29)">
-  <path d="M0 0C68.2 -25.56 65.1 -132.06 0 -213-65.1 -132.06 -68.2 -25.56 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -191.7C34.1 -127.8 18.6 -53.25 0 -8.52" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.54" stroke-linecap="round"/></g>
-  <g transform="translate(885 492) rotate(39)">
-  <path d="M0 0C79.2 -27.84 75.6 -143.84 0 -232-75.6 -143.84 -79.2 -27.84 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -208.8C39.6 -139.2 21.6 -58 0 -9.28" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="6.03" stroke-linecap="round"/></g>
-  <g transform="translate(940 548) rotate(73)">
-  <path d="M0 0C57.2 -25.08 54.6 -129.58 0 -209-54.6 -129.58 -57.2 -25.08 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -188.1C28.6 -125.4 15.6 -52.25 0 -8.36" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5.43" stroke-linecap="round"/></g>
-  <g transform="translate(852 636) rotate(112)">
-  <path d="M0 0C52.8 -22.92 50.4 -118.42 0 -191-50.4 -118.42 -52.8 -22.92 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -171.9C26.4 -114.6 14.4 -47.75 0 -7.64" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
-  <g transform="translate(708 520) rotate(11)">
-  <path d="M0 0C52.8 -18.96 50.4 -97.96 0 -158-50.4 -97.96 -52.8 -18.96 0 0z" fill="url(#pk-lf)"/>
-  <path d="M0 -142.2C26.4 -94.8 14.4 -39.5 0 -6.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
-</svg>`;
 
 // src/gortach/pages.ts
 var STYLE = `<style>
@@ -1530,10 +1557,6 @@ function meter(reviewed, total2) {
 }
 function runQuery(run) {
   return run === null ? "" : `?run=${String(run)}`;
-}
-function tabs(caseName, active, doubts, sample, run) {
-  const tab = (set, label, p) => `<a href="${esc(caseHref(caseName, set, runQuery(run)))}"${set === active ? ' aria-current="page"' : ""}>${label} ${String(p.reviewed)} / ${String(p.total)}</a>`;
-  return `<nav class="g-tabs">${tab("doubt", "\u0421\u0443\u043C\u043D\u0456\u0432\u0438", doubts)}${tab("sample", "\u0412\u0438\u0431\u0456\u0440\u043A\u0430", sample)}</nav>`;
 }
 function hidden(name, value) {
   return `<input type="hidden" name="${name}" value="${esc(value)}">`;
@@ -1705,9 +1728,8 @@ function casePage(data) {
   const head = data.set === "doubt" ? filterForm(data) : sampleHead(data);
   const wipe = data.rawCount === 0 ? "" : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('\u0412\u0438\u0442\u0435\u0440\u0442\u0438 \u0432\u0441\u0456 \u0441\u043A\u0430\u043D\u0438 (${String(data.rawCount)}) \u0437 raw/ \u0446\u0456\u0454\u0457 \u0441\u043F\u0440\u0430\u0432\u0438? \u0421\u043A\u0430\u0447\u0430\u0442\u0438 \u0457\u0445 \u0437\u043D\u043E\u0432\u0443 \u043C\u043E\u0436\u043D\u0430, \u0430\u043B\u0435 \u0446\u0435 \u0434\u043E\u0432\u0433\u043E.')"><button class="bad">\u0412\u0438\u0442\u0435\u0440\u0442\u0438 \u0441\u043A\u0430\u043D\u0438 (${String(data.rawCount)})</button></form>`;
   const body = `<div class="g-title">${BACK_TO_CASES}<h1>${esc(data.caseName)}</h1>${wipe}</div>
-    ${caseNav(data.caseName, routeOf(data.set), true)}
+    ${caseNav(data.caseName, routeOf(data.set), { doubts: data.doubts, sample: data.sample, query: runQuery(data.context.run) })}
     ${runPicker(data)}
-    ${tabs(data.caseName, data.set, data.doubts, data.sample, data.context.run)}
     <div class="g-meter">${meter(active.reviewed, active.total)}</div>
     ${head}
     ${data.items.map((item) => card(data.context, item)).join("\n")}`;
@@ -1932,10 +1954,10 @@ function pager(caseName, section, page2) {
   const next = page2.page < page2.pages ? link(sectionHref(caseName, section, void 0, page2.page + 1), "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0430 \u2192") : "";
   return `<div class="g-pager">${prev}<span>\u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430 ${String(page2.page)} \u0437 ${String(page2.pages)} \xB7 \u0443\u0441\u044C\u043E\u0433\u043E ${String(page2.total)}</span>${next}</div>`;
 }
-function table(head, rows) {
+function table(head, rows, numbered = true) {
   if (rows.length === 0) return `<p class="g-note">\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435\u043C\u0430\u0454.</p>`;
   return `<table class="g-table"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map(
-    (cells) => `<tr>${cells.map((cell, i) => `<td${i === 0 ? ' class="n"' : ""}>${cell}</td>`).join("")}</tr>`
+    (cells) => `<tr>${cells.map((cell, i) => `<td${numbered && i === 0 ? ' class="n"' : ""}>${cell}</td>`).join("")}</tr>`
   ).join("")}</tbody></table>`;
 }
 function facts(rows) {
@@ -1956,7 +1978,6 @@ function attributeList(list) {
 var num = (n) => String(n);
 function scansListPage(caseName, page2) {
   const rows = page2.items.map((s) => [
-    num(s.id),
     link(sectionHref(caseName, "scans", s.id), s.name),
     `${num(s.width)} \xD7 ${num(s.height)}`,
     num(s.persons),
@@ -1967,7 +1988,7 @@ function scansListPage(caseName, page2) {
     caseName,
     "\u0421\u043A\u0430\u043D\u0438",
     "scans",
-    `<h2>\u0421\u043A\u0430\u043D\u0438</h2>${table(["#", "\u0441\u043A\u0430\u043D", "\u0440\u043E\u0437\u043C\u0456\u0440", "\u043B\u044E\u0434\u0435\u0439", "\u043F\u043E\u0434\u0456\u0439", "\u0440\u043E\u0437\u043C\u0456\u0442\u043E\u043A"], rows)}${pager(caseName, "scans", page2)}`
+    `<h2>\u0421\u043A\u0430\u043D\u0438</h2>${table(["\u0441\u043A\u0430\u043D", "\u0440\u043E\u0437\u043C\u0456\u0440", "\u043B\u044E\u0434\u0435\u0439", "\u043F\u043E\u0434\u0456\u0439", "\u0440\u043E\u0437\u043C\u0456\u0442\u043E\u043A"], rows, false)}${pager(caseName, "scans", page2)}`
   );
 }
 function personsListPage(caseName, page2) {

@@ -69,6 +69,33 @@ describe("lists and cards", () => {
     }
   });
 
+  it("has the sections in the order of the menu, the review ones last", async () => {
+    for (const path of ["/persons", "/doubts", `/scans/${String(ids.scans.n1)}`]) {
+      const html = await page(at(A, path));
+      const nav = html.slice(html.indexOf('class="g-sections"'), html.indexOf("</nav>"));
+      const labels = [...nav.matchAll(/<a [^>]*>([^<]+)<\/a>/gu)].map((m) =>
+        (m[1] ?? "").replace(/ \d+ \/ \d+$/u, ""),
+      );
+      expect(labels).toEqual(["Скани", "Люди", "Події", "Зв'язки", "Місця", "Сумніви", "Вибірка"]);
+    }
+  });
+
+  it("lists the scans without the number of the row", async () => {
+    const html = await page(at(A, "/scans"));
+    expect(html).not.toContain("<th>#</th>");
+    expect(html).toContain("<th>скан</th>");
+  });
+
+  it("gives every page the logo of Imennyk as its icon, inside the page", async () => {
+    for (const url of [`${base}/`, at(A, "/scans"), at(A, "/doubts"), `${base}/search?q=x`]) {
+      const html = await page(url);
+      expect(html).toMatch(/<link rel="icon" href="data:image\/svg\+xml,[^"]+"/u);
+      expect(html).not.toContain("/favicon.ico");
+      expect(html).not.toContain('href="/logo.svg"');
+    }
+    expect(await status(`${base}/favicon.ico`)).toBe(404);
+  });
+
   it("lists each kind with links to its cards", async () => {
     const scans = await page(at(A, "/scans"));
     expect(scans).toContain(

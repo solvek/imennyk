@@ -10,13 +10,13 @@ export function isBrowseSection(value: string | undefined): value is BrowseSecti
 }
 
 const SECTION_LABELS: Readonly<Record<BrowseSection | "doubts" | "sample", string>> = {
-  doubts: "Сумніви",
-  sample: "Вибірка",
   scans: "Скани",
   persons: "Люди",
   events: "Події",
   ties: "Зв'язки",
   places: "Місця",
+  doubts: "Сумніви",
+  sample: "Вибірка",
 };
 
 function casePath(caseName: string): string {
@@ -64,24 +64,32 @@ export function searchForm(caseName?: string, text = ""): string {
   return `<form class="g-search" method="get" action="/search">${scope}<input type="search" name="q" value="${esc(text)}" placeholder="${placeholder}" aria-label="${placeholder}"><button>знайти</button></form>`;
 }
 
-/**
- * The sections of a case and its search. Review pages have their own tabs with progress, so
- * `review: true` leaves «Сумніви» and «Вибірка» out.
- */
+/** The sections of a case in the order of the menu. */
+export const CASE_SECTIONS = [...BROWSE_SECTIONS, "doubts", "sample"] as const;
+export type CaseSection = (typeof CASE_SECTIONS)[number];
+
+/** How much of the review is done, shown beside «Сумніви» and «Вибірка» on the review pages. */
+export interface ReviewCounts {
+  readonly doubts: { readonly reviewed: number; readonly total: number };
+  readonly sample: { readonly reviewed: number; readonly total: number };
+  /** `?run=` of the links, when the case has several runs. */
+  readonly query: string;
+}
+
+/** The sections of a case and its search; on the review pages, the review ones carry progress. */
 export function caseNav(
   caseName: string,
-  active: BrowseSection | "doubts" | "sample" | null,
-  review = false,
+  active: CaseSection | null,
+  review?: ReviewCounts,
 ): string {
-  const sections = review ? BROWSE_SECTIONS : (["doubts", "sample", ...BROWSE_SECTIONS] as const);
-  const links = sections
-    .map((section) => {
-      const href = isBrowseSection(section)
-        ? sectionHref(caseName, section)
-        : `${casePath(caseName)}/${section}`;
-      return `<a href="${esc(href)}"${section === active ? ' aria-current="page"' : ""}>${SECTION_LABELS[section]}</a>`;
-    })
-    .join("");
+  const links = CASE_SECTIONS.map((section) => {
+    const href = isBrowseSection(section)
+      ? sectionHref(caseName, section)
+      : `${casePath(caseName)}/${section}${review?.query ?? ""}`;
+    const done = isBrowseSection(section) || review === undefined ? undefined : review[section];
+    const count = done === undefined ? "" : ` ${String(done.reviewed)} / ${String(done.total)}`;
+    return `<a href="${esc(href)}"${section === active ? ' aria-current="page"' : ""}>${SECTION_LABELS[section]}${count}</a>`;
+  }).join("");
   return `<div class="g-nav"><nav class="g-sections" aria-label="Розділи справи">${links}</nav>${searchForm(caseName)}</div>`;
 }
 
@@ -89,9 +97,6 @@ export function caseNav(
 export const BACK_TO_CASES = `<a class="g-back" href="/" title="до всіх справ" aria-label="до всіх справ">←</a>`;
 
 /** The title of a case with the arrow back to the list of cases, and the sections with search. */
-export function caseHeader(
-  caseName: string,
-  active: BrowseSection | "doubts" | "sample" | null,
-): string {
+export function caseHeader(caseName: string, active: CaseSection | null): string {
   return `<div class="g-title">${BACK_TO_CASES}<h1>${esc(caseName)}</h1></div>${caseNav(caseName, active)}`;
 }
