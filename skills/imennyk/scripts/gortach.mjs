@@ -91,14 +91,6 @@ function markVerified(db, kind, id, at) {
        on conflict (kind, entity_id) do update set checked_at = excluded.checked_at`
   ).run(kind, id, at);
 }
-function setVerified(db, kind, id, at) {
-  inTransaction(db, () => {
-    markVerified(db, kind, id, at);
-  });
-}
-function clearVerified(db, kind, id) {
-  db.prepare("delete from verification where kind = ? and entity_id = ?").run(kind, id);
-}
 function verifiedAmong(db, kind, ids) {
   if (ids.length === 0) return /* @__PURE__ */ new Set();
   const rows = selectRows(
@@ -290,6 +282,43 @@ function reopen(db, ref) {
     } else {
       db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
     }
+  });
+}
+var itemIdRow = external_exports.object({ id: external_exports.number() });
+function personItems(db, personId, status) {
+  const doubts = selectRows(
+    db,
+    itemIdRow,
+    "select id from doubt where person_id = ? and status = ? order by id",
+    [personId, status]
+  ).map((row2) => ({ set: "doubt", id: row2.id }));
+  const sample = selectRows(
+    db,
+    itemIdRow,
+    `select s.id from sample s join name_mention m on m.id = s.name_mention_id
+      where m.person_id = ? and s.status = ? order by s.id`,
+    [personId, status]
+  ).map((row2) => ({ set: "sample", id: row2.id }));
+  return [...doubts, ...sample];
+}
+function checkPerson(db, personId, on, at) {
+  return inTransaction(db, () => {
+    const person = db.prepare("select 1 from person where id = ?").get(personId);
+    if (person === void 0) throw new Error(`no person ${String(personId)}`);
+    if (on) {
+      markVerified(db, "person", personId, at);
+      const open = personItems(db, personId, "open");
+      for (const ref of open) writeStatus(db, ref, "confirmed", null);
+      return open;
+    }
+    db.prepare("delete from verification where kind = 'person' and entity_id = ?").run(personId);
+    const confirmed = personItems(db, personId, "confirmed");
+    for (const ref of confirmed) {
+      if (ref.set === "doubt")
+        db.prepare("update doubt set status = 'open', resolution = null where id = ?").run(ref.id);
+      else db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
+    }
+    return confirmed;
   });
 }
 function nameValue(value) {
@@ -1443,13 +1472,16 @@ function sectionHref(caseName, section, id, page2 = 1) {
   if (id !== void 0) return `${base}/${String(id)}`;
   return page2 > 1 ? `${base}?page=${String(page2)}` : base;
 }
-function scanHref(caseName, scanId, segment, version, run) {
+function scanPath(caseName, scanName) {
+  return `${casePath(caseName)}/scans/${encodeURIComponent(scanName)}`;
+}
+function scanHref(caseName, scanName, segment, version, run) {
   const params = new URLSearchParams();
   if (version !== void 0) params.set("layout", String(version));
   if (segment !== void 0 && segment !== null) params.set("seg", String(segment));
   if (run !== void 0 && run !== null) params.set("run", String(run));
   const query2 = params.toString();
-  return `${sectionHref(caseName, "scans", scanId)}${query2 === "" ? "" : `?${query2}`}`;
+  return `${scanPath(caseName, scanName)}${query2 === "" ? "" : `?${query2}`}`;
 }
 function searchForm(caseName, text = "") {
   const scope = caseName === void 0 ? "" : `<input type="hidden" name="case" value="${esc(caseName)}">`;
@@ -1476,7 +1508,7 @@ var STYLE = `<style>
   :root { --danger-tint: #f8e6e3; }
   html[data-theme="night"] { --danger-tint: #3a2220; }
   .g-bar { display: flex; align-items: baseline; gap: 16px; padding: 16px 0 4px; }
-  .g-bar a.brand { font: 500 22px var(--serif); color: inherit; text-decoration: none; white-space: nowrap; }
+  .g-bar a.brand { display: inline-block; font: 500 22px var(--serif); color: inherit; text-decoration: none; white-space: nowrap; }
   .g-bar .mark { width: 32px; height: 32px; display: inline-block; vertical-align: -9px; margin-right: 10px; }
   .g-bar a.by { color: var(--muted); text-decoration: none; font-size: 13px; white-space: nowrap; }
   .g-bar a.by .mark { width: 20px; height: 20px; vertical-align: -5px; margin: 0 4px 0 2px; }
@@ -1585,7 +1617,7 @@ function hidden(name, value) {
   return `<input type="hidden" name="${name}" value="${esc(value)}">`;
 }
 function itemHref(ctx, item) {
-  const href = scanHref(ctx.caseName, item.scanId, item.segmentId, void 0, ctx.run);
+  const href = scanHref(ctx.caseName, item.scan, item.segmentId, void 0, ctx.run);
   return item.segmentId === null ? href : `${href}#s${String(item.segmentId)}`;
 }
 function row(ctx, item) {
@@ -1593,8 +1625,7 @@ function row(ctx, item) {
   const href = itemHref(ctx, item);
   const now = item.currentValue !== null && item.currentValue !== item.readText ? ` <span class="now">\u2192 ${esc(item.currentValue)}</span>` : "";
   const label = item.set === "doubt" ? String(item.id) : String(item.rank ?? item.id);
-  const note = item.note === null ? "" : ` <span class="fine">\xB7 ${esc(item.note)}</span>`;
-  return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "\u2014")}</a>${now}</td><td><a href="${esc(href)}">\u0441\u043A\u0430\u043D ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}${note}</td></tr>`;
+  return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "\u2014")}</a>${now}</td><td><a href="${esc(href)}">\u0441\u043A\u0430\u043D ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}</td></tr>`;
 }
 function itemList(ctx, items) {
   if (items.length === 0) return `<p class="fine">\u0417\u0430\u043F\u0438\u0441\u0456\u0432 \u043D\u0435\u043C\u0430\u0454.</p>`;
@@ -1792,7 +1823,7 @@ function placeLink(caseName, place) {
   return link(sectionHref(caseName, "places", place.id), place.name);
 }
 function scanLink(caseName, scan, segment) {
-  return link(scanHref(caseName, scan.id, segment), `\u0441\u043A\u0430\u043D ${scan.name}`);
+  return link(scanHref(caseName, scan.name, segment), `\u0441\u043A\u0430\u043D ${scan.name}`);
 }
 function frame(caseName, title, active, body, head = "") {
   return shell(`${title} \xB7 ${caseName}`, `${caseHeader(caseName, active)}${body}`, STYLE2 + head);
@@ -1818,7 +1849,7 @@ function facts(rows) {
 function segmentBlock(caseName, scan, segment) {
   if (segment === null) return `<p class="g-note">\u041C\u0456\u0441\u0446\u044F \u043D\u0430 \u0441\u043A\u0430\u043D\u0456 \u043D\u0435\u043C\u0430\u0454.</p>`;
   const text = segment.text === null ? "" : `<div class="g-line">${esc(segment.text)}</div>`;
-  return `${text}<p>${link(scanHref(caseName, scan.id, segment.id), `\u043D\u0430 \u0441\u043A\u0430\u043D\u0456: ${word(SEGMENT_LABELS, segment.kind)}, \u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0430 v${String(segment.layout.version)} (${word(ORIGIN_LABELS, segment.layout.origin)})`)}</p>`;
+  return `${text}<p>${link(scanHref(caseName, scan.name, segment.id), `\u043D\u0430 \u0441\u043A\u0430\u043D\u0456: ${word(SEGMENT_LABELS, segment.kind)}, \u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0430 v${String(segment.layout.version)} (${word(ORIGIN_LABELS, segment.layout.origin)})`)}</p>`;
 }
 function attributeList(list) {
   if (list.length === 0) return "";
@@ -1827,7 +1858,7 @@ function attributeList(list) {
 var num = (n) => String(n);
 function scansListPage(caseName, page2) {
   const rows = page2.items.map((s) => [
-    link(sectionHref(caseName, "scans", s.id), s.name),
+    link(scanHref(caseName, s.name), s.name),
     `${num(s.width)} \xD7 ${num(s.height)}`,
     num(s.persons),
     num(s.events),
@@ -1919,7 +1950,7 @@ function personCardPage(caseName, card) {
     return `<li>${t.side === "person" ? `${self} \u2014 ${kind} \u2014 ${other}` : `${other} \u2014 ${kind} \u2014 ${self}`}</li>`;
   }).join("")}</ul>`;
   const mentions = card.mentions.length === 0 ? "" : `<h2>\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0456 \u0437\u0433\u0430\u0434\u043A\u0438</h2><ul class="g-list">${card.mentions.map(
-    (m) => `<li>${esc(word(NAME_PART_LABELS, m.kind))}: <strong>${esc(m.text)}</strong>${m.segment === null ? "" : ` \xB7 ${link(scanHref(caseName, card.scan.id, m.segment.id), "\u043D\u0430 \u0441\u043A\u0430\u043D\u0456")}`}</li>`
+    (m) => `<li>${esc(word(NAME_PART_LABELS, m.kind))}: <strong>${esc(m.text)}</strong>${m.segment === null ? "" : ` \xB7 ${link(scanHref(caseName, card.scan.name, m.segment.id), "\u043D\u0430 \u0441\u043A\u0430\u043D\u0456")}`}</li>`
   ).join("")}</ul>`;
   const doubts = card.doubts.length === 0 ? "" : `<h2>\u0421\u0443\u043C\u043D\u0456\u0432\u0438</h2><ul class="g-list">${card.doubts.map(
     (d) => `<li>${link(`/c/${encodeURIComponent(caseName)}/doubts?run=${String(d.run)}#i${String(d.id)}`, `\u0441\u0443\u043C\u043D\u0456\u0432 ${String(d.id)}`)} \xB7 ${esc(word(NAME_PART_LABELS, d.element))}: ${esc(d.readText ?? "\u2014")}${d.variants === null ? "" : ` (\u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438: ${esc(d.variants)})`} \xB7 ${esc(word(STATUS_LABELS2, d.status))}</li>`
@@ -2001,7 +2032,7 @@ function hitHref(hit) {
     case "event":
       return sectionHref(hit.case, "events", hit.id);
     case "segment":
-      return scanHref(hit.case, hit.scan.id, hit.id);
+      return scanHref(hit.case, hit.scan.name, hit.id);
   }
 }
 function searchPage(data) {
@@ -2014,7 +2045,7 @@ function searchPage(data) {
   if (data.result !== null) {
     const rebuilt = data.result.rebuilt.length === 0 ? "" : `<p class="fine">\u041F\u043E\u0448\u0443\u043A\u043E\u0432\u0438\u0439 \u0456\u043D\u0434\u0435\u043A\u0441 \u0432\u0456\u0434\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u043E (\u0431\u0430\u043D\u043A\u0430 \u0437\u043C\u0456\u043D\u0438\u043B\u0430\u0441\u044C \u0430\u0431\u043E \u0456\u043D\u0434\u0435\u043A\u0441\u0443 \u043D\u0435 \u0431\u0443\u043B\u043E): ${data.result.rebuilt.map(esc).join(", ")}</p>`;
     const hits = data.result.hits.length === 0 ? `<p class="g-note">\u041D\u0456\u0447\u043E\u0433\u043E \u043D\u0435 \u0437\u043D\u0430\u0439\u0434\u0435\u043D\u043E.</p>` : `<ul class="g-hits">${data.result.hits.map((hit) => {
-      const where = hit.kind === "segment" ? "" : ` \xB7 ${link(scanHref(hit.case, hit.scan.id, hit.segment), `\u043D\u0430 \u0441\u043A\u0430\u043D\u0456 ${hit.scan.name}`)}`;
+      const where = hit.kind === "segment" ? "" : ` \xB7 ${link(scanHref(hit.case, hit.scan.name, hit.segment), `\u043D\u0430 \u0441\u043A\u0430\u043D\u0456 ${hit.scan.name}`)}`;
       return `<li><span class="kind">${KIND_LABELS[hit.kind]}</span>${link(hitHref(hit), hit.label)}${where}<span class="case">${esc(hit.case)}</span></li>`;
     }).join("")}</ul>`;
     results = `${rebuilt}${hits}`;
@@ -2326,8 +2357,11 @@ var STYLE3 = `<style>
   .g-layouts a[aria-current="page"] { border-color: var(--grape); font-weight: 600; }
   .g-scanhead { display: flex; align-items: center; gap: 16px; margin: 20px 0 4px; }
   .g-scanhead h2 { margin: 0; }
-  .g-arrow { padding: 3px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); white-space: nowrap; }
-  .g-arrow.off { color: var(--muted); opacity: 0.5; }
+  .vp-nav { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; }
+  .g-arrow { padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--card); white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+  .g-arrow.off { color: var(--muted); opacity: 0.6; }
+  .g-todo { display: inline-flex; gap: 4px; align-items: center; order: 3; flex-basis: 100%; }
+  .g-todo button { font: inherit; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
   .g-scan { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
   @media (max-width: 860px) { .g-scan { grid-template-columns: 1fr; } }
   .vp { position: relative; overflow: hidden; height: clamp(360px, 76vh, 1000px); border: 1px solid var(--line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
@@ -2346,13 +2380,14 @@ var STYLE3 = `<style>
   .g-mk polygon.sel { stroke: var(--danger); stroke-width: 3; fill: rgb(163 53 43 / 0.12); }
   .vp.hide-record .k-record, .vp.hide-line .k-line, .vp.hide-word .k-word { display: none; }
   .g-scan-side { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-  .g-side-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
+  .g-side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
   .g-side-head label { display: inline-flex; gap: 4px; align-items: center; }
   .g-side-toggle { display: none; margin-left: auto; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; padding: 2px 10px; }
   .g-side-body { position: relative; max-height: 76vh; overflow: auto; padding: 6px 10px 12px; }
   .g-run { margin: 12px 0 4px; color: var(--grape); font-size: 13px; font-weight: 600; }
   .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 8px; cursor: pointer; }
   .g-blk .g-blk { margin: 6px 0 0 6px; }
+  .g-blk.b-ok { border-color: var(--leaf); background: var(--leaf-tint); }
   .g-blk.sel { outline: 2px solid var(--grape); background: var(--tint); }
   .g-blk.k-record > .g-tx { color: var(--muted); font-size: 13px; }
   .g-tx { font: 17px/1.45 var(--serif); display: flex; gap: 6px; align-items: baseline; }
@@ -2405,7 +2440,7 @@ var STYLE3 = `<style>
   .g-scan.g-full .g-side-body { max-height: 78vh; }
   .g-scan.g-full .g-side-toggle { display: inline-block; }
   .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
-  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers { display: none; }
+  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
 </style>`;
 var SCRIPT = `<script>
 document.addEventListener("DOMContentLoaded", () => {
@@ -2431,6 +2466,13 @@ document.addEventListener("DOMContentLoaded", () => {
     scale = next;
     apply();
   };
+  const center = (blk) => {
+    body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
+  };
+  // A block is green when nobody in it (and in its lines) is left unchecked.
+  const paint = () => {
+    for (const b of body.querySelectorAll("[data-blk]")) b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"));
+  };
   const blockOf = (id) => {
     const el = body.querySelector('[data-seg="' + id + '"]');
     return el ? [el, el.closest("[data-blk]")] : [null, null];
@@ -2446,7 +2488,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (poly) poly.classList.add("sel");
     if (el) el.classList.add("sel");
     if (blk) blk.classList.add("sel");
-    if (how.panel && blk) body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
+    if (how.panel && blk) center(blk);
     if (poly) {
       const b = poly.getBBox();
       focus = [b.x, b.y, b.width, b.height];
@@ -2460,7 +2502,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   let last = null, down = null;
   vp.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
+    if (e.target.closest("button, a")) return;
     const poly = e.target.closest("polygon");
     down = [poly ? poly.dataset.seg : null, e.clientX, e.clientY];
     last = [e.clientX, e.clientY];
@@ -2485,10 +2527,11 @@ document.addEventListener("DOMContentLoaded", () => {
   vp.addEventListener("pointerup", stop);
   vp.addEventListener("pointercancel", () => stop(null));
   vp.addEventListener("wheel", (e) => {
-    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const r = vp.getBoundingClientRect();
-    zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+    // Lines and pages are turned into pixels so that a mouse wheel and a touchpad zoom alike.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientHeight : 1);
+    zoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.002), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   const setFull = (on) => {
     scan.classList.toggle("g-full", on);
@@ -2551,6 +2594,7 @@ document.addEventListener("DOMContentLoaded", () => {
       t.innerHTML = text.trim();
       const fresh = t.content.firstElementChild;
       if (fresh) blk.replaceWith(fresh);
+      paint();
       if (current) {
         const [el, again] = blockOf(current);
         if (el) el.classList.add("sel");
@@ -2562,8 +2606,39 @@ document.addEventListener("DOMContentLoaded", () => {
       err.textContent = text;
     }
   });
+  // The blocks with a person nobody has checked yet, in reading order.
+  const todos = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.v-0"));
+  const goBlock = (b, scanHow) => {
+    if (b.dataset.seg) { select(b.dataset.seg, { panel: true, scan: scanHow }); return; }
+    select(null, {});
+    b.classList.add("sel");
+    center(b);
+    const url = new URL(location.href);
+    url.searchParams.delete("seg");
+    url.hash = "";
+    history.replaceState(null, "", url);
+  };
+  const todoNav = side.querySelector(".g-todo");
+  if (todoNav) for (const button of todoNav.querySelectorAll("button[data-todo]")) {
+    button.addEventListener("click", () => {
+      const forward = button.dataset.todo === "next";
+      const list = todos();
+      const cur = body.querySelector("[data-blk].sel");
+      const after = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const before = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+      const target = !cur
+        ? (forward ? list[0] : list[list.length - 1])
+        : forward ? list.find(after) : list.filter(before).pop();
+      if (target) { goBlock(target, "keep"); return; }
+      // Nothing left this way on the scan: the next (or previous) scan, at its first (or last) one.
+      const href = forward ? todoNav.dataset.next : todoNav.dataset.prev;
+      if (href) location.href = href + (forward ? "#todo-first" : "#todo-last");
+    });
+  }
   new ResizeObserver(() => { if (!touched) place(null); }).observe(vp);
-  if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
+  const arrived = location.hash === "#todo-first" ? todos()[0] : location.hash === "#todo-last" ? todos().pop() : undefined;
+  if (arrived) goBlock(arrived, "home");
+  else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
   else place(null);
 });
 </script>`;
@@ -2577,12 +2652,12 @@ function points(segment, width, height) {
 function layoutPicker(ctx, view) {
   if (view.layouts.length === 0) return `<p class="g-note">\u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0438 \u0432 \u0446\u044C\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430 \u043D\u0435\u043C\u0430\u0454.</p>`;
   const defaults = defaultLayouts(view.layouts);
-  const together = defaults.length < 2 ? "" : `<a href="${esc(scanHref(ctx.caseName, view.scan.id, null, void 0, ctx.run))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`\u0443\u0441\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 (${defaults.map((l) => `v${num2(l.version)}`).join(" + ")}) \xB7 \u0442\u0438\u043F\u043E\u0432\u0430`)}</a>`;
+  const together = defaults.length < 2 ? "" : `<a href="${esc(scanHref(ctx.caseName, view.scan.name, null, void 0, ctx.run))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`\u0443\u0441\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 (${defaults.map((l) => `v${num2(l.version)}`).join(" + ")}) \xB7 \u0442\u0438\u043F\u043E\u0432\u0430`)}</a>`;
   const links = view.layouts.map((l) => {
     const isDefault = defaults.length === 1 && defaults[0]?.id === l.id;
     const current = view.shown.length === 1 && view.shown[0]?.id === l.id;
     const label = `v${num2(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} \xB7 ${num2(l.segments)}${isDefault ? " \xB7 \u0442\u0438\u043F\u043E\u0432\u0430" : ""}`;
-    return `<a href="${esc(scanHref(ctx.caseName, view.scan.id, null, l.version, ctx.run))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
+    return `<a href="${esc(scanHref(ctx.caseName, view.scan.name, null, l.version, ctx.run))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
   }).join("");
   return `<div class="g-layouts"><span class="fine">\u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0438:</span>${together}${links}</div>`;
 }
@@ -2594,7 +2669,7 @@ function contextOf(data) {
   const one = data.view.shown[0];
   return {
     caseName: data.caseName,
-    scanId: data.view.scan.id,
+    scanName: data.view.scan.name,
     version: data.view.combined || one === void 0 ? void 0 : one.version,
     run: data.run
   };
@@ -2605,11 +2680,17 @@ function hidden2(name, value) {
 function keep(ctx, block) {
   return `${hidden2("blk", block)}${ctx.version === void 0 ? "" : hidden2("layout", num2(ctx.version))}${ctx.run === null ? "" : hidden2("run", num2(ctx.run))}`;
 }
-function scanActionHref(caseName, scanId, path) {
-  return `${sectionHref(caseName, "scans", scanId)}/${path}`;
+function scanActionHref(caseName, scanName, path) {
+  return `${scanPath(caseName, scanName)}/${path}`;
 }
 function form(ctx, block, path, inner, cls = "") {
-  return `<form method="post"${cls === "" ? "" : ` class="${cls}"`} action="${esc(scanActionHref(ctx.caseName, ctx.scanId, path))}">${keep(ctx, block)}${inner}</form>`;
+  return `<form method="post"${cls === "" ? "" : ` class="${cls}"`} action="${esc(scanActionHref(ctx.caseName, ctx.scanName, path))}">${keep(ctx, block)}${inner}</form>`;
+}
+function todoNav(ctx, panel) {
+  const href = (scan) => scan === null ? "" : scanHref(ctx.caseName, scan.name, null, void 0, ctx.run);
+  const prev = href(panel.prev);
+  const next = href(panel.next);
+  return `<span class="g-todo"${prev === "" ? "" : ` data-prev="${esc(prev)}"`}${next === "" ? "" : ` data-next="${esc(next)}"`}><button type="button" data-todo="prev" title="\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439 \u0431\u043B\u043E\u043A">\u2039</button><span>\u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439</span><button type="button" data-todo="next" title="\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439 \u0431\u043B\u043E\u043A">\u203A</button></span>`;
 }
 function neighbourLink(ctx, view, scan, rel) {
   const arrow = rel === "prev" ? "\u2190" : "\u2192";
@@ -2618,7 +2699,7 @@ function neighbourLink(ctx, view, scan, rel) {
     return `<span class="g-arrow off" aria-disabled="true" title="${title}: \u043D\u0435\u043C\u0430\u0454">${arrow}</span>`;
   const version = ctx.version !== void 0 && scan.versions.includes(ctx.version) && !view.combined ? ctx.version : void 0;
   const text = rel === "prev" ? `\u2190 ${scan.name}` : `${scan.name} \u2192`;
-  return `<a class="g-arrow" rel="${rel}" title="${title}" href="${esc(scanHref(ctx.caseName, scan.id, null, version, ctx.run))}">${esc(text)}</a>`;
+  return `<a class="g-arrow" rel="${rel}" title="${title}" href="${esc(scanHref(ctx.caseName, scan.name, null, version, ctx.run))}">${esc(text)}</a>`;
 }
 function blockText(segment, words) {
   if (segment.text === null) {
@@ -2656,7 +2737,7 @@ function jumpLinks(ctx, jumps, label, what) {
     const title = `${rel === "prev" ? "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439" : "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439"} ${what}`;
     if (target === null)
       return `<span class="off" aria-disabled="true" title="${esc(title)}: \u043D\u0435\u043C\u0430\u0454">${arrow}</span>`;
-    const href = scanHref(ctx.caseName, target.scan.id, target.segment, void 0, ctx.run);
+    const href = scanHref(ctx.caseName, target.scan.name, target.segment, void 0, ctx.run);
     const anchor = target.segment === null ? "" : `#s${num2(target.segment)}`;
     return `<a rel="${rel}" data-jump="${esc(label)}" title="${esc(`${title}: \u0441\u043A\u0430\u043D ${target.scan.name}`)}" href="${esc(href + anchor)}">${arrow}</a>`;
   };
@@ -2672,12 +2753,12 @@ function itemHtml(ctx, block, item) {
     item.agentNote === null ? "" : `\u0430\u0433\u0435\u043D\u0442: ${esc(item.agentNote)}`,
     item.status !== "open" && item.currentValue !== null && item.currentValue !== item.readText ? `\u0437\u0430\u0440\u0430\u0437 \u0443 \u0431\u0430\u0437\u0456: ${esc(item.currentValue)}` : ""
   ].filter((fact) => fact !== "");
-  const state = `\u0441\u0442\u0430\u043D: <strong>${esc(STATUS_LABELS[item.status])}</strong>${item.note === null ? "" : ` \xB7 ${esc(item.note)}`}`;
-  const actions = item.status === "open" ? form(
+  const state = `\u0441\u0442\u0430\u043D: <strong>${esc(STATUS_LABELS[item.status])}</strong>`;
+  const actions = item.personId !== null ? "" : item.status === "open" ? form(
     ctx,
     block,
     `${route}/status`,
-    `<input name="note" placeholder="\u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0430" size="14" aria-label="\u043F\u0440\u0438\u043C\u0456\u0442\u043A\u0430"><button class="ok" name="status" value="confirmed">\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E</button><button class="bad" name="status" value="unknown">\u043D\u0435 \u0447\u0438\u0442\u0430\u0454\u0442\u044C\u0441\u044F</button>`
+    `<button class="ok" name="status" value="confirmed">\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E</button>`
   ) : form(ctx, block, `${route}/reopen`, `<button>\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0437\u043D\u043E\u0432\u0443</button>`);
   return `<div class="g-it${tone === null ? "" : ` tone-${tone}`}" id="i-${item.set}-${num2(item.id)}">${esc(title)}: <span class="read">\xAB${esc(item.readText ?? "\u2014")}\xBB</span>${facts2.length === 0 ? "" : ` <span class="meta">${facts2.join(" \xB7 ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
 }
@@ -2698,7 +2779,12 @@ function personHtml(ctx, block, person) {
     "g-chk"
   );
   const tags = ["doubt", "sample"].filter(open).map((set) => `<span class="g-tag ${set}">${SET_LABELS[set]}</span>`).join("");
-  const arrows = `<span class="g-jumps">${jumpLinks(ctx, person.jumps.doubt, "\u0441\u0443\u043C\u043D.", "\u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0438\u0439")} ${jumpLinks(ctx, person.jumps.sample, "\u0432\u0438\u0431\u0456\u0440\u043A\u0430", "\u0437 \u0432\u0438\u0431\u0456\u0440\u043A\u0438")}</span>`;
+  const has = (set) => person.items.some((item) => item.set === set);
+  const jumps = [
+    has("doubt") ? jumpLinks(ctx, person.jumps.doubt, "\u0441\u0443\u043C\u043D.", "\u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0438\u0439") : "",
+    has("sample") ? jumpLinks(ctx, person.jumps.sample, "\u0432\u0438\u0431\u0456\u0440\u043A\u0430", "\u0437 \u0432\u0438\u0431\u0456\u0440\u043A\u0438") : ""
+  ].filter((j) => j !== "");
+  const arrows = jumps.length === 0 ? "" : `<span class="g-jumps">${jumps.join(" ")}</span>`;
   const field = (name, label) => `<input name="${name}" value="${esc(person[name] ?? "")}" placeholder="${label}" aria-label="${label}" size="12">`;
   const editor = `<details class="g-edit"><summary title="\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043C'\u044F">\u270E</summary>${form(
     ctx,
@@ -2707,7 +2793,10 @@ function personHtml(ctx, block, person) {
     `${field("given", "\u0456\u043C'\u044F")}${field("patronymic", "\u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456")}${field("surname", "\u043F\u0440\u0456\u0437\u0432\u0438\u0449\u0435")}<button>\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438</button>`
   )}</details>`;
   const items = person.items.map((item) => itemHtml(ctx, block, item)).join("");
-  return `<div class="${classes.join(" ")}" id="p${key}" data-person="${key}"><div class="g-p-line">${check}<a class="g-p-name" href="${esc(sectionHref(ctx.caseName, "persons", person.id))}">${esc(person.label)}</a>${tags}${arrows}${editor}</div>${items}</div>`;
+  return `<div class="${classes.join(" ")}" id="p${key}" data-person="${key}"><div class="g-p-line">${check}<a class="g-p-name" href="${esc(sectionHref(ctx.caseName, "persons", person.id))}">${esc(person.label)}</a>${editor}${tags}${arrows}</div>${items}</div>`;
+}
+function blockDone(block) {
+  return block.persons.every((p) => p.verified) && block.children.every(blockDone);
 }
 function blockHtml(ctx, block) {
   const key = block.segment === null ? "rest" : num2(block.segment.id);
@@ -2721,7 +2810,8 @@ function blockHtml(ctx, block) {
     (e) => `<div class="g-ev"><a href="${esc(sectionHref(ctx.caseName, "events", e.id))}">${esc(eventTitle(e))}</a></div>`
   ).join("");
   const children = block.children.map((child) => blockHtml(ctx, child)).join("");
-  const attrs = block.segment === null ? `class="g-blk g-rest" id="s-rest" data-blk="rest"` : `class="g-blk k-${block.segment.kind}" id="s${key}" data-blk="${key}" data-seg="${key}"`;
+  const done = blockDone(block) ? " b-ok" : "";
+  const attrs = block.segment === null ? `class="g-blk g-rest${done}" id="s-rest" data-blk="rest"` : `class="g-blk k-${block.segment.kind}${done}" id="s${key}" data-blk="${key}" data-seg="${key}"`;
   return `<section ${attrs}>${head}${loose}${persons}${ties}${events}${children}</section>`;
 }
 function blocksHtml(ctx, view, panel) {
@@ -2760,19 +2850,20 @@ function scanPage(data) {
   const viewport = `<div class="vp" data-sw="${num2(width)}" data-sh="${num2(height)}" data-share="${String(DEFAULT_WIDTH_SHARE)}"${sel}>
       <div class="vp-in" style="width:${num2(width)}px;height:${num2(height)}px">${img}<svg class="g-mk" viewBox="0 0 ${num2(width)} ${num2(height)}" width="${num2(width)}" height="${num2(height)}">${shape}</svg></div>
       <div class="vp-zoom"><button type="button" data-act="out" title="\u043C\u0435\u043D\u0448\u0435">\u2212</button><button type="button" data-act="home" title="\u0442\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0441\u0448\u0442\u0430\u0431">\u25CE</button><button type="button" data-act="in" title="\u0431\u0456\u043B\u044C\u0448\u0435">+</button><button type="button" data-act="full" title="\u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D \u0456 \u043D\u0430\u0437\u0430\u0434" aria-pressed="false">\u26F6</button></div>
+      <nav class="vp-nav" aria-label="\u0421\u0443\u0441\u0456\u0434\u043D\u0456 \u0441\u043A\u0430\u043D\u0438">${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}</nav>
     </div>
-    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E</a>`}<span class="fine">\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; Ctrl + \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0439\u043E\u0433\u043E \u0431\u043B\u043E\u043A; \u043A\u043B\u0456\u043A \u043F\u043E \u0431\u043B\u043E\u043A\u0443 \u2014 \u0439\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456; \u26F6 \u2014 \u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D</span></div>`;
+    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E</a>`}<span class="fine">\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0439\u043E\u0433\u043E \u0431\u043B\u043E\u043A; \u043A\u043B\u0456\u043A \u043F\u043E \u0431\u043B\u043E\u043A\u0443 \u2014 \u0439\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456; \u26F6 \u2014 \u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D</span></div>`;
   const layers = ["record", "line", "word"].map(
     (k) => `<label><input type="checkbox" data-layer="${k}" checked> ${word(SEGMENT_LABELS, k)}</label>`
   ).join("");
   const original = /^https?:\/\//iu.test(view.scan.url) ? ` \xB7 <a href="${esc(view.scan.url)}" target="_blank" rel="noopener">\u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u2197</a>` : "";
-  const body = `<div class="g-scanhead">${neighbourLink(ctx, view, panel.prev, "prev")}<h2>\u0421\u043A\u0430\u043D ${esc(view.scan.name)}</h2>${neighbourLink(ctx, view, panel.next, "next")}</div>
+  const body = `<div class="g-scanhead"><h2>\u0421\u043A\u0430\u043D ${esc(view.scan.name)}</h2></div>
     <p class="fine">${num2(width)} \xD7 ${num2(height)}${original}</p>
     ${layoutPicker(ctx, view)}${noImage}
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
       <aside class="g-scan-side" aria-label="\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456">
-        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}<button type="button" class="g-side-toggle" aria-expanded="true" title="\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C">\u27E9</button></div>
+        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-side-toggle" aria-expanded="true" title="\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C">\u27E9</button></div>
         <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
       </aside>
     </div>`;
@@ -2938,6 +3029,13 @@ async function handle(options, req, res) {
     }
     const db2 = openCaseDb(options.catalog.bankPath(caseName));
     try {
+      const scanText = section === "scans" ? rest[0] : void 0;
+      if (scanText !== void 0 && !hasScanNamed(db2, scanText)) {
+        const moved = movedScan(db2, caseName, scanText, url.searchParams);
+        if (moved === null) throw new NotFound();
+        redirect(res, moved);
+        return;
+      }
       send(res, 200, TEXT, browse(db2, raw, caseName, section, rest[0], url.searchParams));
     } finally {
       db2.close();
@@ -3025,12 +3123,28 @@ function nameChanges(db, personId, person, run, form2) {
   return changes;
 }
 var segmentScanRow = external_exports.object({ scan_id: external_exports.number() });
+var scanNameRow = external_exports.object({ id: external_exports.number(), name: external_exports.string() });
+function hasScanNamed(db, name) {
+  return selectRows(db, scanNameRow, "select id, name from scan where name = ?", [name]).length > 0;
+}
+function scanNamed(db, name) {
+  const row2 = name === void 0 ? void 0 : selectRows(db, scanNameRow, "select id, name from scan where name = ?", [name])[0];
+  if (row2 === void 0) throw new NotFound();
+  return row2;
+}
+function movedScan(db, caseName, text, params) {
+  const id = whole(text);
+  if (id === void 0) return null;
+  const row2 = selectRows(db, scanNameRow, "select id, name from scan where id = ?", [id])[0];
+  if (row2 === void 0) return null;
+  const query2 = params.toString();
+  return `${scanPath(caseName, row2.name)}${query2 === "" ? "" : `?${query2}`}`;
+}
 function scanAct(db, raw, caseName, rest, form2, at, fragment) {
   const [scanText, kind, idText, action, ...more] = rest;
-  const scanId = whole(scanText);
   const id = kind === "items" ? whole(action) : whole(idText);
-  if (scanId === void 0 || id === void 0 || more.length > (kind === "items" ? 1 : 0))
-    throw new NotFound();
+  if (id === void 0 || more.length > (kind === "items" ? 1 : 0)) throw new NotFound();
+  const { id: scanId, name: scanName } = scanNamed(db, scanText);
   const runs = listRuns(db);
   const run = chooseRun(runs, form2.get("run"));
   const version = wholeParam(form2.get("layout"));
@@ -3050,8 +3164,7 @@ function scanAct(db, raw, caseName, rest, form2, at, fragment) {
         const changes = nameChanges(db, id, person, run, form2);
         if (changes.length > 0) fixPersonNames(db, id, changes, at);
       } else if (action === "check") {
-        if (form2.getAll("on").at(-1) === "1") setVerified(db, "person", id, at);
-        else clearVerified(db, "person", id);
+        checkPerson(db, id, form2.getAll("on").at(-1) === "1", at);
       } else {
         throw new NotFound();
       }
@@ -3092,7 +3205,7 @@ function scanAct(db, raw, caseName, rest, form2, at, fragment) {
     const anchor = block === null ? "#s-rest" : `#s${String(block)}`;
     return {
       kind: "redirect",
-      location: `${scanHref(caseName, scanId, block, version, shownRun(runs, run))}${anchor}`
+      location: `${scanHref(caseName, scanName, block, version, shownRun(runs, run))}${anchor}`
     };
   }
   const data = scanData(db, raw, caseName, scanId, version, void 0, runs, run);
@@ -3132,25 +3245,25 @@ function browse(db, raw, caseName, section, id, params) {
         return placesListPage(caseName, listPlaces(db, page2));
     }
   }
+  if (section === "scans") {
+    const runs = listRuns(db);
+    const run = chooseRun(runs, params.get("run"));
+    return scanPage(
+      scanData(
+        db,
+        raw,
+        caseName,
+        scanNamed(db, id).id,
+        wholeParam(params.get("layout")),
+        wholeParam(params.get("seg")),
+        runs,
+        run
+      )
+    );
+  }
   const key = whole(id);
   if (key === void 0) throw new NotFound();
   switch (section) {
-    case "scans": {
-      const runs = listRuns(db);
-      const run = chooseRun(runs, params.get("run"));
-      return scanPage(
-        scanData(
-          db,
-          raw,
-          caseName,
-          key,
-          wholeParam(params.get("layout")),
-          wholeParam(params.get("seg")),
-          runs,
-          run
-        )
-      );
-    }
     case "persons":
       return personCardPage(caseName, personCard(db, key));
     case "events":

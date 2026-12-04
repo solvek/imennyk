@@ -20,7 +20,7 @@ import {
   word,
 } from "./browse-pages.ts";
 import { esc } from "./html.ts";
-import { scanHref, sectionHref } from "./nav.ts";
+import { scanHref, scanPath, sectionHref } from "./nav.ts";
 import { elementLabel, STATUS_LABELS } from "./pages.ts";
 import type { BlockPerson, Jumps, Neighbour, ScanBlock, ScanPanel } from "./scan-blocks.ts";
 
@@ -58,8 +58,11 @@ const STYLE = `<style>
   .g-layouts a[aria-current="page"] { border-color: var(--grape); font-weight: 600; }
   .g-scanhead { display: flex; align-items: center; gap: 16px; margin: 20px 0 4px; }
   .g-scanhead h2 { margin: 0; }
-  .g-arrow { padding: 3px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); white-space: nowrap; }
-  .g-arrow.off { color: var(--muted); opacity: 0.5; }
+  .vp-nav { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; }
+  .g-arrow { padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--card); white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+  .g-arrow.off { color: var(--muted); opacity: 0.6; }
+  .g-todo { display: inline-flex; gap: 4px; align-items: center; order: 3; flex-basis: 100%; }
+  .g-todo button { font: inherit; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
   .g-scan { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
   @media (max-width: 860px) { .g-scan { grid-template-columns: 1fr; } }
   .vp { position: relative; overflow: hidden; height: clamp(360px, 76vh, 1000px); border: 1px solid var(--line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
@@ -78,13 +81,14 @@ const STYLE = `<style>
   .g-mk polygon.sel { stroke: var(--danger); stroke-width: 3; fill: rgb(163 53 43 / 0.12); }
   .vp.hide-record .k-record, .vp.hide-line .k-line, .vp.hide-word .k-word { display: none; }
   .g-scan-side { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-  .g-side-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
+  .g-side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
   .g-side-head label { display: inline-flex; gap: 4px; align-items: center; }
   .g-side-toggle { display: none; margin-left: auto; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; padding: 2px 10px; }
   .g-side-body { position: relative; max-height: 76vh; overflow: auto; padding: 6px 10px 12px; }
   .g-run { margin: 12px 0 4px; color: var(--grape); font-size: 13px; font-weight: 600; }
   .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 8px; cursor: pointer; }
   .g-blk .g-blk { margin: 6px 0 0 6px; }
+  .g-blk.b-ok { border-color: var(--leaf); background: var(--leaf-tint); }
   .g-blk.sel { outline: 2px solid var(--grape); background: var(--tint); }
   .g-blk.k-record > .g-tx { color: var(--muted); font-size: 13px; }
   .g-tx { font: 17px/1.45 var(--serif); display: flex; gap: 6px; align-items: baseline; }
@@ -137,7 +141,7 @@ const STYLE = `<style>
   .g-scan.g-full .g-side-body { max-height: 78vh; }
   .g-scan.g-full .g-side-toggle { display: inline-block; }
   .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
-  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers { display: none; }
+  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
 </style>`;
 
 const SCRIPT = `<script>
@@ -164,6 +168,13 @@ document.addEventListener("DOMContentLoaded", () => {
     scale = next;
     apply();
   };
+  const center = (blk) => {
+    body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
+  };
+  // A block is green when nobody in it (and in its lines) is left unchecked.
+  const paint = () => {
+    for (const b of body.querySelectorAll("[data-blk]")) b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"));
+  };
   const blockOf = (id) => {
     const el = body.querySelector('[data-seg="' + id + '"]');
     return el ? [el, el.closest("[data-blk]")] : [null, null];
@@ -179,7 +190,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (poly) poly.classList.add("sel");
     if (el) el.classList.add("sel");
     if (blk) blk.classList.add("sel");
-    if (how.panel && blk) body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
+    if (how.panel && blk) center(blk);
     if (poly) {
       const b = poly.getBBox();
       focus = [b.x, b.y, b.width, b.height];
@@ -193,7 +204,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   let last = null, down = null;
   vp.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button")) return;
+    if (e.target.closest("button, a")) return;
     const poly = e.target.closest("polygon");
     down = [poly ? poly.dataset.seg : null, e.clientX, e.clientY];
     last = [e.clientX, e.clientY];
@@ -218,10 +229,11 @@ document.addEventListener("DOMContentLoaded", () => {
   vp.addEventListener("pointerup", stop);
   vp.addEventListener("pointercancel", () => stop(null));
   vp.addEventListener("wheel", (e) => {
-    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const r = vp.getBoundingClientRect();
-    zoom(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top);
+    // Lines and pages are turned into pixels so that a mouse wheel and a touchpad zoom alike.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientHeight : 1);
+    zoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.002), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   const setFull = (on) => {
     scan.classList.toggle("g-full", on);
@@ -284,6 +296,7 @@ document.addEventListener("DOMContentLoaded", () => {
       t.innerHTML = text.trim();
       const fresh = t.content.firstElementChild;
       if (fresh) blk.replaceWith(fresh);
+      paint();
       if (current) {
         const [el, again] = blockOf(current);
         if (el) el.classList.add("sel");
@@ -295,8 +308,39 @@ document.addEventListener("DOMContentLoaded", () => {
       err.textContent = text;
     }
   });
+  // The blocks with a person nobody has checked yet, in reading order.
+  const todos = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.v-0"));
+  const goBlock = (b, scanHow) => {
+    if (b.dataset.seg) { select(b.dataset.seg, { panel: true, scan: scanHow }); return; }
+    select(null, {});
+    b.classList.add("sel");
+    center(b);
+    const url = new URL(location.href);
+    url.searchParams.delete("seg");
+    url.hash = "";
+    history.replaceState(null, "", url);
+  };
+  const todoNav = side.querySelector(".g-todo");
+  if (todoNav) for (const button of todoNav.querySelectorAll("button[data-todo]")) {
+    button.addEventListener("click", () => {
+      const forward = button.dataset.todo === "next";
+      const list = todos();
+      const cur = body.querySelector("[data-blk].sel");
+      const after = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const before = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+      const target = !cur
+        ? (forward ? list[0] : list[list.length - 1])
+        : forward ? list.find(after) : list.filter(before).pop();
+      if (target) { goBlock(target, "keep"); return; }
+      // Nothing left this way on the scan: the next (or previous) scan, at its first (or last) one.
+      const href = forward ? todoNav.dataset.next : todoNav.dataset.prev;
+      if (href) location.href = href + (forward ? "#todo-first" : "#todo-last");
+    });
+  }
   new ResizeObserver(() => { if (!touched) place(null); }).observe(vp);
-  if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
+  const arrived = location.hash === "#todo-first" ? todos()[0] : location.hash === "#todo-last" ? todos().pop() : undefined;
+  if (arrived) goBlock(arrived, "home");
+  else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
   else place(null);
 });
 </script>`;
@@ -326,13 +370,13 @@ function layoutPicker(ctx: PageContext, view: ScanView): string {
   const together =
     defaults.length < 2
       ? ""
-      : `<a href="${esc(scanHref(ctx.caseName, view.scan.id, null, undefined, ctx.run))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`усе прочитане (${defaults.map((l) => `v${num(l.version)}`).join(" + ")}) · типова`)}</a>`;
+      : `<a href="${esc(scanHref(ctx.caseName, view.scan.name, null, undefined, ctx.run))}"${view.combined ? ' aria-current="page"' : ""}>${esc(`усе прочитане (${defaults.map((l) => `v${num(l.version)}`).join(" + ")}) · типова`)}</a>`;
   const links = view.layouts
     .map((l: LayoutSummary) => {
       const isDefault = defaults.length === 1 && defaults[0]?.id === l.id;
       const current = view.shown.length === 1 && view.shown[0]?.id === l.id;
       const label = `v${num(l.version)} ${word(ORIGIN_LABELS, l.origin)}${l.tool === null ? "" : ` (${l.tool})`} · ${num(l.segments)}${isDefault ? " · типова" : ""}`;
-      return `<a href="${esc(scanHref(ctx.caseName, view.scan.id, null, l.version, ctx.run))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
+      return `<a href="${esc(scanHref(ctx.caseName, view.scan.name, null, l.version, ctx.run))}"${current ? ' aria-current="page"' : ""} title="${esc(l.createdAt)}">${esc(label)}</a>`;
     })
     .join("");
   return `<div class="g-layouts"><span class="fine">Розмітки:</span>${together}${links}</div>`;
@@ -349,7 +393,7 @@ function imageSrc(caseName: string, image: ScanImage): string | null {
 /** What every form and link of the page keeps: the case, the scan, the layout and the run. */
 interface PageContext {
   readonly caseName: string;
-  readonly scanId: number;
+  readonly scanName: string;
   /** The version asked for, when the page shows one layout that is not the default view. */
   readonly version: number | undefined;
   /** The run named in links and forms, when the case has several. */
@@ -360,7 +404,7 @@ function contextOf(data: ScanPageData): PageContext {
   const one = data.view.shown[0];
   return {
     caseName: data.caseName,
-    scanId: data.view.scan.id,
+    scanName: data.view.scan.name,
     version: data.view.combined || one === undefined ? undefined : one.version,
     run: data.run,
   };
@@ -375,13 +419,25 @@ function keep(ctx: PageContext, block: string): string {
   return `${hidden("blk", block)}${ctx.version === undefined ? "" : hidden("layout", num(ctx.version))}${ctx.run === null ? "" : hidden("run", num(ctx.run))}`;
 }
 
-/** The address of an action on the scan: `/c/<case>/scans/<scan>/<path>`. */
-export function scanActionHref(caseName: string, scanId: number, path: string): string {
-  return `${sectionHref(caseName, "scans", scanId)}/${path}`;
+/** The address of an action on the scan: `/c/<case>/scans/<name of the scan>/<path>`. */
+export function scanActionHref(caseName: string, scanName: string, path: string): string {
+  return `${scanPath(caseName, scanName)}/${path}`;
 }
 
 function form(ctx: PageContext, block: string, path: string, inner: string, cls = ""): string {
-  return `<form method="post"${cls === "" ? "" : ` class="${cls}"`} action="${esc(scanActionHref(ctx.caseName, ctx.scanId, path))}">${keep(ctx, block)}${inner}</form>`;
+  return `<form method="post"${cls === "" ? "" : ` class="${cls}"`} action="${esc(scanActionHref(ctx.caseName, ctx.scanName, path))}">${keep(ctx, block)}${inner}</form>`;
+}
+
+/**
+ * «‹ неперевірений ›»: the previous or next block with a person nobody has checked; past the ends
+ * of the scan, the neighbour scan (its default view) at its last or first such block.
+ */
+function todoNav(ctx: PageContext, panel: ScanPanel): string {
+  const href = (scan: Neighbour | null): string =>
+    scan === null ? "" : scanHref(ctx.caseName, scan.name, null, undefined, ctx.run);
+  const prev = href(panel.prev);
+  const next = href(panel.next);
+  return `<span class="g-todo"${prev === "" ? "" : ` data-prev="${esc(prev)}"`}${next === "" ? "" : ` data-next="${esc(next)}"`}><button type="button" data-todo="prev" title="попередній неперевірений блок">‹</button><span>неперевірений</span><button type="button" data-todo="next" title="наступний неперевірений блок">›</button></span>`;
 }
 
 function neighbourLink(
@@ -400,7 +456,7 @@ function neighbourLink(
       ? ctx.version
       : undefined;
   const text = rel === "prev" ? `← ${scan.name}` : `${scan.name} →`;
-  return `<a class="g-arrow" rel="${rel}" title="${title}" href="${esc(scanHref(ctx.caseName, scan.id, null, version, ctx.run))}">${esc(text)}</a>`;
+  return `<a class="g-arrow" rel="${rel}" title="${title}" href="${esc(scanHref(ctx.caseName, scan.name, null, version, ctx.run))}">${esc(text)}</a>`;
 }
 
 /** The text of a block: words that have a text are marked in it, the others only anchor. */
@@ -442,7 +498,7 @@ function jumpLinks(ctx: PageContext, jumps: Jumps, label: string, what: string):
     const title = `${rel === "prev" ? "попередній" : "наступний"} ${what}`;
     if (target === null)
       return `<span class="off" aria-disabled="true" title="${esc(title)}: немає">${arrow}</span>`;
-    const href = scanHref(ctx.caseName, target.scan.id, target.segment, undefined, ctx.run);
+    const href = scanHref(ctx.caseName, target.scan.name, target.segment, undefined, ctx.run);
     const anchor = target.segment === null ? "" : `#s${num(target.segment)}`;
     return `<a rel="${rel}" data-jump="${esc(label)}" title="${esc(`${title}: скан ${target.scan.name}`)}" href="${esc(href + anchor)}">${arrow}</a>`;
   };
@@ -465,16 +521,20 @@ function itemHtml(ctx: PageContext, block: string, item: ReviewItem): string {
       ? `зараз у базі: ${esc(item.currentValue)}`
       : "",
   ].filter((fact) => fact !== "");
-  const state = `стан: <strong>${esc(STATUS_LABELS[item.status])}</strong>${item.note === null ? "" : ` · ${esc(item.note)}`}`;
+  const state = `стан: <strong>${esc(STATUS_LABELS[item.status])}</strong>`;
+  // An item about a person is closed by her check mark (or by a fix of her name); only an item
+  // without a person — a doubt about the name of a place — has buttons of its own.
   const actions =
-    item.status === "open"
-      ? form(
-          ctx,
-          block,
-          `${route}/status`,
-          `<input name="note" placeholder="примітка" size="14" aria-label="примітка"><button class="ok" name="status" value="confirmed">правильно</button><button class="bad" name="status" value="unknown">не читається</button>`,
-        )
-      : form(ctx, block, `${route}/reopen`, `<button>відкрити знову</button>`);
+    item.personId !== null
+      ? ""
+      : item.status === "open"
+        ? form(
+            ctx,
+            block,
+            `${route}/status`,
+            `<button class="ok" name="status" value="confirmed">правильно</button>`,
+          )
+        : form(ctx, block, `${route}/reopen`, `<button>відкрити знову</button>`);
   return `<div class="g-it${tone === null ? "" : ` tone-${tone}`}" id="i-${item.set}-${num(item.id)}">${esc(title)}: <span class="read">«${esc(item.readText ?? "—")}»</span>${facts.length === 0 ? "" : ` <span class="meta">${facts.join(" · ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
 }
 
@@ -499,7 +559,13 @@ function personHtml(ctx: PageContext, block: string, person: BlockPerson): strin
     .filter(open)
     .map((set) => `<span class="g-tag ${set}">${SET_LABELS[set]}</span>`)
     .join("");
-  const arrows = `<span class="g-jumps">${jumpLinks(ctx, person.jumps.doubt, "сумн.", "сумнівний")} ${jumpLinks(ctx, person.jumps.sample, "вибірка", "з вибірки")}</span>`;
+  // The jumps of a set only beside a person who has an item of it.
+  const has = (set: ReviewSet): boolean => person.items.some((item) => item.set === set);
+  const jumps = [
+    has("doubt") ? jumpLinks(ctx, person.jumps.doubt, "сумн.", "сумнівний") : "",
+    has("sample") ? jumpLinks(ctx, person.jumps.sample, "вибірка", "з вибірки") : "",
+  ].filter((j) => j !== "");
+  const arrows = jumps.length === 0 ? "" : `<span class="g-jumps">${jumps.join(" ")}</span>`;
   const field = (name: "given" | "patronymic" | "surname", label: string): string =>
     `<input name="${name}" value="${esc(person[name] ?? "")}" placeholder="${label}" aria-label="${label}" size="12">`;
   const editor = `<details class="g-edit"><summary title="правити ім'я">✎</summary>${form(
@@ -509,7 +575,12 @@ function personHtml(ctx: PageContext, block: string, person: BlockPerson): strin
     `${field("given", "ім'я")}${field("patronymic", "по батькові")}${field("surname", "прізвище")}<button>зберегти</button>`,
   )}</details>`;
   const items = person.items.map((item) => itemHtml(ctx, block, item)).join("");
-  return `<div class="${classes.join(" ")}" id="p${key}" data-person="${key}"><div class="g-p-line">${check}<a class="g-p-name" href="${esc(sectionHref(ctx.caseName, "persons", person.id))}">${esc(person.label)}</a>${tags}${arrows}${editor}</div>${items}</div>`;
+  return `<div class="${classes.join(" ")}" id="p${key}" data-person="${key}"><div class="g-p-line">${check}<a class="g-p-name" href="${esc(sectionHref(ctx.caseName, "persons", person.id))}">${esc(person.label)}</a>${editor}${tags}${arrows}</div>${items}</div>`;
+}
+
+/** A block is done when nobody in it, or in its lines, is left unchecked (or nobody is there). */
+function blockDone(block: ScanBlock): boolean {
+  return block.persons.every((p) => p.verified) && block.children.every(blockDone);
 }
 
 function blockHtml(ctx: PageContext, block: ScanBlock): string {
@@ -533,10 +604,11 @@ function blockHtml(ctx: PageContext, block: ScanBlock): string {
     )
     .join("");
   const children = block.children.map((child) => blockHtml(ctx, child)).join("");
+  const done = blockDone(block) ? " b-ok" : "";
   const attrs =
     block.segment === null
-      ? `class="g-blk g-rest" id="s-rest" data-blk="rest"`
-      : `class="g-blk k-${block.segment.kind}" id="s${key}" data-blk="${key}" data-seg="${key}"`;
+      ? `class="g-blk g-rest${done}" id="s-rest" data-blk="rest"`
+      : `class="g-blk k-${block.segment.kind}${done}" id="s${key}" data-blk="${key}" data-seg="${key}"`;
   return `<section ${attrs}>${head}${loose}${persons}${ties}${events}${children}</section>`;
 }
 
@@ -602,8 +674,9 @@ export function scanPage(data: ScanPageData): string {
   const viewport = `<div class="vp" data-sw="${num(width)}" data-sh="${num(height)}" data-share="${String(DEFAULT_WIDTH_SHARE)}"${sel}>
       <div class="vp-in" style="width:${num(width)}px;height:${num(height)}px">${img}<svg class="g-mk" viewBox="0 0 ${num(width)} ${num(height)}" width="${num(width)}" height="${num(height)}">${shape}</svg></div>
       <div class="vp-zoom"><button type="button" data-act="out" title="менше">−</button><button type="button" data-act="home" title="типовий масштаб">◎</button><button type="button" data-act="in" title="більше">+</button><button type="button" data-act="full" title="на весь екран і назад" aria-pressed="false">⛶</button></div>
+      <nav class="vp-nav" aria-label="Сусідні скани">${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}</nav>
     </div>
-    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; Ctrl + колесо — масштаб; клік по сегменту — його блок; клік по блоку — його місце на скані; ⛶ — на весь екран</span></div>`;
+    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; колесо — масштаб; клік по сегменту — його блок; клік по блоку — його місце на скані; ⛶ — на весь екран</span></div>`;
   const layers = (["record", "line", "word"] as const)
     .map(
       (k) =>
@@ -613,13 +686,13 @@ export function scanPage(data: ScanPageData): string {
   const original = /^https?:\/\//iu.test(view.scan.url)
     ? ` · <a href="${esc(view.scan.url)}" target="_blank" rel="noopener">оригінал ↗</a>`
     : "";
-  const body = `<div class="g-scanhead">${neighbourLink(ctx, view, panel.prev, "prev")}<h2>Скан ${esc(view.scan.name)}</h2>${neighbourLink(ctx, view, panel.next, "next")}</div>
+  const body = `<div class="g-scanhead"><h2>Скан ${esc(view.scan.name)}</h2></div>
     <p class="fine">${num(width)} × ${num(height)}${original}</p>
     ${layoutPicker(ctx, view)}${noImage}
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
       <aside class="g-scan-side" aria-label="Прочитане на скані">
-        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}<button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
+        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
         <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
       </aside>
     </div>`;

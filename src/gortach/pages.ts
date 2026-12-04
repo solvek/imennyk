@@ -18,7 +18,7 @@ const STYLE = `<style>
   :root { --danger-tint: #f8e6e3; }
   html[data-theme="night"] { --danger-tint: #3a2220; }
   .g-bar { display: flex; align-items: baseline; gap: 16px; padding: 16px 0 4px; }
-  .g-bar a.brand { font: 500 22px var(--serif); color: inherit; text-decoration: none; white-space: nowrap; }
+  .g-bar a.brand { display: inline-block; font: 500 22px var(--serif); color: inherit; text-decoration: none; white-space: nowrap; }
   .g-bar .mark { width: 32px; height: 32px; display: inline-block; vertical-align: -9px; margin-right: 10px; }
   .g-bar a.by { color: var(--muted); text-decoration: none; font-size: 13px; white-space: nowrap; }
   .g-bar a.by .mark { width: 20px; height: 20px; vertical-align: -5px; margin: 0 4px 0 2px; }
@@ -156,7 +156,7 @@ function hidden(name: string, value: string): string {
 
 /** The scan of an item with its segment selected and its block in view; no segment, no selection. */
 export function itemHref(ctx: ListContext, item: ReviewItem): string {
-  const href = scanHref(ctx.caseName, item.scanId, item.segmentId, undefined, ctx.run);
+  const href = scanHref(ctx.caseName, item.scan, item.segmentId, undefined, ctx.run);
   return item.segmentId === null ? href : `${href}#s${String(item.segmentId)}`;
 }
 
@@ -169,8 +169,7 @@ function row(ctx: ListContext, item: ReviewItem): string {
       ? ` <span class="now">→ ${esc(item.currentValue)}</span>`
       : "";
   const label = item.set === "doubt" ? String(item.id) : String(item.rank ?? item.id);
-  const note = item.note === null ? "" : ` <span class="fine">· ${esc(item.note)}</span>`;
-  return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "—")}</a>${now}</td><td><a href="${esc(href)}">скан ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}${note}</td></tr>`;
+  return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "—")}</a>${now}</td><td><a href="${esc(href)}">скан ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}</td></tr>`;
 }
 
 /** The list of items, open ones first (as `listItems` gives them). */

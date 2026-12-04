@@ -199,7 +199,7 @@ function scanLink(
   scan: { readonly id: number; readonly name: string },
   segment?: number | null,
 ): string {
-  return link(scanHref(caseName, scan.id, segment), `скан ${scan.name}`);
+  return link(scanHref(caseName, scan.name, segment), `скан ${scan.name}`);
 }
 
 /** The frame of a page of a case: the header with the sections, then `body`. */
@@ -246,12 +246,12 @@ function facts(rows: readonly (readonly [string, string | null])[]): string {
 
 function segmentBlock(
   caseName: string,
-  scan: { readonly id: number },
+  scan: { readonly name: string },
   segment: SegmentRef | null,
 ): string {
   if (segment === null) return `<p class="g-note">Місця на скані немає.</p>`;
   const text = segment.text === null ? "" : `<div class="g-line">${esc(segment.text)}</div>`;
-  return `${text}<p>${link(scanHref(caseName, scan.id, segment.id), `на скані: ${word(SEGMENT_LABELS, segment.kind)}, розмітка v${String(segment.layout.version)} (${word(ORIGIN_LABELS, segment.layout.origin)})`)}</p>`;
+  return `${text}<p>${link(scanHref(caseName, scan.name, segment.id), `на скані: ${word(SEGMENT_LABELS, segment.kind)}, розмітка v${String(segment.layout.version)} (${word(ORIGIN_LABELS, segment.layout.origin)})`)}</p>`;
 }
 
 function attributeList(list: readonly Attribute[]): string {
@@ -265,7 +265,7 @@ const num = (n: number): string => String(n);
 
 export function scansListPage(caseName: string, page: Page<ScanRow>): string {
   const rows = page.items.map((s) => [
-    link(sectionHref(caseName, "scans", s.id), s.name),
+    link(scanHref(caseName, s.name), s.name),
     `${num(s.width)} × ${num(s.height)}`,
     num(s.persons),
     num(s.events),
@@ -384,7 +384,7 @@ export function personCardPage(caseName: string, card: PersonCard): string {
       : `<h2>Прочитані згадки</h2><ul class="g-list">${card.mentions
           .map(
             (m) =>
-              `<li>${esc(word(NAME_PART_LABELS, m.kind))}: <strong>${esc(m.text)}</strong>${m.segment === null ? "" : ` · ${link(scanHref(caseName, card.scan.id, m.segment.id), "на скані")}`}</li>`,
+              `<li>${esc(word(NAME_PART_LABELS, m.kind))}: <strong>${esc(m.text)}</strong>${m.segment === null ? "" : ` · ${link(scanHref(caseName, card.scan.name, m.segment.id), "на скані")}`}</li>`,
           )
           .join("")}</ul>`;
   const doubts =
@@ -504,7 +504,7 @@ function hitHref(hit: Hit): string {
     case "event":
       return sectionHref(hit.case, "events", hit.id);
     case "segment":
-      return scanHref(hit.case, hit.scan.id, hit.id);
+      return scanHref(hit.case, hit.scan.name, hit.id);
   }
 }
 
@@ -533,7 +533,7 @@ export function searchPage(data: SearchPageData): string {
               const where =
                 hit.kind === "segment"
                   ? ""
-                  : ` · ${link(scanHref(hit.case, hit.scan.id, hit.segment), `на скані ${hit.scan.name}`)}`;
+                  : ` · ${link(scanHref(hit.case, hit.scan.name, hit.segment), `на скані ${hit.scan.name}`)}`;
               return `<li><span class="kind">${KIND_LABELS[hit.kind]}</span>${link(hitHref(hit), hit.label)}${where}<span class="case">${esc(hit.case)}</span></li>`;
             })
             .join("")}</ul>`;

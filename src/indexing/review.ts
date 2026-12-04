@@ -319,6 +319,58 @@ export function reopen(db: DatabaseSync, ref: ItemRef): void {
   });
 }
 
+const itemIdRow = z.object({ id: z.number() });
+
+/** The review items about a person in a given state: doubts about her and sample places of her name. */
+function personItems(db: DatabaseSync, personId: number, status: ReviewStatus): ItemRef[] {
+  const doubts = selectRows(
+    db,
+    itemIdRow,
+    "select id from doubt where person_id = ? and status = ? order by id",
+    [personId, status],
+  ).map((row) => ({ set: "doubt" as const, id: row.id }));
+  const sample = selectRows(
+    db,
+    itemIdRow,
+    `select s.id from sample s join name_mention m on m.id = s.name_mention_id
+      where m.person_id = ? and s.status = ? order by s.id`,
+    [personId, status],
+  ).map((row) => ({ set: "sample" as const, id: row.id }));
+  return [...doubts, ...sample];
+}
+
+/**
+ * A reviewer checks a person, or takes the check away, in one transaction. Checking says that all
+ * read of her is right: the mark is set at `at` and her open doubts and sample places become
+ * «confirmed». Taking it away drops the mark and opens again the items it confirmed (those in the
+ * state «confirmed»); fixed or unreadable ones stay as they are. Returns the items changed.
+ */
+export function checkPerson(
+  db: DatabaseSync,
+  personId: number,
+  on: boolean,
+  at: string,
+): ItemRef[] {
+  return inTransaction(db, () => {
+    const person = db.prepare("select 1 from person where id = ?").get(personId);
+    if (person === undefined) throw new Error(`no person ${String(personId)}`);
+    if (on) {
+      markVerified(db, "person", personId, at);
+      const open = personItems(db, personId, "open");
+      for (const ref of open) writeStatus(db, ref, "confirmed", null);
+      return open;
+    }
+    db.prepare("delete from verification where kind = 'person' and entity_id = ?").run(personId);
+    const confirmed = personItems(db, personId, "confirmed");
+    for (const ref of confirmed) {
+      if (ref.set === "doubt")
+        db.prepare("update doubt set status = 'open', resolution = null where id = ?").run(ref.id);
+      else db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
+    }
+    return confirmed;
+  });
+}
+
 /** A value the reading would accept for a name part, or an error that says why not. */
 function nameValue(value: string): string {
   const parsed = namePart.safeParse(value.trim());

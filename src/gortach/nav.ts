@@ -35,13 +35,18 @@ export function sectionHref(
   return page > 1 ? `${base}?page=${String(page)}` : base;
 }
 
+/** The address of a scan: by its name, which is unique in a bank, not by the id of its row. */
+export function scanPath(caseName: string, scanName: string): string {
+  return `${casePath(caseName)}/scans/${encodeURIComponent(scanName)}`;
+}
+
 /**
  * The page of a scan; with a segment, its layout is shown and the segment selected. `run` names
  * the run whose review items the page shows, when the case has several.
  */
 export function scanHref(
   caseName: string,
-  scanId: number,
+  scanName: string,
   segment?: number | null,
   version?: number,
   run?: number | null,
@@ -51,7 +56,7 @@ export function scanHref(
   if (segment !== undefined && segment !== null) params.set("seg", String(segment));
   if (run !== undefined && run !== null) params.set("run", String(run));
   const query = params.toString();
-  return `${sectionHref(caseName, "scans", scanId)}${query === "" ? "" : `?${query}`}`;
+  return `${scanPath(caseName, scanName)}${query === "" ? "" : `?${query}`}`;
 }
 
 /** The search page; `caseName` limits it to one case. */

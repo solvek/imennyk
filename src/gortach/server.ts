@@ -6,6 +6,7 @@ import { REVIEW_STATUSES } from "../indexing/enums.ts";
 import { selectRows } from "../indexing/db.ts";
 import {
   findItem,
+  checkPerson,
   fixPersonNames,
   listItems,
   NAME_COLUMNS,
@@ -54,9 +55,8 @@ import {
 import { findInCases } from "./find.ts";
 import { findBlock, scanPanel } from "./scan-blocks.ts";
 import { blockFragment, scanPage, type ScanPageData } from "./scan-page.ts";
-import { clearVerified, setVerified } from "../indexing/verification.ts";
 import { z } from "zod";
-import { isBrowseSection, scanHref, type BrowseSection } from "./nav.ts";
+import { isBrowseSection, scanHref, scanPath, type BrowseSection } from "./nav.ts";
 import { caseHref, casePage, casesPage, errorPage, noDatabasePage } from "./pages.ts";
 
 export interface GortachOptions {
@@ -259,6 +259,14 @@ async function handle(
     }
     const db = openCaseDb(options.catalog.bankPath(caseName));
     try {
+      const scanText = section === "scans" ? rest[0] : undefined;
+      if (scanText !== undefined && !hasScanNamed(db, scanText)) {
+        // An old address by the id of the row: the same page by the name of the scan.
+        const moved = movedScan(db, caseName, scanText, url.searchParams);
+        if (moved === null) throw new NotFound();
+        redirect(res, moved);
+        return;
+      }
       send(res, 200, TEXT, browse(db, raw, caseName, section, rest[0], url.searchParams));
     } finally {
       db.close();
@@ -385,6 +393,40 @@ function nameChanges(
 
 const segmentScanRow = z.object({ scan_id: z.number() });
 
+const scanNameRow = z.object({ id: z.number(), name: z.string() });
+
+/** The scan of this name: the address of a scan names it, as the bank does (names are unique). */
+function hasScanNamed(db: DatabaseSync, name: string): boolean {
+  return selectRows(db, scanNameRow, "select id, name from scan where name = ?", [name]).length > 0;
+}
+
+function scanNamed(db: DatabaseSync, name: string | undefined): { id: number; name: string } {
+  const row =
+    name === undefined
+      ? undefined
+      : selectRows(db, scanNameRow, "select id, name from scan where name = ?", [name])[0];
+  if (row === undefined) throw new NotFound();
+  return row;
+}
+
+/**
+ * Where an old address of a scan by the id of its row leads: the address by its name with the
+ * same parameters, or null when the text is not such an id.
+ */
+function movedScan(
+  db: DatabaseSync,
+  caseName: string,
+  text: string,
+  params: URLSearchParams,
+): string | null {
+  const id = whole(text);
+  if (id === undefined) return null;
+  const row = selectRows(db, scanNameRow, "select id, name from scan where id = ?", [id])[0];
+  if (row === undefined) return null;
+  const query = params.toString();
+  return `${scanPath(caseName, row.name)}${query === "" ? "" : `?${query}`}`;
+}
+
 /**
  * An action in a block of a scan: `persons/<id>/name|check`, `items/<set>/<id>/status|reopen` or
  * `segments/<id>/text`. Answers the block again for the script of the page, or the address of
@@ -400,10 +442,9 @@ function scanAct(
   fragment: boolean,
 ): ScanAnswer {
   const [scanText, kind, idText, action, ...more] = rest;
-  const scanId = whole(scanText);
   const id = kind === "items" ? whole(action) : whole(idText);
-  if (scanId === undefined || id === undefined || more.length > (kind === "items" ? 1 : 0))
-    throw new NotFound();
+  if (id === undefined || more.length > (kind === "items" ? 1 : 0)) throw new NotFound();
+  const { id: scanId, name: scanName } = scanNamed(db, scanText);
   const runs = listRuns(db);
   const run = chooseRun(runs, form.get("run"));
   const version = wholeParam(form.get("layout"));
@@ -423,8 +464,7 @@ function scanAct(
         const changes = nameChanges(db, id, person, run, form);
         if (changes.length > 0) fixPersonNames(db, id, changes, at);
       } else if (action === "check") {
-        if (form.getAll("on").at(-1) === "1") setVerified(db, "person", id, at);
-        else clearVerified(db, "person", id);
+        checkPerson(db, id, form.getAll("on").at(-1) === "1", at);
       } else {
         throw new NotFound();
       }
@@ -465,7 +505,7 @@ function scanAct(
     const anchor = block === null ? "#s-rest" : `#s${String(block)}`;
     return {
       kind: "redirect",
-      location: `${scanHref(caseName, scanId, block, version, shownRun(runs, run))}${anchor}`,
+      location: `${scanHref(caseName, scanName, block, version, shownRun(runs, run))}${anchor}`,
     };
   }
   const data = scanData(db, raw, caseName, scanId, version, undefined, runs, run);
@@ -527,25 +567,25 @@ function browse(
         return placesListPage(caseName, listPlaces(db, page));
     }
   }
+  if (section === "scans") {
+    const runs = listRuns(db);
+    const run = chooseRun(runs, params.get("run"));
+    return scanPage(
+      scanData(
+        db,
+        raw,
+        caseName,
+        scanNamed(db, id).id,
+        wholeParam(params.get("layout")),
+        wholeParam(params.get("seg")),
+        runs,
+        run,
+      ),
+    );
+  }
   const key = whole(id);
   if (key === undefined) throw new NotFound();
   switch (section) {
-    case "scans": {
-      const runs = listRuns(db);
-      const run = chooseRun(runs, params.get("run"));
-      return scanPage(
-        scanData(
-          db,
-          raw,
-          caseName,
-          key,
-          wholeParam(params.get("layout")),
-          wholeParam(params.get("seg")),
-          runs,
-          run,
-        ),
-      );
-    }
     case "persons":
       return personCardPage(caseName, personCard(db, key));
     case "events":

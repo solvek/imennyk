@@ -86,7 +86,7 @@ describe("lists and cards", () => {
   });
 
   it("has the sections in the order of the menu, the review ones last", async () => {
-    for (const path of ["/persons", "/doubts", `/scans/${String(ids.scans.n1)}`]) {
+    for (const path of ["/persons", "/doubts", `/scans/n_1`]) {
       const html = await page(at(A, path));
       const nav = html.slice(html.indexOf('class="g-sections"'), html.indexOf("</nav>"));
       const labels = [...nav.matchAll(/<a [^>]*>([^<]+)<\/a>/gu)].map((m) =>
@@ -114,9 +114,7 @@ describe("lists and cards", () => {
 
   it("lists each kind with links to its cards", async () => {
     const scans = await page(at(A, "/scans"));
-    expect(scans).toContain(
-      `href="/c/${encodeURIComponent(A)}/scans/${String(ids.scans.n1)}">n_1<`,
-    );
+    expect(scans).toContain(`href="/c/${encodeURIComponent(A)}/scans/n_1">n_1<`);
     const persons = await page(at(A, "/persons"));
     expect(persons).toContain(`/persons/${String(ids.persons.child)}">Марія<`);
     expect(persons).toContain("хрещення № 14, 1862");
@@ -134,7 +132,7 @@ describe("lists and cards", () => {
     expect(html).toContain("Родилась Марія дочь Івана Ковальчук");
     expect(html).toContain(`/events/${String(ids.events.baptism)}"`);
     expect(html).toContain(`/persons/${String(ids.persons.father)}">Іван Ковальчук<`);
-    expect(html).toMatch(new RegExp(`/scans/${String(ids.scans.n1)}\\?seg=\\d+`, "u"));
+    expect(html).toMatch(new RegExp(`/scans/n_1\\?seg=\\d+`, "u"));
   });
 
   it("shows the cards of an event, a tie, a place and the members of a household", async () => {
@@ -153,8 +151,8 @@ describe("lists and cards", () => {
     expect(await status(at(A, "/persons?page=2"))).toBe(404);
     expect(await status(at(A, "/persons/abc"))).toBe(404);
     expect(await status(at(A, "/persons/1/edit"))).toBe(404);
-    expect(await status(at(A, `/scans/${String(ids.scans.n1)}?layout=9`))).toBe(404);
-    expect(await status(at(A, `/scans/${String(ids.scans.n2)}?seg=1`))).toBe(404);
+    expect(await status(at(A, `/scans/n_1?layout=9`))).toBe(404);
+    expect(await status(at(A, `/scans/n_2?seg=1`))).toBe(404);
     const post = await fetch(at(A, "/persons/1"), { method: "POST" });
     expect(post.status).toBe(404);
   });
@@ -168,8 +166,22 @@ describe("lists and cards", () => {
 });
 
 describe("a scan with its markup", () => {
+  it("is found by the name of the scan, and an old address by the id of the row leads there", async () => {
+    const html = await page(at(A, "/scans/n_1"));
+    expect(html).toContain("<h2>Скан n_1</h2>");
+    const old = await fetch(at(A, `/scans/${String(ids.scans.n1)}?seg=5&layout=2`), {
+      redirect: "manual",
+    });
+    expect(old.status).toBe(303);
+    expect(old.headers.get("location")).toBe(
+      `/c/${encodeURIComponent(A)}/scans/n_1?seg=5&layout=2`,
+    );
+    expect(await status(at(A, "/scans/n_9"))).toBe(404);
+    expect(await status(at(A, "/scans/999"))).toBe(404);
+  });
+
   it("lays the segments of the default layout over the image from the raw store", async () => {
-    const html = await page(at(A, `/scans/${String(ids.scans.n1)}`));
+    const html = await page(at(A, `/scans/n_1`));
     expect(html).toContain(`<img src="/c/${encodeURIComponent(A)}/raw/n_1.jpg"`);
     expect(html).toContain('viewBox="0 0 600 800"');
     // The first line of the reading: 0.1–0.9 × 0.25–0.29 of 600 × 800 pixels.
@@ -188,7 +200,7 @@ describe("a scan with its markup", () => {
   });
 
   it("opens the layout and selects the segment asked for", async () => {
-    const html = await page(at(A, `/scans/${String(ids.scans.n1)}?seg=2`));
+    const html = await page(at(A, `/scans/n_1?seg=2`));
     expect(html).toContain('data-sel="2"');
     expect(html).toContain("v1 модель (fictional-seg 1)");
     expect(html).toContain("У цій розмітці тексту немає");
@@ -198,7 +210,7 @@ describe("a scan with its markup", () => {
   });
 
   it("shows a scan without markup with its persons, and without an image when there is none", async () => {
-    const html = await page(at(A, `/scans/${String(ids.scans.n2)}`));
+    const html = await page(at(A, `/scans/n_2`));
     expect(html).toContain("Розмітки в цього скана немає.");
     expect(html).toContain("Зображення скана немає");
     expect(html).not.toContain("<img ");
@@ -206,7 +218,7 @@ describe("a scan with its markup", () => {
   });
 
   it("loads the image of a scan from its address when the raw store has no file", async () => {
-    const html = await page(at(A, `/scans/${String(ids.scans.n3)}`));
+    const html = await page(at(A, `/scans/n_3`));
     expect(html).toContain('<img src="https://example.org/n_3.jpg"');
     expect(html).toContain("onerror=");
   });
@@ -214,7 +226,7 @@ describe("a scan with its markup", () => {
 
 describe("a scan read by two runs", () => {
   it("shows every reading by default, and each version alone on request", async () => {
-    const html = await page(at(A, `/scans/${String(two.scan)}`));
+    const html = await page(at(A, `/scans/n_4`));
     expect(html).toContain("усе прочитане (v2 + v3) · типова");
     expect(html).toContain("читання v2");
     expect(html).toContain("читання v3");
@@ -223,15 +235,15 @@ describe("a scan read by two runs", () => {
     // Both runs' persons stand in their lines: nobody is left without a place.
     expect(html).not.toContain('data-blk="rest"');
     expect(blockOf(html, String(two.firstLine))).toContain(">Олекса<");
-    const third = await page(at(A, `/scans/${String(two.scan)}?layout=3`));
+    const third = await page(at(A, `/scans/n_4?layout=3`));
     expect(third).not.toContain(">Родился Олекса");
     expect(blockOf(third, "rest")).toContain(">Олекса<");
   });
 
   it("finds a line of the first reading and leads to the view of all readings", async () => {
     const html = await page(`${base}/search?q=Олекса&kind=segment&case=${encodeURIComponent(A)}`);
-    expect(html).toContain(`/scans/${String(two.scan)}?seg=${String(two.firstLine)}"`);
-    const scan = await page(at(A, `/scans/${String(two.scan)}?seg=${String(two.firstLine)}`));
+    expect(html).toContain(`/scans/n_4?seg=${String(two.firstLine)}"`);
+    const scan = await page(at(A, `/scans/n_4?seg=${String(two.firstLine)}`));
     expect(scan).toContain(`data-sel="${String(two.firstLine)}"`);
     expect(scan).toContain(">умеръ Тимофій Вигаданий");
   });
@@ -279,26 +291,23 @@ describe("search", () => {
 
   it("leads a line of text to its segment on the scan", async () => {
     const html = await page(`${base}/search?q=Восприемник&case=${encodeURIComponent(A)}`);
-    expect(html).toContain(`/scans/${String(ids.scans.n1)}?seg=6"`);
+    expect(html).toContain(`/scans/n_1?seg=6"`);
   });
 
   it("builds the index again after Gortach writes a fix, and finds the new name", async () => {
     await page(`${base}/search?q=Ковальчук&case=${encodeURIComponent(A)}`);
-    const fix = await fetch(
-      at(A, `/scans/${String(ids.scans.n1)}/persons/${String(ids.persons.father)}/name`),
-      {
-        method: "POST",
-        // The case has three runs (two read scan n_4): the father is of run 1.
-        body: new URLSearchParams({
-          given: "Іван",
-          patronymic: "",
-          surname: "Ковальський",
-          run: "1",
-          blk: "5",
-        }),
-        redirect: "manual",
-      },
-    );
+    const fix = await fetch(at(A, `/scans/n_1/persons/${String(ids.persons.father)}/name`), {
+      method: "POST",
+      // The case has three runs (two read scan n_4): the father is of run 1.
+      body: new URLSearchParams({
+        given: "Іван",
+        patronymic: "",
+        surname: "Ковальський",
+        run: "1",
+        blk: "5",
+      }),
+      redirect: "manual",
+    });
     expect(fix.status).toBe(303);
     const html = await page(`${base}/search?q=Ковальський&case=${encodeURIComponent(A)}`);
     expect(html).toContain("Пошуковий індекс відбудовано");
@@ -308,7 +317,7 @@ describe("search", () => {
   });
   it("builds the index again after Gortach changes the text of a line, and finds it", async () => {
     await page(`${base}/search?q=Восприемник&case=${encodeURIComponent(A)}`);
-    const edit = await fetch(at(A, `/scans/${String(ids.scans.n1)}/segments/6/text`), {
+    const edit = await fetch(at(A, `/scans/n_1/segments/6/text`), {
       method: "POST",
       body: new URLSearchParams({ text: "Восприемник Гнат Коваленко", run: "1", blk: "6" }),
       redirect: "manual",
@@ -318,7 +327,7 @@ describe("search", () => {
       `${base}/search?q=Коваленко&kind=segment&case=${encodeURIComponent(A)}`,
     );
     expect(html).toContain("Пошуковий індекс відбудовано");
-    expect(html).toContain(`/scans/${String(ids.scans.n1)}?seg=6"`);
+    expect(html).toContain(`/scans/n_1?seg=6"`);
   });
 });
 

@@ -129,15 +129,15 @@ describe("the HTML of a scan", () => {
     const { db, ids, two } = markupCase();
     const first = page(db, ids.scans.n1);
     expect(first).toContain('<span class="g-arrow off" aria-disabled="true"');
-    expect(first).toMatch(/<a class="g-arrow" rel="next"[^>]*href="\/c\/case\/scans\/2">n_2 →/u);
+    expect(first).toMatch(/<a class="g-arrow" rel="next"[^>]*href="\/c\/case\/scans\/n_2">n_2 →/u);
     const last = page(db, two.scan);
-    expect(last).toMatch(/<a class="g-arrow" rel="prev"[^>]*href="\/c\/case\/scans\/3">← n_3/u);
+    expect(last).toMatch(/<a class="g-arrow" rel="prev"[^>]*href="\/c\/case\/scans\/n_3">← n_3/u);
     expect(last).toMatch(/title="наступний скан: немає">→</u);
     // Scan n_4 renamed to come first: its next is n_1, which has layouts 1 and 2 but not 3.
     db.prepare("update scan set name = 'n_0' where id = ?").run(two.scan);
-    expect(page(db, two.scan, 2)).toMatch(/rel="next"[^>]*href="\/c\/case\/scans\/1\?layout=2"/u);
-    expect(page(db, two.scan, 3)).toMatch(/rel="next"[^>]*href="\/c\/case\/scans\/1"/u);
-    expect(page(db, two.scan)).toMatch(/rel="next"[^>]*href="\/c\/case\/scans\/1"/u);
+    expect(page(db, two.scan, 2)).toMatch(/rel="next"[^>]*href="\/c\/case\/scans\/n_1\?layout=2"/u);
+    expect(page(db, two.scan, 3)).toMatch(/rel="next"[^>]*href="\/c\/case\/scans\/n_1"/u);
+    expect(page(db, two.scan)).toMatch(/rel="next"[^>]*href="\/c\/case\/scans\/n_1"/u);
   });
 
   it("offers the default scale, the home button and the fullscreen with a panel that folds", () => {
@@ -160,6 +160,72 @@ describe("the HTML of a scan", () => {
     const html = page(db, ids.scans.n1);
     expect(html).toMatch(new RegExp(`class="g-p v-1" id="p${String(ids.persons.child)}"`, "u"));
     expect(html).toMatch(new RegExp(`class="g-p v-0" id="p${String(ids.persons.mother)}"`, "u"));
+  });
+});
+
+describe("the second round of the scan page", () => {
+  it("colours a block green only when everybody in it is checked, or nobody is there", () => {
+    const { db, ids } = markupCase();
+    const check = (id: number): void => {
+      db.prepare(
+        "insert into verification (kind, entity_id, checked_at) values ('person', ?, '2026-12-04T10:00:00Z')",
+      ).run(id);
+    };
+    const opening = (html: string, key: string): string =>
+      html.slice(
+        html.indexOf(`<section class="g-blk`, html.indexOf(`id="s${key}"`) - 60),
+        html.indexOf(`id="s${key}"`),
+      );
+    check(ids.persons.child);
+    let html = page(db, ids.scans.n1);
+    // Line 5 has three persons, one checked; line 6 one, not checked; the record holds both.
+    expect(opening(html, "5")).not.toContain("b-ok");
+    expect(opening(html, "4")).not.toContain("b-ok");
+    check(ids.persons.father);
+    check(ids.persons.mother);
+    html = page(db, ids.scans.n1);
+    expect(opening(html, "5")).toContain("b-ok");
+    expect(opening(html, "4")).not.toContain("b-ok");
+    check(ids.persons.godfather);
+    html = page(db, ids.scans.n1);
+    expect(opening(html, "4")).toContain("b-ok");
+    // The script paints a block again when a form brings it back.
+    expect(html).toContain('b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"))');
+  });
+
+  it("puts the pencil right after the name, and the jumps only where there is an item", () => {
+    const { db, ids } = markupCase();
+    const html = page(db, ids.scans.n1);
+    const father = html.slice(html.indexOf(`id="p${String(ids.persons.father)}"`));
+    expect(father).toMatch(/Іван Ковальчук<\/a><details class="g-edit">/u);
+    // The father has a doubt: the doubt jumps; nobody has a sample place: no sample jumps.
+    expect(father.slice(0, father.indexOf("</div></div>"))).toContain(">сумн.<");
+    expect(html).not.toContain(">вибірка<");
+    const child = html.slice(html.indexOf(`id="p${String(ids.persons.child)}"`));
+    expect(child.slice(0, child.indexOf("</div>"))).not.toContain("g-jumps");
+  });
+
+  it("offers «‹ неперевірений ›» under the layers, with the neighbour scans for the ends", () => {
+    const { db, ids } = markupCase();
+    const html = page(db, ids.scans.n2);
+    expect(html).toMatch(
+      /<span class="g-todo" data-prev="\/c\/case\/scans\/n_1" data-next="\/c\/case\/scans\/n_3"><button type="button" data-todo="prev"/u,
+    );
+    const first = page(db, ids.scans.n1);
+    expect(first).toMatch(/<span class="g-todo" data-next="[^"]+"><button/u);
+    expect(first).toContain('location.hash === "#todo-first"');
+  });
+
+  it("puts the arrows of the neighbour scans over the scan, and zooms with the wheel alone", () => {
+    const { db, ids } = markupCase();
+    const html = page(db, ids.scans.n2);
+    const vp = html.slice(html.indexOf('<div class="vp"'), html.indexOf('<div class="vp-tools">'));
+    expect(vp).toContain('<nav class="vp-nav"');
+    expect(vp).toContain('rel="prev"');
+    expect(vp).toContain('rel="next"');
+    expect(html.slice(0, html.indexOf('<div class="vp"'))).not.toContain('class="g-arrow');
+    expect(html).not.toContain("e.ctrlKey");
+    expect(html).toContain("колесо — масштаб");
   });
 });
 

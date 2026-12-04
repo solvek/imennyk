@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { openCaseDb } from "../../src/indexing/db.ts";
 import { ingestReading } from "../../src/indexing/ingest.ts";
 import {
+  checkPerson,
   errorRate,
   findItem,
   fixName,
@@ -750,5 +751,63 @@ describe("setSegmentText", () => {
     expect(() => {
       setSegmentText(db, 9999, "Тарасъ");
     }).toThrow(/no segment/);
+  });
+});
+
+describe("checkPerson", () => {
+  const personOf = (db: DatabaseSync, given: string): number =>
+    id(db, "select id from person where given = ?", given);
+  const statuses = (db: DatabaseSync, personId: number): unknown => ({
+    doubts: db
+      .prepare("select status from doubt where person_id = ? order by id")
+      .all(personId)
+      .map((row) => row.status),
+    sample: db
+      .prepare(
+        `select s.status from sample s join name_mention m on m.id = s.name_mention_id
+          where m.person_id = ? order by s.id`,
+      )
+      .all(personId)
+      .map((row) => row.status),
+  });
+
+  it("confirms the open items of a person with the mark, and opens them again without it", () => {
+    const { db } = fixture();
+    const petro = personOf(db, "Петро");
+    expect(statuses(db, petro)).toEqual({ doubts: ["open"], sample: ["open"] });
+    const changed = checkPerson(db, petro, true, AT);
+    expect(changed.map((ref) => ref.set)).toEqual(["doubt", "sample"]);
+    expect(statuses(db, petro)).toEqual({ doubts: ["confirmed"], sample: ["confirmed"] });
+    expect(verifiedAmong(db, "person", [petro])).toEqual(new Set([petro]));
+    // The reading of the sample place is kept, as a state given by hand keeps it.
+    expect(
+      db
+        .prepare(
+          "select read_text from sample s join name_mention m on m.id = s.name_mention_id where m.person_id = ?",
+        )
+        .get(petro)?.read_text,
+    ).toBe("Петренко");
+    checkPerson(db, petro, false, AT);
+    expect(statuses(db, petro)).toEqual({ doubts: ["open"], sample: ["open"] });
+    expect(verifiedAmong(db, "person", [petro])).toEqual(new Set());
+  });
+
+  it("leaves fixed and unreadable items as they are, and touches no one else", () => {
+    const { db } = fixture();
+    const taras = personOf(db, "Тарас");
+    fixName(db, { set: "doubt", id: doubtOf(db, "surname", "Тарас") }, "Петренків", AT);
+    const ivanna = personOf(db, "Ганна");
+    setStatus(db, { set: "doubt", id: doubtOf(db, "given", "Ганна") }, "unknown");
+    const fixedBefore = statuses(db, taras);
+    checkPerson(db, taras, false, AT);
+    checkPerson(db, taras, true, AT);
+    const on = statuses(db, taras);
+    checkPerson(db, taras, false, AT);
+    expect(statuses(db, taras)).toEqual(fixedBefore);
+    expect(JSON.stringify(on)).not.toContain("open");
+    checkPerson(db, ivanna, true, AT);
+    checkPerson(db, ivanna, false, AT);
+    expect(statuses(db, ivanna)).toMatchObject({ doubts: ["unknown"] });
+    expect(() => checkPerson(db, 999, true, AT)).toThrow("no person 999");
   });
 });
