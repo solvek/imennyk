@@ -25,7 +25,7 @@ import type {
 import { defaultLayouts } from "./browse.ts";
 import type { FindResult } from "./find.ts";
 import { esc } from "./html.ts";
-import { caseNav, scanHref, sectionHref, type BrowseSection } from "./nav.ts";
+import { caseHeader, scanHref, sectionHref, type BrowseSection } from "./nav.ts";
 import { shell } from "./pages.ts";
 
 const STYLE = `<style>
@@ -285,11 +285,7 @@ function frame(
   body: string,
   head = "",
 ): string {
-  return shell(
-    `${title} · ${caseName}`,
-    `<div class="g-title"><h1>${esc(caseName)}</h1></div>${caseNav(caseName, active)}${body}`,
-    STYLE + head,
-  );
+  return shell(`${title} · ${caseName}`, `${caseHeader(caseName, active)}${body}`, STYLE + head);
 }
 
 function pager(caseName: string, section: BrowseSection, page: Page<unknown>): string {
@@ -838,7 +834,7 @@ export function searchPage(data: SearchPageData): string {
   }
   return shell(
     data.text === "" ? "Пошук" : `${data.text} · пошук`,
-    `<h1>Пошук</h1>${scope}${form}${results}<p><a href="/">← до справ</a></p>`,
+    `${data.caseName === undefined ? "" : caseHeader(data.caseName, null)}<h1>Пошук</h1>${scope}${form}${results}<p><a href="/">← до справ</a></p>`,
     STYLE,
   );
 }

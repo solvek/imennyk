@@ -84,3 +84,14 @@ export function caseNav(
     .join("");
   return `<div class="g-nav"><nav class="g-sections" aria-label="Розділи справи">${links}</nav>${searchForm(caseName)}</div>`;
 }
+
+/** The arrow back to the list of all cases. */
+export const BACK_TO_CASES = `<a class="g-back" href="/" title="до всіх справ" aria-label="до всіх справ">←</a>`;
+
+/** The title of a case with the arrow back to the list of cases, and the sections with search. */
+export function caseHeader(
+  caseName: string,
+  active: BrowseSection | "doubts" | "sample" | null,
+): string {
+  return `<div class="g-title">${BACK_TO_CASES}<h1>${esc(caseName)}</h1></div>${caseNav(caseName, active)}`;
+}

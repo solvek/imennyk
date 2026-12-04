@@ -29,23 +29,23 @@ try {
 </script>
 ${head}<style>
   :root {
-    --ink: #1c1b19; --muted: #5e5a55; --line: #e6e2da; --soft: #eeeae4;
-    --grape: #5b3a78; --grape-d: #47295f; --tint: #f1ecf5; --leaf: #3f6b48; --leaf-tint: #e9f0ea;
-    --bg: #f7f6f3; --card: #fff; --lead: #3d3b38; --on-grape: #fff; --danger: #a3352b;
+    --green: #8cc63f; --green-d: #3f7d1f; --blue: #1b8ccf; --blue-d: #0f6fae;
+    --ink: #23272e; --muted: #5d6570; --line: #e1e7dd; --soft: #eef2ea;
+    --grape: var(--green-d); --grape-d: #336a19; --tint: #eaf5e3; --leaf: var(--green-d); --leaf-tint: #eaf5e3;
+    --bg: #fff; --card: #fff; --lead: #3a4049; --on-grape: #fff; --danger: #a3352b;
     --serif: ui-serif, Georgia, "Times New Roman", serif;
     --sans: ui-sans-serif, system-ui, sans-serif;
     --mono: ui-monospace, monospace;
   }
   html[data-theme="night"] {
-    --ink: #f3efe8; --muted: #b3aaa0; --line: #3a342e; --soft: #2c2824;
-    --grape: #c4a2d6; --grape-d: #d4b8e4; --tint: #2a2230; --leaf: #9dcea8; --leaf-tint: #1e2a22;
-    --bg: #161412; --card: #221f1c; --lead: #ddd6cc; --on-grape: #24182e; --danger: #e07a72;
+    --ink: #f1f4ef; --muted: #aab3bd; --line: #363c45; --soft: #2b3037;
+    --green-d: #a4d13f; --blue-d: #62b6ea;
+    --grape: #a4d13f; --grape-d: #b8e05a; --tint: #25321f; --leaf: #a4d13f; --leaf-tint: #25321f;
+    --bg: #1a1d22; --card: #23272e; --lead: #d3d9df; --on-grape: #14161a; --danger: #e07a72;
     color-scheme: dark;
   }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 var(--sans); }
-  a { color: var(--grape); }
-  html[data-theme="night"] .mark circle { stroke: #c4a2d6; }
-  html[data-theme="night"] .mark path { stroke: #9dcea8; }
+  a { color: var(--blue-d); }
   .bar { display: flex; align-items: center; gap: 16px; padding: 16px 0; }
   .brand { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; font-weight: 500; }
   .session { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 14px; }

@@ -1,6 +1,7 @@
 // HTML of Gortach: the list of cases and the two tabs of a case. Pure functions of their input.
+import { IMENNYK_MARK, IMENNYK_URL, PREDOK_MARK, PREDOK_URL } from "./brand.ts";
 import { esc, page } from "./html.ts";
-import { caseNav, searchForm } from "./nav.ts";
+import { BACK_TO_CASES, caseHeader, caseNav, searchForm } from "./nav.ts";
 import { REVIEW_STATUSES } from "../indexing/enums.ts";
 import {
   reviewTone,
@@ -16,7 +17,12 @@ const STYLE = `<style>
   :root { --danger-tint: #f8e6e3; }
   html[data-theme="night"] { --danger-tint: #3a2220; }
   .g-bar { display: flex; align-items: baseline; gap: 16px; padding: 16px 0 4px; }
-  .g-bar a.brand { font: 500 22px var(--serif); color: inherit; text-decoration: none; }
+  .g-bar a.brand { font: 500 22px var(--serif); color: inherit; text-decoration: none; white-space: nowrap; }
+  .g-bar .mark { width: 32px; height: 32px; display: inline-block; vertical-align: -9px; margin-right: 10px; }
+  .g-bar a.by { color: var(--muted); text-decoration: none; font-size: 13px; white-space: nowrap; }
+  .g-bar a.by .mark { width: 20px; height: 20px; vertical-align: -5px; margin: 0 4px 0 2px; }
+  .g-bar a.by b { font: 700 15px var(--sans); letter-spacing: -0.02em; color: var(--ink); }
+  .g-bar a.by b i { color: var(--green); font-style: normal; }
   .g-runs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
   .g-runs a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); }
   .g-runs a[aria-current="page"] { border-color: var(--grape); font-weight: 600; }
@@ -51,6 +57,8 @@ const STYLE = `<style>
   .g-record { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .g-record button { background: var(--grape); color: var(--on-grape); border-color: var(--grape); }
   .g-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+  .g-back { font-size: 28px; line-height: 1; color: inherit; text-decoration: none; }
+  .g-back:hover { color: var(--blue-d); }
   .g-wipe { margin: 0; }
   .g-wipe button { font: inherit; padding: 5px 12px; border: 1px solid var(--danger); border-radius: 6px; background: var(--card); color: var(--danger); cursor: pointer; }
   .g-cases a { display: block; padding: 8px 0; }
@@ -99,7 +107,7 @@ export function caseHref(caseName: string, set: ReviewSet, query = ""): string {
 
 /** The frame of every page of Gortach; `head` adds styles or scripts of one kind of page. */
 export function shell(title: string, body: string, head = ""): string {
-  const bar = `<div class="g-bar"><a class="brand" href="/">Гортач-Виправляч</a><span class="fine">перегляд індексування</span></div>`;
+  const bar = `<div class="g-bar"><a class="brand" href="${IMENNYK_URL}">${IMENNYK_MARK}Гортач-Виправляч</a><a class="by" href="${PREDOK_URL}">by ${PREDOK_MARK}<b>predok<i>.ai</i></b></a></div>`;
   return page(
     "uk",
     `${title} · Гортач-Виправляч`,
@@ -121,7 +129,7 @@ export function casesPage(cases: readonly string[]): string {
 export function noDatabasePage(caseName: string): string {
   return shell(
     caseName,
-    `<h1>${esc(caseName)}</h1><p>У цій теці немає бази справи (<code>case.sqlite</code>), тож переглядати нічого. Базу створює індексування.</p><p><a href="/">← до справ</a></p>`,
+    `${caseHeader(caseName, null)}<p>У цій теці немає бази справи (<code>case.sqlite</code>), тож переглядати нічого. Базу створює індексування.</p><p><a href="/">← до справ</a></p>`,
   );
 }
 
@@ -389,7 +397,7 @@ export function casePage(data: CasePage): string {
     data.rawCount === 0
       ? ""
       : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('Витерти всі скани (${String(data.rawCount)}) з raw/ цієї справи? Скачати їх знову можна, але це довго.')"><button class="bad">Витерти скани (${String(data.rawCount)})</button></form>`;
-  const body = `<div class="g-title"><h1>${esc(data.caseName)}</h1>${wipe}</div>
+  const body = `<div class="g-title">${BACK_TO_CASES}<h1>${esc(data.caseName)}</h1>${wipe}</div>
     ${caseNav(data.caseName, routeOf(data.set), true)}
     ${runPicker(data)}
     ${tabs(data.caseName, data.set, data.doubts, data.sample, data.context.run)}
