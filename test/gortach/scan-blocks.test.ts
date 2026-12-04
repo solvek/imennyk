@@ -189,6 +189,9 @@ describe("the second round of the scan page", () => {
     check(ids.persons.godfather);
     html = page(db, ids.scans.n1);
     expect(opening(html, "4")).toContain("b-ok");
+    // The selected block is framed, not coloured: green means «all checked» only.
+    expect(html).toContain(".g-blk.sel { outline: 3px solid var(--ink);");
+    expect(html).not.toMatch(/\.g-blk\.sel \{[^}]*(--tint|--grape|--leaf)/u);
     // The script paints a block again when a form brings it back.
     expect(html).toContain('b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"))');
   });
@@ -224,7 +227,12 @@ describe("the second round of the scan page", () => {
     expect(vp).toContain('rel="prev"');
     expect(vp).toContain('rel="next"');
     expect(html.slice(0, html.indexOf('<div class="vp"'))).not.toContain('class="g-arrow');
-    expect(html).not.toContain("e.ctrlKey");
+    expect(html).not.toMatch(/if \(!e\.ctrlKey && !e\.metaKey\) return/u);
+    // In fullscreen the next scan is put in place, so the fullscreen stays on.
+    expect(html).toContain('const a = e.target.closest("a.g-arrow, a[data-jump]")');
+    expect(html).toContain("scan.replaceChildren(");
+    expect(html).toContain('history.pushState(null, "", href)');
+    expect(html).toContain('if (href) go(href + (forward ? "#todo-first" : "#todo-last"))');
     expect(html).toContain("колесо — масштаб");
   });
 });

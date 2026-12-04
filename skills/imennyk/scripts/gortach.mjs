@@ -2388,7 +2388,8 @@ var STYLE3 = `<style>
   .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 8px; cursor: pointer; }
   .g-blk .g-blk { margin: 6px 0 0 6px; }
   .g-blk.b-ok { border-color: var(--leaf); background: var(--leaf-tint); }
-  .g-blk.sel { outline: 2px solid var(--grape); background: var(--tint); }
+  /* The selected block: a thick dark frame, never green, which means \xABall checked\xBB. */
+  .g-blk.sel { outline: 3px solid var(--ink); outline-offset: 1px; }
   .g-blk.k-record > .g-tx { color: var(--muted); font-size: 13px; }
   .g-tx { font: 17px/1.45 var(--serif); display: flex; gap: 6px; align-items: baseline; }
   .g-tx .t { flex: 1; }
@@ -2445,13 +2446,71 @@ var STYLE3 = `<style>
 var SCRIPT = `<script>
 document.addEventListener("DOMContentLoaded", () => {
   const scan = document.querySelector(".g-scan");
-  const vp = scan && scan.querySelector(".vp");
+  if (!scan || !scan.querySelector(".vp")) return;
+  const homeView = ${homeView.toString()};
+  // What the scan shown does when the fullscreen goes on or off; set by init for each scan.
+  let onFull = () => {}, observer = null;
+  const setFull = (on) => {
+    scan.classList.toggle("g-full", on);
+    document.documentElement.classList.toggle("g-lock", on);
+    const button = scan.querySelector('[data-act="full"]');
+    if (button) button.setAttribute("aria-pressed", String(on));
+    if (on && scan.requestFullscreen && !document.fullscreenElement) scan.requestFullscreen().catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    requestAnimationFrame(() => onFull());
+  };
+  document.addEventListener("fullscreenchange", () => {
+    if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) setFull(false);
+  });
+  // Another scan. A new page would leave the fullscreen (a browser lets a page go into it only on a
+  // click), so in fullscreen the page loads the scan and puts it in place: the element in
+  // fullscreen stays, only what is in it and around it changes.
+  const go = async (href) => {
+    if (!scan.classList.contains("g-full")) { location.href = href; return; }
+    let doc = null;
+    try {
+      const answer = await fetch(href);
+      if (answer.ok) doc = new DOMParser().parseFromString(await answer.text(), "text/html");
+    } catch (error) { doc = null; }
+    const fresh = doc && doc.querySelector(".g-scan");
+    if (!fresh) { location.href = href; return; }
+    const collapsed = scan.querySelector(".g-scan-side.g-collapsed") !== null;
+    for (const node of [...scan.parentNode.childNodes]) if (node !== scan) node.remove();
+    let before = true;
+    for (const node of [...fresh.parentNode.childNodes]) {
+      if (node === fresh) { before = false; continue; }
+      const copy = document.importNode(node, true);
+      if (before) scan.before(copy); else scan.parentNode.append(copy);
+    }
+    scan.classList.remove("img-failed");
+    scan.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+    document.title = doc.title;
+    history.pushState(null, "", href);
+    init();
+    const side = scan.querySelector(".g-scan-side");
+    const toggle = scan.querySelector(".g-side-toggle");
+    if (collapsed && side && toggle) toggle.click();
+    const button = scan.querySelector('[data-act="full"]');
+    if (button) button.setAttribute("aria-pressed", "true");
+  };
+  scan.addEventListener("click", (e) => {
+    const a = e.target.closest("a.g-arrow, a[data-jump]");
+    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || !scan.classList.contains("g-full")) return;
+    e.preventDefault();
+    go(a.href);
+  });
+  // A page put in place by go has its own address: going back loads the page of that address.
+  window.addEventListener("popstate", () => location.reload());
+  const init = () => {
+  const vp = scan.querySelector(".vp");
   if (!vp) return;
   const side = scan.querySelector(".g-scan-side");
   const body = side.querySelector(".g-side-body");
   const inner = vp.querySelector(".vp-in");
   const sw = +vp.dataset.sw, share = +vp.dataset.share;
-  const homeView = ${homeView.toString()};
   let scale = 1, tx = 0, ty = 0, touched = false, focus = null, current = null;
   const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")"; };
   const place = (keep) => {
@@ -2533,15 +2592,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientHeight : 1);
     zoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.002), e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
-  const setFull = (on) => {
-    scan.classList.toggle("g-full", on);
-    document.documentElement.classList.toggle("g-lock", on);
-    const button = vp.querySelector('[data-act="full"]');
-    if (button) button.setAttribute("aria-pressed", String(on));
-    if (on && scan.requestFullscreen && !document.fullscreenElement) scan.requestFullscreen().catch(() => {});
-    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    requestAnimationFrame(() => { if (focus) place(touched ? scale : null); else if (!touched) place(null); });
-  };
+  onFull = () => { if (focus) place(touched ? scale : null); else if (!touched) place(null); };
   for (const button of vp.querySelectorAll("button[data-act]")) {
     button.addEventListener("click", () => {
       const W = vp.clientWidth, H = vp.clientHeight, act = button.dataset.act;
@@ -2551,12 +2602,6 @@ document.addEventListener("DOMContentLoaded", () => {
       else { touched = false; place(null); }
     });
   }
-  document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) setFull(false);
-  });
   const toggle = side.querySelector(".g-side-toggle");
   if (toggle) toggle.addEventListener("click", () => {
     const collapsed = side.classList.toggle("g-collapsed");
@@ -2632,14 +2677,18 @@ document.addEventListener("DOMContentLoaded", () => {
       if (target) { goBlock(target, "keep"); return; }
       // Nothing left this way on the scan: the next (or previous) scan, at its first (or last) one.
       const href = forward ? todoNav.dataset.next : todoNav.dataset.prev;
-      if (href) location.href = href + (forward ? "#todo-first" : "#todo-last");
+      if (href) go(href + (forward ? "#todo-first" : "#todo-last"));
     });
   }
-  new ResizeObserver(() => { if (!touched) place(null); }).observe(vp);
+  if (observer) observer.disconnect();
+  observer = new ResizeObserver(() => { if (!touched) place(null); });
+  observer.observe(vp);
   const arrived = location.hash === "#todo-first" ? todos()[0] : location.hash === "#todo-last" ? todos().pop() : undefined;
   if (arrived) goBlock(arrived, "home");
   else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
   else place(null);
+  };
+  init();
 });
 </script>`;
 var KIND_ORDER = { record: 0, line: 1, word: 2 };
