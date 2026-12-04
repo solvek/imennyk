@@ -11,7 +11,12 @@ import { VERSION } from "../../src/version.ts";
 import { makeBank, sql, tempDir } from "./fixtures.ts";
 
 const NOW = new Date("2026-11-30T12:00:00.123Z");
-const ACCEPT: Accept = { bankVersions: [18, 19], maxBytes: 104857600, minSample: 50, maxWer: 5 };
+const ACCEPT: Accept = {
+  bankVersions: [18, 19, 20],
+  maxBytes: 104857600,
+  minSample: 50,
+  maxWer: 5,
+};
 
 function pack(bank: string, overrides: Partial<PackInput> = {}): ReturnType<typeof packBank> {
   return packBank({
@@ -59,6 +64,33 @@ describe("pack", () => {
     });
     expect(readPackage(result.zip).manifest).toEqual(result.manifest);
     expect(result.unverified).toEqual([]);
+  });
+
+  it("leaves the marks «checked by a human» out of the package and in the bank", () => {
+    const path = bankIn({ version: 20 });
+    const bank = new DatabaseSync(path);
+    bank.exec(
+      "insert into verification (kind, entity_id, checked_at) values ('person', 1, '2026-11-30T10:00:00Z')",
+    );
+    bank.close();
+    const before = readFileSync(path);
+    const result = pack(path);
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    expect(readFileSync(path)).toEqual(before);
+    const data = readZip(result.zip, { maxFileBytes: 1e9 }).find(
+      (f) => f.name === "case.sqlite",
+    )?.data;
+    if (data === undefined) throw new Error("no bank in the package");
+    const file = join(tempDir(), "packed.sqlite");
+    writeFileSync(file, data);
+    const packed = new DatabaseSync(file, { readOnly: true });
+    try {
+      expect(packed.prepare("select count(*) as n from verification").get()).toEqual({ n: 0 });
+      expect(packed.prepare("select count(*) as n from person").get()).toEqual({ n: 2 });
+      expect(packed.prepare("pragma user_version").get()).toEqual({ user_version: 20 });
+    } finally {
+      packed.close();
+    }
   });
 
   it("makes a clean snapshot and leaves the bank as it was, even an older version", () => {

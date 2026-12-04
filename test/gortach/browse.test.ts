@@ -30,6 +30,9 @@ import type { SearchCases } from "../../src/search/cases.ts";
 import { diskIndexStore } from "../../src/search/fs.ts";
 import { fillMarkupCase, readTwice, type MarkupCase } from "./browse-fixture.ts";
 
+/** When the reviewer acts: a fixed time, never the clock. */
+const AT = "2026-12-04T10:00:00Z";
+
 let db: DatabaseSync;
 let ids: MarkupCase;
 
@@ -437,7 +440,7 @@ describe("search over cases", () => {
   it("builds a stale index again after the bank changed, and finds the new value only", () => {
     findInCases(cases(), { text: "Ковальчук" });
     const bank = openCaseDb(join(dir, "ДАЖО-1-1-1", "case.sqlite"));
-    fixName(bank, { set: "doubt", id: 1 }, "Ковальський");
+    fixName(bank, { set: "doubt", id: 1 }, "Ковальський", AT);
     bank.close();
     const result = findInCases(cases(), { text: "Ковальський", kind: "person" });
     expect(result.rebuilt).toEqual(["ДАЖО-1-1-1"]);

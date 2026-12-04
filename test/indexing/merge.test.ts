@@ -67,6 +67,30 @@ describe("mergeBanks", () => {
     expect(surname.map((r) => r.surname)).toEqual(["Коваль", "Мельник", "Бойко"]);
   });
 
+  it("moves the marks «checked by a human» with their persons", () => {
+    const dir = mkdtempSync(join(tmpdir(), "merge-"));
+    bank(join(dir, "a.sqlite"), "a_1", ["Іваненко", "Петренко"]);
+    bank(join(dir, "b.sqlite"), "b_1", ["Коваль", "Мельник"]);
+    for (const [file, id] of [
+      ["a.sqlite", 1],
+      ["b.sqlite", 2],
+    ] as const) {
+      const db = openCaseDb(join(dir, file));
+      db.prepare(
+        "insert into verification (kind, entity_id, checked_at) values ('person', ?, '2026-12-04T10:00:00Z')",
+      ).run(id);
+      db.close();
+    }
+    const target = openCaseDb(join(dir, "a.sqlite"));
+    expect(mergeBanks(target, join(dir, "b.sqlite")).added.verification).toBe(1);
+    const checked = selectRows(
+      target,
+      z.object({ surname: z.string() }),
+      "select p.surname from verification v join person p on p.id = v.entity_id order by p.id",
+    );
+    expect(checked.map((r) => r.surname)).toEqual(["Іваненко", "Мельник"]);
+  });
+
   it("refuses scans that are in the target already", () => {
     const dir = mkdtempSync(join(tmpdir(), "merge-"));
     bank(join(dir, "a.sqlite"), "same", ["Іваненко"]);

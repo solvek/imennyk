@@ -22,14 +22,20 @@ function tempDir(): string {
   return dir;
 }
 
-/** A bank file at schema version 18. */
-function bankV18(): { db: DatabaseSync; path: string } {
+/** A folder with the migrations up to `version`. */
+function migrationsUpTo(version: number): string {
   const migrations = tempDir();
   for (const file of readdirSync(MIGRATIONS)) {
-    if (/^\d{4}_.+\.sql$/.test(file) && Number(file.slice(0, 4)) <= 18) {
+    if (/^\d{4}_.+\.sql$/.test(file) && Number(file.slice(0, 4)) <= version) {
       copyFileSync(join(MIGRATIONS, file), join(migrations, file));
     }
   }
+  return migrations;
+}
+
+/** A bank file at schema version 18. */
+function bankV18(): { db: DatabaseSync; path: string } {
+  const migrations = migrationsUpTo(18);
   const path = join(tempDir(), "case.sqlite");
   const db = new DatabaseSync(path);
   db.exec("pragma foreign_keys = on");
@@ -96,7 +102,7 @@ function section(dump: string, table: string): string[] {
 }
 
 function migrated(db: DatabaseSync, path: string): string {
-  migrate(db);
+  migrate(db, migrationsUpTo(19));
   expect(version(db)).toBe(19);
   db.close();
   return dumpCaseDb(path);

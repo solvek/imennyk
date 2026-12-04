@@ -17,14 +17,20 @@ import {
   recordedErrorRate,
   reopen,
   reviewTone,
+  setSegmentText,
   setStatus,
+  fixPersonName,
+  fixPersonNames,
   type ItemRef,
   type ReviewSet,
 } from "../../src/indexing/review.ts";
 import { startRun, writeRunErrorRate, runSummary } from "../../src/indexing/run.ts";
 import { buildSample } from "../../src/indexing/sample.ts";
+import { clearVerified, setVerified, verifiedAmong } from "../../src/indexing/verification.ts";
 
 const box = (y: number) => ({ x: 10, y, w: 100, h: 15 });
+/** When the reviewer acts: a fixed time, never the clock. */
+const AT = "2026-12-04T10:00:00Z";
 
 interface Fixture {
   readonly db: DatabaseSync;
@@ -203,7 +209,7 @@ describe.each(SETS)("fixName in the %s set", (set) => {
     const { db, run } = fixture();
     const ref = nameRef(db, set);
     const before = listItems(db, set, run).find((item) => item.id === ref.id);
-    fixName(db, ref, "Заицевскій", "checked");
+    fixName(db, ref, "Заицевскій", AT, "checked");
     const after = listItems(db, set, run).find((item) => item.id === ref.id);
     expect(after).toMatchObject({ status: "fixed", note: "checked", currentValue: "Заицевскій" });
     expect(after?.readText).toBe(before?.readText);
@@ -222,7 +228,7 @@ describe.each(SETS)("fixName in the %s set", (set) => {
     const ref = nameRef(db, set);
     const before = JSON.stringify(listItems(db, set, run));
     expect(() => {
-      fixName(db, ref, value);
+      fixName(db, ref, value, AT);
     }).toThrow();
     expect(JSON.stringify(listItems(db, set, run))).toBe(before);
     expect(db.prepare("select count(*) as n from name_mention where text = ?").get(value)?.n).toBe(
@@ -232,7 +238,7 @@ describe.each(SETS)("fixName in the %s set", (set) => {
 
   it("accepts spellings from before the reform", () => {
     const { db, run } = fixture();
-    fixName(db, nameRef(db, set), "Тимощукъ");
+    fixName(db, nameRef(db, set), "Тимощукъ", AT);
     expect(listItems(db, set, run).filter((item) => item.status === "fixed")).toHaveLength(1);
   });
 });
@@ -243,14 +249,14 @@ describe("fixName limits", () => {
     const ref = { set: "doubt", id: placeDoubt(db) } as const;
     expect(listItems(db, "doubt", run).find((item) => item.id === ref.id)?.editable).toBe(false);
     expect(() => {
-      fixName(db, ref, "Щось");
+      fixName(db, ref, "Щось", AT);
     }).toThrow(/can be fixed/);
     expect(listItems(db, "doubt", run).find((item) => item.id === ref.id)?.status).toBe("open");
   });
 
   it("changes the patronymic of a doubt about it", () => {
     const { db } = fixture();
-    fixName(db, { set: "doubt", id: doubtOf(db, "patronymic", "Петро") }, "Тарасовичъ");
+    fixName(db, { set: "doubt", id: doubtOf(db, "patronymic", "Петро") }, "Тарасовичъ", AT);
     expect(db.prepare("select patronymic from person where given = 'Петро'").get()).toEqual({
       patronymic: "Тарасовичъ",
     });
@@ -259,7 +265,7 @@ describe("fixName limits", () => {
   it("changes the given name of a doubt about it", () => {
     const { db } = fixture();
     const ref = { set: "doubt", id: doubtOf(db, "given", "Соломонія") } as const;
-    fixName(db, ref, "Соломія");
+    fixName(db, ref, "Соломія", AT);
     expect(db.prepare("select count(*) as n from person where given = 'Соломія'").get()?.n).toBe(1);
     expect(
       db.prepare("select text from name_mention where kind = 'given' and text = 'Соломія'").all(),
@@ -273,7 +279,7 @@ describe("fixName limits", () => {
     db.prepare(
       "insert into name_mention (run_id, scan_id, person_id, kind, text) values (?, 1, ?, 'surname', 'Петренко')",
     ).run(second, personId);
-    fixName(db, nameRef(db, "doubt"), "Петриненко");
+    fixName(db, nameRef(db, "doubt"), "Петриненко", AT);
     expect(
       db
         .prepare("select text from name_mention where run_id = ? and person_id = ?")
@@ -284,7 +290,7 @@ describe("fixName limits", () => {
   it("refuses an item that does not exist", () => {
     const { db } = fixture();
     expect(() => {
-      fixName(db, { set: "sample", id: 99 }, "Х");
+      fixName(db, { set: "sample", id: 99 }, "Х", AT);
     }).toThrow(/no sample 99/);
   });
 });
@@ -312,7 +318,7 @@ describe.each(SETS)("setStatus and reopen in the %s set", (set) => {
   it("opens again: state and note go, the fixed value stays", () => {
     const { db, run } = fixture();
     const ref = nameRef(db, set);
-    fixName(db, ref, "Тимощукъ", "note");
+    fixName(db, ref, "Тимощукъ", AT, "note");
     reopen(db, ref);
     const item = listItems(db, set, run).find((candidate) => candidate.id === ref.id);
     expect(item).toMatchObject({ status: "open", note: null, currentValue: "Тимощукъ" });
@@ -328,7 +334,7 @@ describe("the reading of a sample place", () => {
     const ref = { set: "sample", id: 1 } as const;
     const original = place(db, run)?.readText;
     expect(original).toBeDefined();
-    fixName(db, ref, "Тимощукъ");
+    fixName(db, ref, "Тимощукъ", AT);
     expect(place(db, run)?.readText).toBe(original);
     reopen(db, ref);
     setStatus(db, ref, "confirmed");
@@ -382,9 +388,9 @@ describe("error rate", () => {
 
   it("counts fixed and unreadable places of the whole sample", () => {
     const { db, run } = twenty();
-    fixName(db, { set: "sample", id: 1 }, "А");
-    fixName(db, { set: "sample", id: 2 }, "Б");
-    fixName(db, { set: "sample", id: 3 }, "В");
+    fixName(db, { set: "sample", id: 1 }, "А", AT);
+    fixName(db, { set: "sample", id: 2 }, "Б", AT);
+    fixName(db, { set: "sample", id: 3 }, "В", AT);
     setStatus(db, { set: "sample", id: 4 }, "unknown");
     setStatus(db, { set: "sample", id: 5 }, "confirmed");
     expect(errorRate(db, run)).toEqual({ runId: run, size: 20, errors: 4, percent: 20 });
@@ -409,9 +415,9 @@ describe("error rate", () => {
 
   it("records: open places become correct, the rate goes into the run of the bank", () => {
     const { db, run } = twenty();
-    fixName(db, { set: "sample", id: 1 }, "А");
-    fixName(db, { set: "sample", id: 2 }, "Б");
-    fixName(db, { set: "sample", id: 3 }, "В");
+    fixName(db, { set: "sample", id: 1 }, "А", AT);
+    fixName(db, { set: "sample", id: 2 }, "Б", AT);
+    fixName(db, { set: "sample", id: 3 }, "В", AT);
     setStatus(db, { set: "sample", id: 4 }, "unknown");
     const rate = recordErrorRate(db, run);
     expect(rate).toMatchObject({ size: 20, errors: 4, percent: 20 });
@@ -426,10 +432,11 @@ describe("error rate", () => {
 
   it("records again after one more fix: 25 %", () => {
     const { db, run } = twenty();
-    for (const rank of [1, 2, 3]) fixName(db, { set: "sample", id: rank }, `Нове${String(rank)}`);
+    for (const rank of [1, 2, 3])
+      fixName(db, { set: "sample", id: rank }, `Нове${String(rank)}`, AT);
     setStatus(db, { set: "sample", id: 4 }, "unknown");
     recordErrorRate(db, run);
-    fixName(db, { set: "sample", id: 5 }, "Інше");
+    fixName(db, { set: "sample", id: 5 }, "Інше", AT);
     expect(recordErrorRate(db, run)).toMatchObject({ errors: 5, percent: 25 });
     expect(recordedErrorRate(db, run)).toEqual({ size: 20, errors: 5, percent: 25 });
   });
@@ -533,7 +540,7 @@ describe("several runs in one case", () => {
     const firstBefore = runSummary(db, first);
     const ofSecond = listItems(db, "sample", second)[0];
     if (ofSecond === undefined) throw new Error("no place in the sample of the second run");
-    fixName(db, { set: "sample", id: ofSecond.id }, "Нове");
+    fixName(db, { set: "sample", id: ofSecond.id }, "Нове", AT);
 
     expect(recordErrorRate(db, second)).toMatchObject({ runId: second, errors: 1 });
     expect(listItems(db, "sample", second, { status: "open" })).toHaveLength(0);
@@ -564,5 +571,184 @@ describe("writeRunErrorRate", () => {
     expect(() => {
       writeRunErrorRate(db, run, { size: 4, errors: 1, percent: 125 });
     }).toThrow();
+  });
+});
+
+function marks(db: DatabaseSync): unknown[] {
+  return db
+    .prepare("select kind, entity_id, checked_at from verification order by entity_id")
+    .all()
+    .map((row) => ({ ...row }));
+}
+
+describe("the mark «checked by a human»", () => {
+  it("is set by a fix of an item in the same transaction as the value", () => {
+    const { db } = fixture();
+    const ref = { set: "doubt", id: doubtOf(db, "surname", "Тарас") } as const;
+    const person = id(db, "select id from person where given = 'Тарас'");
+    expect(marks(db)).toEqual([]);
+    fixName(db, ref, "Заицевскій", AT);
+    expect(personField(db, person, "surname")).toBe("Заицевскій");
+    expect(marks(db)).toEqual([{ kind: "person", entity_id: person, checked_at: AT }]);
+  });
+
+  it("is not set by a fix that is refused", () => {
+    const { db } = fixture();
+    const ref = { set: "doubt", id: doubtOf(db, "surname", "Тарас") } as const;
+    expect(() => {
+      fixName(db, ref, "Заиц…скій", AT);
+    }).toThrow();
+    const person = id(db, "select id from person where given = 'Іван'");
+    expect(() => {
+      fixPersonName(db, person, "given", "Іва?", AT);
+    }).toThrow();
+    expect(marks(db)).toEqual([]);
+  });
+
+  it("is set by a fix of a person without an item: the person and the mentions change", () => {
+    const { db } = fixture();
+    const person = id(db, "select id from person where given = 'Іван'");
+    const before = db.prepare("select status from doubt order by id").all();
+    fixPersonName(db, person, "surname", "Шевченко", AT);
+    expect(personField(db, person, "surname")).toBe("Шевченко");
+    expect(
+      db
+        .prepare("select text from name_mention where person_id = ? and kind = 'surname'")
+        .all(person)
+        .map((row) => row.text),
+    ).toEqual(["Шевченко"]);
+    expect(db.prepare("select status from doubt order by id").all()).toEqual(before);
+    expect(verifiedAmong(db, "person", [person])).toEqual(new Set([person]));
+  });
+
+  it("is set again by a fix after it was taken away", () => {
+    const { db } = fixture();
+    const person = id(db, "select id from person where given = 'Іван'");
+    setVerified(db, "person", person, AT);
+    clearVerified(db, "person", person);
+    expect(marks(db)).toEqual([]);
+    fixPersonName(db, person, "given", "Йван", "2026-12-04T11:00:00Z");
+    expect(marks(db)).toEqual([
+      { kind: "person", entity_id: person, checked_at: "2026-12-04T11:00:00Z" },
+    ]);
+  });
+
+  it("is set and taken away by hand without changing a value; twice is still one mark", () => {
+    const { db } = fixture();
+    const person = id(db, "select id from person where given = 'Іван'");
+    const before = db.prepare("select * from person order by id").all();
+    setVerified(db, "person", person, AT);
+    setVerified(db, "person", person, "2026-12-04T12:00:00Z");
+    expect(marks(db)).toEqual([
+      { kind: "person", entity_id: person, checked_at: "2026-12-04T12:00:00Z" },
+    ]);
+    clearVerified(db, "person", person);
+    clearVerified(db, "person", person);
+    expect(marks(db)).toEqual([]);
+    expect(db.prepare("select * from person order by id").all()).toEqual(before);
+  });
+
+  it("is independent of the state of an item: a state does not set it, reopening keeps it", () => {
+    const { db } = fixture();
+    const ref = { set: "doubt", id: doubtOf(db, "given", "Соломонія") } as const;
+    setStatus(db, ref, "unknown");
+    expect(marks(db)).toEqual([]);
+    fixName(db, ref, "Соломія", AT);
+    reopen(db, ref);
+    const person = id(db, "select id from person where given = 'Соломія'");
+    expect(marks(db)).toEqual([{ kind: "person", entity_id: person, checked_at: AT }]);
+  });
+
+  it("is not set by a fix of the text of a segment", () => {
+    const { db } = fixture();
+    const segment = id(
+      db,
+      "select segment_id as id from person where given = 'Тарас' and segment_id is not null",
+    );
+    setSegmentText(db, segment, "Тарасъ Петренко");
+    expect(marks(db)).toEqual([]);
+  });
+
+  it("fixes several parts with their items at once, or none when one is refused", () => {
+    const { db } = fixture();
+    const person = id(db, "select id from person where given = 'Петро'");
+    const ref = { set: "doubt", id: doubtOf(db, "patronymic", "Петро") } as const;
+    const before = db.prepare("select * from person order by id").all();
+    expect(() => {
+      fixPersonNames(
+        db,
+        person,
+        [
+          { part: "given", value: "Петръ" },
+          { part: "patronymic", value: "Тарас…", item: ref },
+        ],
+        AT,
+      );
+    }).toThrow();
+    expect(db.prepare("select * from person order by id").all()).toEqual(before);
+    expect(() => {
+      fixPersonNames(db, person, [{ part: "surname", value: "Петрів", item: ref }], AT);
+    }).toThrow(/can be fixed/);
+    fixPersonNames(
+      db,
+      person,
+      [
+        { part: "given", value: "Петръ" },
+        { part: "patronymic", value: "Тарасовичъ", item: ref },
+      ],
+      AT,
+    );
+    expect(personField(db, person, "given")).toBe("Петръ");
+    expect(personField(db, person, "patronymic")).toBe("Тарасовичъ");
+    expect(db.prepare("select status from doubt where id = ?").get(ref.id)?.status).toBe("fixed");
+    expect(marks(db)).toEqual([{ kind: "person", entity_id: person, checked_at: AT }]);
+  });
+});
+
+describe("setSegmentText", () => {
+  function segmentOf(db: DatabaseSync): number {
+    return id(
+      db,
+      "select segment_id as id from person where given = 'Тарас' and segment_id is not null",
+    );
+  }
+
+  it("changes the text of this segment only", () => {
+    const { db } = fixture();
+    const segment = segmentOf(db);
+    const others = db
+      .prepare("select id, text from segment where id <> ? order by id")
+      .all(segment);
+    const persons = db.prepare("select * from person order by id").all();
+    setSegmentText(db, segment, "  Тарасъ Петренко ");
+    expect(db.prepare("select text from segment where id = ?").get(segment)?.text).toBe(
+      "Тарасъ Петренко",
+    );
+    expect(
+      db.prepare("select id, text from segment where id <> ? order by id").all(segment),
+    ).toEqual(others);
+    expect(db.prepare("select * from person order by id").all()).toEqual(persons);
+  });
+
+  it.each(["", "   "])("refuses the empty text %j and changes nothing", (text) => {
+    const { db } = fixture();
+    const segment = segmentOf(db);
+    const before = db.prepare("select * from segment order by id").all();
+    expect(() => {
+      setSegmentText(db, segment, text);
+    }).toThrow(/empty/);
+    expect(db.prepare("select * from segment order by id").all()).toEqual(before);
+  });
+
+  it("refuses the same text and a segment that is not in the bank", () => {
+    const { db } = fixture();
+    const segment = segmentOf(db);
+    setSegmentText(db, segment, "Тарасъ");
+    expect(() => {
+      setSegmentText(db, segment, "Тарасъ");
+    }).toThrow(/same/);
+    expect(() => {
+      setSegmentText(db, 9999, "Тарасъ");
+    }).toThrow(/no segment/);
   });
 });

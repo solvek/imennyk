@@ -8,6 +8,7 @@ import { REVIEW_STATUSES } from "./enums.ts";
 import { framePixels } from "./markup.ts";
 import { namePart } from "./reading.ts";
 import { readRunErrorRate, writeRunErrorRate, type RunErrorRate } from "./run.ts";
+import { markVerified } from "./verification.ts";
 
 export type ReviewSet = "doubt" | "sample";
 
@@ -20,10 +21,11 @@ export interface ItemRef {
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 export type ReviewTone = "ok" | "error";
 
-const NAME_COLUMNS = ["given", "patronymic", "surname"] as const;
-type NameColumn = (typeof NAME_COLUMNS)[number];
+/** The parts of a name a reviewer can fix by typing a value. */
+export const NAME_COLUMNS = ["given", "patronymic", "surname"] as const;
+export type NameColumn = (typeof NAME_COLUMNS)[number];
 
-function isNameColumn(value: string | null): value is NameColumn {
+export function isNameColumn(value: string | null): value is NameColumn {
   return NAME_COLUMNS.some((column) => column === value);
 }
 
@@ -304,29 +306,115 @@ export function reopen(db: DatabaseSync, ref: ItemRef): void {
   });
 }
 
-/**
- * Sets the name part of an item: the person and every mention of that part in the same run change
- * together, and the item becomes «fixed». A value the reading would refuse changes nothing.
- */
-export function fixName(db: DatabaseSync, ref: ItemRef, value: string, note?: string): void {
+/** A value the reading would accept for a name part, or an error that says why not. */
+function nameValue(value: string): string {
   const parsed = namePart.safeParse(value.trim());
   if (!parsed.success) {
     throw new Error(parsed.error.issues.map((issue) => issue.message).join("; "));
   }
-  const { item, runId } = getItem(db, ref);
+  return parsed.data;
+}
+
+/** One part of the name of a person to set; `item` is the doubt or sample place it answers. */
+export interface NameChange {
+  readonly part: NameColumn;
+  readonly value: string;
+  readonly item?: ItemRef | undefined;
+}
+
+const personRunRow = z.object({ run_id: z.number() });
+
+/**
+ * Sets parts of the name of a person by a reviewer: the person and every mention of that part in
+ * the same run change together; a part that answers an item makes the item «fixed» (the reading of
+ * a sample place is kept); the person is marked «checked by a human» at `at`. One transaction: a
+ * value the reading would refuse, or an item of another person or part, changes nothing.
+ */
+export function fixPersonNames(
+  db: DatabaseSync,
+  personId: number,
+  changes: readonly NameChange[],
+  at: string,
+  note?: string,
+): void {
+  const person = selectRows(db, personRunRow, "select run_id from person where id = ?", [
+    personId,
+  ])[0];
+  if (person === undefined) throw new Error(`no person ${String(personId)}`);
+  const planned = changes.map((change) => {
+    const value = nameValue(change.value);
+    if (change.item === undefined) return { ...change, value, found: undefined };
+    const found = getItem(db, change.item);
+    const column = change.item.set === "sample" ? "surname" : found.item.element;
+    if (!found.item.editable || found.item.personId !== personId || column !== change.part) {
+      throw new Error("only the given name, patronymic and surname can be fixed by a value");
+    }
+    return { ...change, value, found };
+  });
+  inTransaction(db, () => {
+    for (const change of planned) {
+      const runId = change.found?.runId ?? person.run_id;
+      // The snapshot of a sample place has to be taken before the mention changes.
+      if (change.item?.set === "sample" && change.found !== undefined)
+        writeStatus(db, change.item, change.found.item.status, change.found.item.note);
+      db.prepare(`update person set ${change.part} = ? where id = ?`).run(change.value, personId);
+      db.prepare(
+        "update name_mention set text = ? where person_id = ? and kind = ? and run_id = ?",
+      ).run(change.value, personId, change.part, runId);
+      if (change.item !== undefined) writeStatus(db, change.item, "fixed", cleanNote(note));
+    }
+    markVerified(db, "person", personId, at);
+  });
+}
+
+/** Sets one part of the name of a person that has no item to answer; see {@link fixPersonNames}. */
+export function fixPersonName(
+  db: DatabaseSync,
+  personId: number,
+  part: NameColumn,
+  value: string,
+  at: string,
+): void {
+  fixPersonNames(db, personId, [{ part, value }], at);
+}
+
+/**
+ * Sets the name part of an item: the person and every mention of that part in the same run change
+ * together, the item becomes «fixed», and the person is marked «checked by a human» at `at`. A value
+ * the reading would refuse changes nothing.
+ */
+export function fixName(
+  db: DatabaseSync,
+  ref: ItemRef,
+  value: string,
+  at: string,
+  note?: string,
+): void {
+  nameValue(value);
+  const { item } = getItem(db, ref);
   const column = ref.set === "sample" ? "surname" : item.element;
   if (!item.editable || item.personId === null || !isNameColumn(column)) {
     throw new Error("only the given name, patronymic and surname can be fixed by a value");
   }
-  inTransaction(db, () => {
-    // The snapshot of a sample place has to be taken before the mention changes.
-    if (ref.set === "sample") writeStatus(db, ref, item.status, item.note);
-    db.prepare(`update person set ${column} = ? where id = ?`).run(parsed.data, item.personId);
-    db.prepare(
-      "update name_mention set text = ? where person_id = ? and kind = ? and run_id = ?",
-    ).run(parsed.data, item.personId, column, runId);
-    writeStatus(db, ref, "fixed", cleanNote(note));
-  });
+  fixPersonNames(db, item.personId, [{ part: column, value, item: ref }], at, note);
+}
+
+/**
+ * Sets the text of a segment by a reviewer: only this segment changes; persons, events and ties
+ * stay, and nobody is marked «checked by a human». An empty text, or the same text, is refused.
+ */
+export function setSegmentText(db: DatabaseSync, segmentId: number, text: string): void {
+  const value = text.trim();
+  if (value === "") throw new Error("the text of a segment cannot be empty");
+  const row = selectRows(
+    db,
+    z.object({ text: z.string().nullable() }),
+    "select text from segment where id = ?",
+    [segmentId],
+  )[0];
+  if (row === undefined) throw new Error(`no segment ${String(segmentId)}`);
+  if (row.text === value) throw new Error("the text is the same: nothing to change");
+  db.prepare("update segment set text = ? where id = ?").run(value, segmentId);
 }
 
 // ---- Error rate of the sample

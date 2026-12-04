@@ -59,6 +59,8 @@ export interface GortachOptions {
   readonly indexes: IndexStore;
   readonly port: number;
   readonly host: string;
+  /** The time of a reviewer's action (ISO), for the marks «checked by a human»; the clock by default. */
+  readonly now?: () => string;
 }
 
 export interface Gortach {
@@ -71,6 +73,11 @@ const WHOLE_NUMBER = /^\d+$/;
 const TEXT = "text/html; charset=utf-8";
 
 class NotFound extends Error {}
+
+/** The time of an action: the clock given in the options, else the clock of the machine. */
+function clock(options: GortachOptions): string {
+  return options.now === undefined ? new Date().toISOString() : options.now();
+}
 
 function send(res: ServerResponse, status: number, type: string, body: string | Buffer): void {
   res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
@@ -242,7 +249,7 @@ async function handle(
       send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
     } else if (method === "POST") {
       const form = await readForm(req);
-      const back = act(db, caseName, set, rest, form);
+      const back = act(db, caseName, set, rest, form, clock(options));
       redirect(res, back);
     } else {
       throw new NotFound();
@@ -291,6 +298,7 @@ function act(
   set: ReviewSet,
   rest: readonly string[],
   form: URLSearchParams,
+  at: string,
 ): string {
   const filter = filterOf(form, "f_");
   const runs = listRuns(db);
@@ -317,7 +325,7 @@ function act(
     case "fix": {
       const value = (form.get("value") ?? "").trim();
       // Saving the value as it is changes nothing: only a different value is a fix.
-      if (value !== findItem(db, ref, run)?.currentValue) fixName(db, ref, value, note);
+      if (value !== findItem(db, ref, run)?.currentValue) fixName(db, ref, value, at, note);
       break;
     }
     case "reopen":

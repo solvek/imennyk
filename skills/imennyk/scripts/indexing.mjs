@@ -150,6 +150,8 @@ var MAP_KIND_TABLE = {
   layout: "layout",
   segment: "segment"
 };
+var VERIFICATION_KIND_TABLE = { person: "person" };
+var BY_KIND = /* @__PURE__ */ new Set(["ddb_map", "verification"]);
 var nameRow = external_exports.object({ name: external_exports.string() });
 var columnRow = external_exports.object({ name: external_exports.string(), pk: external_exports.number() });
 var foreignKeyRow = external_exports.object({ from: external_exports.string(), table: external_exports.string() });
@@ -194,7 +196,7 @@ function mergeAttached(db) {
   const shared = new Set(SHARED);
   const offset = /* @__PURE__ */ new Map();
   for (const table of tables) {
-    if (shared.has(table) || table === "ddb_map") continue;
+    if (shared.has(table) || BY_KIND.has(table)) continue;
     offset.set(table, scalar(db, `select coalesce(max(id), 0) as n from main.${ident(table)}`));
   }
   const clash = scalar(
@@ -208,7 +210,7 @@ function mergeAttached(db) {
   mergeShared(db, "source", ["repo_id"], added, skipped, repoMap);
   const order = dependencyOrder(
     db,
-    tables.filter((t) => !shared.has(t) && t !== "ddb_map")
+    tables.filter((t) => !shared.has(t) && !BY_KIND.has(t))
   );
   for (const table of order) {
     const columns = columnsOf(db, "main", table);
@@ -251,6 +253,14 @@ function mergeAttached(db) {
     ).run(offset.get(table) ?? 0, kind);
   }
   added.ddb_map = scalar(db, "select count(*) as n from main.ddb_map") - mapBefore;
+  const marksBefore = scalar(db, "select count(*) as n from main.verification");
+  for (const [kind, table] of Object.entries(VERIFICATION_KIND_TABLE)) {
+    db.prepare(
+      `insert into main.verification (kind, entity_id, checked_at)
+       select kind, entity_id + ?, checked_at from src.verification where kind = ?`
+    ).run(offset.get(table) ?? 0, kind);
+  }
+  added.verification = scalar(db, "select count(*) as n from main.verification") - marksBefore;
   const broken = db.prepare("pragma foreign_key_check").all();
   if (broken.length > 0) throw new Error(`merge left ${String(broken.length)} broken references`);
   return { added, skipped };

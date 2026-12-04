@@ -188,5 +188,10 @@ export function fictionalBank(): DatabaseSync {
     line,
     layout,
   );
+  insert(
+    db,
+    "insert into verification (kind, entity_id, checked_at) values ('person', ?, '2026-11-03T09:00:00Z')",
+    ivan,
+  );
   return db;
 }

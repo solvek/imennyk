@@ -84,6 +84,14 @@ function parseGortachArgs(argv) {
 // src/gortach/server.ts
 import { createServer } from "node:http";
 
+// src/indexing/verification.ts
+function markVerified(db, kind, id, at) {
+  db.prepare(
+    `insert into verification (kind, entity_id, checked_at) values (?, ?, ?)
+       on conflict (kind, entity_id) do update set checked_at = excluded.checked_at`
+  ).run(kind, id, at);
+}
+
 // src/indexing/review.ts
 var NAME_COLUMNS = ["given", "patronymic", "surname"];
 function isNameColumn(value) {
@@ -258,24 +266,51 @@ function reopen(db, ref) {
     }
   });
 }
-function fixName(db, ref, value, note) {
+function nameValue(value) {
   const parsed = namePart.safeParse(value.trim());
   if (!parsed.success) {
     throw new Error(parsed.error.issues.map((issue) => issue.message).join("; "));
   }
-  const { item, runId } = getItem(db, ref);
+  return parsed.data;
+}
+var personRunRow = external_exports.object({ run_id: external_exports.number() });
+function fixPersonNames(db, personId, changes, at, note) {
+  const person = selectRows(db, personRunRow, "select run_id from person where id = ?", [
+    personId
+  ])[0];
+  if (person === void 0) throw new Error(`no person ${String(personId)}`);
+  const planned = changes.map((change) => {
+    const value = nameValue(change.value);
+    if (change.item === void 0) return { ...change, value, found: void 0 };
+    const found = getItem(db, change.item);
+    const column = change.item.set === "sample" ? "surname" : found.item.element;
+    if (!found.item.editable || found.item.personId !== personId || column !== change.part) {
+      throw new Error("only the given name, patronymic and surname can be fixed by a value");
+    }
+    return { ...change, value, found };
+  });
+  inTransaction(db, () => {
+    for (const change of planned) {
+      const runId = change.found?.runId ?? person.run_id;
+      if (change.item?.set === "sample" && change.found !== void 0)
+        writeStatus(db, change.item, change.found.item.status, change.found.item.note);
+      db.prepare(`update person set ${change.part} = ? where id = ?`).run(change.value, personId);
+      db.prepare(
+        "update name_mention set text = ? where person_id = ? and kind = ? and run_id = ?"
+      ).run(change.value, personId, change.part, runId);
+      if (change.item !== void 0) writeStatus(db, change.item, "fixed", cleanNote(note));
+    }
+    markVerified(db, "person", personId, at);
+  });
+}
+function fixName(db, ref, value, at, note) {
+  nameValue(value);
+  const { item } = getItem(db, ref);
   const column = ref.set === "sample" ? "surname" : item.element;
   if (!item.editable || item.personId === null || !isNameColumn(column)) {
     throw new Error("only the given name, patronymic and surname can be fixed by a value");
   }
-  inTransaction(db, () => {
-    if (ref.set === "sample") writeStatus(db, ref, item.status, item.note);
-    db.prepare(`update person set ${column} = ? where id = ?`).run(parsed.data, item.personId);
-    db.prepare(
-      "update name_mention set text = ? where person_id = ? and kind = ? and run_id = ?"
-    ).run(parsed.data, item.personId, column, runId);
-    writeStatus(db, ref, "fixed", cleanNote(note));
-  });
+  fixPersonNames(db, item.personId, [{ part: column, value, item: ref }], at, note);
 }
 function errorRate(db, runId) {
   const rows = selectRows(
@@ -2290,6 +2325,9 @@ var WHOLE_NUMBER = /^\d+$/;
 var TEXT = "text/html; charset=utf-8";
 var NotFound = class extends Error {
 };
+function clock(options) {
+  return options.now === void 0 ? (/* @__PURE__ */ new Date()).toISOString() : options.now();
+}
 function send(res, status, type, body) {
   res.writeHead(status, { "content-type": type, "cache-control": "no-store" });
   res.end(body);
@@ -2437,7 +2475,7 @@ async function handle(options, req, res) {
       send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
     } else if (method === "POST") {
       const form = await readForm(req);
-      const back = act(db, caseName, set, rest, form);
+      const back = act(db, caseName, set, rest, form, clock(options));
       redirect(res, back);
     } else {
       throw new NotFound();
@@ -2470,7 +2508,7 @@ function showCase(db, raw, caseName, set, params) {
     }
   });
 }
-function act(db, caseName, set, rest, form) {
+function act(db, caseName, set, rest, form, at) {
   const filter = filterOf(form, "f_");
   const runs = listRuns(db);
   const run = chooseRun(runs, form.get("run"));
@@ -2495,7 +2533,7 @@ function act(db, caseName, set, rest, form) {
     }
     case "fix": {
       const value = (form.get("value") ?? "").trim();
-      if (value !== findItem(db, ref, run)?.currentValue) fixName(db, ref, value, note);
+      if (value !== findItem(db, ref, run)?.currentValue) fixName(db, ref, value, at, note);
       break;
     }
     case "reopen":

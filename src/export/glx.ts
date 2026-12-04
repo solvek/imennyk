@@ -90,6 +90,11 @@ export const BANK_COVERAGE: Readonly<Record<string, Coverage>> = {
       "citation with the text, media with a rectangle (pixels); the polygon, the order and the tree go to the notes",
   },
   source: { status: "exported", where: "sources" },
+  verification: {
+    status: "lost",
+    where:
+      "the marks «checked by a human» of Gortach stay in the bank: they are not data of the case",
+  },
   tie: {
     status: "exported",
     where:

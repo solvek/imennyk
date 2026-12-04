@@ -57,6 +57,15 @@ describe("exportGlx", () => {
     expect(a.size).toBeGreaterThan(30);
   });
 
+  it("is the same for a person checked by a human and for one not checked", () => {
+    const checked = fictionalBank();
+    expect(checked.prepare("select count(*) as n from verification").get()).toEqual({ n: 1 });
+    const unchecked = fictionalBank();
+    unchecked.exec("delete from verification");
+    expect([...exportGlx(checked)]).toEqual([...exportGlx(unchecked)]);
+    expect(exportGlxReport(checked)).toEqual(exportGlxReport(unchecked));
+  });
+
   it("leaves no reference that leads nowhere", () => {
     const files = exportGlx(fictionalBank());
     const known = ids(files);

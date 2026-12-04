@@ -1,6 +1,6 @@
 // Builds the submission package from a bank: a clean snapshot (`VACUUM INTO`), the local check,
 // the manifest and the archive. The bank itself is opened read-only and never changed: a bank of
-// an older version stays that version. Where the snapshot lives is given by the caller.
+// an older version stays that version. The snapshot leaves out the marks «checked by a human». Where the snapshot lives is given by the caller.
 import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -75,6 +75,14 @@ function snapshot(bankPath: string, scratchDir: string): { bytes: Uint8Array; fi
   const copy = new DatabaseSync(file);
   try {
     copy.exec("pragma journal_mode = delete");
+    // The marks «checked by a human» (bank v20) stay in the bank: Predok gets the case without them.
+    const marks = copy
+      .prepare("select 1 from sqlite_master where type = 'table' and name = 'verification'")
+      .get();
+    if (marks !== undefined) {
+      copy.exec("delete from verification");
+      copy.exec("vacuum");
+    }
   } finally {
     copy.close();
   }

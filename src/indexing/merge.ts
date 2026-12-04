@@ -1,6 +1,6 @@
 // Merges one bank into another: one archival case is one bank, so parishes read into
 // separate banks are put together afterwards. Ids of the source are shifted past those of the
-// target; every reference (foreign keys, `ddb_map`, sample ranks) shifts with them.
+// target; every reference (foreign keys, `ddb_map`, `verification`, sample ranks) shifts with them.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inTransaction, selectRows } from "./db.ts";
@@ -24,6 +24,12 @@ const MAP_KIND_TABLE: Readonly<Record<string, string>> = {
   layout: "layout",
   segment: "segment",
 };
+
+/** `verification.kind` → the table whose ids it holds. */
+const VERIFICATION_KIND_TABLE: Readonly<Record<string, string>> = { person: "person" };
+
+/** Tables that point at entities by a kind and a local id instead of a foreign key. */
+const BY_KIND = new Set(["ddb_map", "verification"]);
 
 const nameRow = z.object({ name: z.string() });
 const columnRow = z.object({ name: z.string(), pk: z.number() });
@@ -81,7 +87,7 @@ function mergeAttached(db: DatabaseSync): MergeResult {
   const shared = new Set<string>(SHARED);
   const offset = new Map<string, number>();
   for (const table of tables) {
-    if (shared.has(table) || table === "ddb_map") continue;
+    if (shared.has(table) || BY_KIND.has(table)) continue;
     offset.set(table, scalar(db, `select coalesce(max(id), 0) as n from main.${ident(table)}`));
   }
 
@@ -101,7 +107,7 @@ function mergeAttached(db: DatabaseSync): MergeResult {
   // Tables in dependency order: parents first.
   const order = dependencyOrder(
     db,
-    tables.filter((t) => !shared.has(t) && t !== "ddb_map"),
+    tables.filter((t) => !shared.has(t) && !BY_KIND.has(t)),
   );
   for (const table of order) {
     const columns = columnsOf(db, "main", table);
@@ -146,6 +152,16 @@ function mergeAttached(db: DatabaseSync): MergeResult {
     ).run(offset.get(table) ?? 0, kind);
   }
   added.ddb_map = scalar(db, "select count(*) as n from main.ddb_map") - mapBefore;
+
+  // verification: the marks of «checked by a human» shift with the entities they name.
+  const marksBefore = scalar(db, "select count(*) as n from main.verification");
+  for (const [kind, table] of Object.entries(VERIFICATION_KIND_TABLE)) {
+    db.prepare(
+      `insert into main.verification (kind, entity_id, checked_at)
+       select kind, entity_id + ?, checked_at from src.verification where kind = ?`,
+    ).run(offset.get(table) ?? 0, kind);
+  }
+  added.verification = scalar(db, "select count(*) as n from main.verification") - marksBefore;
 
   const broken = db.prepare("pragma foreign_key_check").all();
   if (broken.length > 0) throw new Error(`merge left ${String(broken.length)} broken references`);
