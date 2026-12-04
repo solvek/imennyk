@@ -389,7 +389,7 @@ import { parseArgs } from "node:util";
 // package.json
 var package_default = {
   name: "imennyk",
-  version: "0.3.0",
+  version: "0.4.0",
   private: true,
   description: "Indexing of people in archival documents: scans in, a bank (a local SQLite database of persons, events and ties) out",
   license: "Apache-2.0",

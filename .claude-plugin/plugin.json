@@ -1,6 +1,6 @@
 {
   "name": "imennyk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Index people in archival documents: scans in, a bank (a local SQLite database of persons, events and ties) out",
   "author": { "name": "solvek" },
   "homepage": "https://github.com/solvek/imennyk",
