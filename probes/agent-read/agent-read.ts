@@ -732,11 +732,12 @@ function predecessorsAccepted(scan: string): boolean {
 }
 
 /** A placeholder of every scan read in this run before this one and not yet accepted: one
- *  household per page, with or without the spouse as the draft's first `cont` needs. */
+ *  household per page, with or without the spouse as the draft's first `cont` needs. It names a
+ *  place of its own, so a draft's `place -` has something to continue even when the chain has none. */
 function placeholder(scan: string, withSpouse: boolean): string {
   const rows = (page: string, y: number, spouse: boolean): string[] => [
     `page ${page}`,
-    "place -",
+    "place Пробное",
     "section -",
     `${String(y)};H;m;Иванъ;;Пробный;40`,
     "= Пробный Иванъ",
@@ -759,7 +760,13 @@ function tryWithPlaceholders(run: string, scan: string, text: string): { ok: tru
       if (stateOf.get(other)?.status === "accepted") continue;
       const file = path.join(workDir, `placeholder-${other}.txt`);
       fs.writeFileSync(file, placeholder(other, withSpouse));
-      compactInto(tryDir, run, file);
+      try {
+        compactInto(tryDir, run, file);
+      } catch (error) {
+        // A placeholder that does not fit the chain says nothing of the draft: leave it to the check in order.
+        console.log(`  ${scan}: placeholder of ${other} not accepted (${errorText(error)}), the draft waits unchecked`);
+        return { ok: true };
+      }
     }
     const file = path.join(workDir, `draft-${scan}.txt`);
     fs.writeFileSync(file, text);
