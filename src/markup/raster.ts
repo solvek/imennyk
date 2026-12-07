@@ -144,6 +144,148 @@ export function luma(rgb: Uint8Array, width: number, height: number): Uint8Array
   return out;
 }
 
+// --- Contrast equalization -------------------------------------------------------------------
+// Not a step of Kraken: Imennyk equalizes the input so that pale ink reaches the network. Contrast
+// limited adaptive histogram equalization after Zuiderveld (Graphics Gems IV, 1994): a mapping per
+// tile from its clipped histogram, blended bilinearly between the four nearest tile centres.
+
+/** Tiles along one side: their bounds and centres, and for each pixel its two tiles and weight. */
+interface TileAxis {
+  readonly count: number;
+  readonly start: Int32Array;
+  readonly end: Int32Array;
+  /** The tile at or before the pixel's position among the centres. */
+  readonly lo: Int32Array;
+  /** The tile after it (the same one at the edges). */
+  readonly hi: Int32Array;
+  /** Weight of `hi`, 0–1. */
+  readonly weight: Float64Array;
+}
+
+function tileAxis(size: number, tile: number): TileAxis {
+  const count = Math.max(1, Math.round(size / tile));
+  const start = new Int32Array(count);
+  const end = new Int32Array(count);
+  const centre = new Float64Array(count);
+  for (let t = 0; t < count; t++) {
+    start[t] = Math.floor((t * size) / count);
+    end[t] = Math.floor(((t + 1) * size) / count);
+    centre[t] = ((start[t] ?? 0) + (end[t] ?? 0)) / 2;
+  }
+  const lo = new Int32Array(size);
+  const hi = new Int32Array(size);
+  const weight = new Float64Array(size);
+  let t = 0;
+  for (let p = 0; p < size; p++) {
+    const pos = p + 0.5;
+    while (t + 1 < count && (centre[t + 1] ?? 0) <= pos) t++;
+    const c0 = centre[t] ?? 0;
+    const c1 = centre[t + 1];
+    if (pos <= c0 || c1 === undefined) {
+      lo[p] = t;
+      hi[p] = t;
+      weight[p] = 0;
+    } else {
+      lo[p] = t;
+      hi[p] = t + 1;
+      weight[p] = (pos - c0) / (c1 - c0);
+    }
+  }
+  return { count, start, end, lo, hi, weight };
+}
+
+const BINS = 256;
+
+/**
+ * The mapping 0–255 of one tile of one channel: its histogram clipped at `slope` times the mean
+ * bin, the excess given back to all bins evenly (exactly, not in whole pixels, so that tiles of
+ * the same content but another size map alike), then summed up.
+ */
+function tileMapping(hist: Int32Array, pixels: number, slope: number, out: Uint8Array): void {
+  const limit = (slope * pixels) / BINS;
+  let excess = 0;
+  for (let v = 0; v < BINS; v++) excess += Math.max(0, (hist[v] ?? 0) - limit);
+  const each = excess / BINS;
+  let sum = 0;
+  for (let v = 0; v < BINS; v++) {
+    sum += Math.min(hist[v] ?? 0, limit) + each;
+    out[v] = Math.min(255, Math.round((255 * sum) / pixels));
+  }
+}
+
+/**
+ * Contrast limited adaptive histogram equalization of an 8-bit image with interleaved channels,
+ * each channel on its own. `tile` is the side of a tile in pixels (the image is split into
+ * `round(size / tile)` tiles along each side); `slope` limits a histogram bin to `slope` times
+ * the mean bin of a tile. Integer histograms and one rounding per pixel: the same bytes everywhere.
+ */
+export function clahe(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  channels: number,
+  options: { readonly tile: number; readonly slope: number },
+): Uint8Array {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
+    throw new Error("the image needs a whole positive width and height");
+  if (!Number.isInteger(channels) || channels < 1 || data.length !== width * height * channels)
+    throw new Error(
+      `a ${String(width)}×${String(height)} image of ${String(channels)} channels needs ${String(width * height * channels)} bytes`,
+    );
+  if (!Number.isInteger(options.tile) || options.tile < 1)
+    throw new Error("the tile is a whole number of pixels, 1 or more");
+  if (!Number.isFinite(options.slope) || options.slope < 1)
+    throw new Error("the slope is a number of 1 or more");
+  const xs = tileAxis(width, options.tile);
+  const ys = tileAxis(height, options.tile);
+  const out = new Uint8Array(data.length);
+  const maps = new Uint8Array(xs.count * ys.count * BINS);
+  const hist = new Int32Array(BINS);
+  for (let c = 0; c < channels; c++) {
+    for (let ty = 0; ty < ys.count; ty++) {
+      const y0 = ys.start[ty] ?? 0;
+      const y1 = ys.end[ty] ?? 0;
+      for (let tx = 0; tx < xs.count; tx++) {
+        const x0 = xs.start[tx] ?? 0;
+        const x1 = xs.end[tx] ?? 0;
+        hist.fill(0);
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) {
+            const v = data[(y * width + x) * channels + c] ?? 0;
+            hist[v] = (hist[v] ?? 0) + 1;
+          }
+        const offset = (ty * xs.count + tx) * BINS;
+        tileMapping(
+          hist,
+          (x1 - x0) * (y1 - y0),
+          options.slope,
+          maps.subarray(offset, offset + BINS),
+        );
+      }
+    }
+    for (let y = 0; y < height; y++) {
+      const rowLo = (ys.lo[y] ?? 0) * xs.count;
+      const rowHi = (ys.hi[y] ?? 0) * xs.count;
+      const wy = ys.weight[y] ?? 0;
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * channels + c;
+        const v = data[i] ?? 0;
+        const lo = xs.lo[x] ?? 0;
+        const hi = xs.hi[x] ?? 0;
+        const wx = xs.weight[x] ?? 0;
+        const a = maps[(rowLo + lo) * BINS + v] ?? 0;
+        const b = maps[(rowLo + hi) * BINS + v] ?? 0;
+        const d = maps[(rowHi + lo) * BINS + v] ?? 0;
+        const e = maps[(rowHi + hi) * BINS + v] ?? 0;
+        const top = a + (b - a) * wx;
+        const bottom = d + (e - d) * wx;
+        out[i] = Math.round(top + (bottom - top) * wy);
+      }
+    }
+  }
+  return out;
+}
+
 // --- scipy.ndimage ---------------------------------------------------------------------------
 
 /** How a filter sees beyond the edge: zeros, or the edge mirrored (`d c b a | a b c d`). */

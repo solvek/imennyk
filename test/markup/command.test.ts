@@ -64,9 +64,12 @@ function harness(
       stdout: (t) => (out += t),
       stderr: (t) => (err += t),
       now: () => AT,
-      openSegmenter: () =>
+      openSegmenter: (_model, _runtime, options) =>
         Promise.resolve({
-          segmenter: createBllaSegmenter(fakeNet(calls), FINGERPRINT, { inputHeight: 300 }),
+          segmenter: createBllaSegmenter(fakeNet(calls), FINGERPRINT, {
+            inputHeight: 300,
+            ...options,
+          }),
           close: () => Promise.resolve(),
         }),
       openCodec: sharpCodec,
@@ -137,7 +140,7 @@ describe("markup command", () => {
       )[0]?.md5;
       db.close();
       expect(layout).toEqual([
-        { origin: "model", tool: "imennyk-blla 1.0 sha256:c0ffee00c0ff h300", created_at: AT },
+        { origin: "model", tool: "imennyk-blla 1.1 sha256:c0ffee00c0ff h300", created_at: AT },
       ]);
       expect(md5).toBe(createHash("md5").update(png).digest("hex"));
 
@@ -149,6 +152,31 @@ describe("markup command", () => {
       expect(calls.count).toBe(1);
     },
   );
+
+  it("marks up without equalization under its own tool name", SLOW, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "imennyk-markup-"));
+    await caseFolder(dir);
+    const { run } = harness(dir);
+    expect((await run("run", ".", "p1")).out).toBe("p1: layout v1, 3 lines\n");
+    const off = await run("run", ".", "p1", "--no-equalize");
+    expect(off.err).toBe("");
+    expect(off.out).toBe("p1: layout v2, 3 lines\n");
+    expect((await run("run", ".", "p1", "--no-equalize")).out).toBe(
+      "p1: skipped, already marked up by this tool (layout v2)\n",
+    );
+    const db = openCaseDb(join(dir, "bank.sqlite"));
+    const tools = selectRows(
+      db,
+      z.object({ version: z.number(), tool: z.string() }),
+      "select version, tool from layout order by version",
+    );
+    db.close();
+    expect(tools).toEqual([
+      { version: 1, tool: "imennyk-blla 1.1 sha256:c0ffee00c0ff h300" },
+      { version: 2, tool: "imennyk-blla 1.1 sha256:c0ffee00c0ff h300 noeq" },
+    ]);
+    expect((await run("run", "--help")).out).toMatch(/--no-equalize/u);
+  });
 
   it("works with the key of a case of the workspace", SLOW, async () => {
     const root = mkdtempSync(join(tmpdir(), "imennyk-markup-ws-"));

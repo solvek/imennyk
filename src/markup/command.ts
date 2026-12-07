@@ -28,12 +28,15 @@ const HELP: Record<string, string> = {
 
   <case> is a case folder or the key of a case of the workspace. Every command takes --help
   and --json. Exit codes: 0 done, 1 error, 2 wrong arguments.`,
-  run: `usage: markup run <case> [scan…] [--model FILE] [--runtime DIR] [--workspace DIR] [--json]
+  run: `usage: markup run <case> [scan…] [--model FILE] [--runtime DIR] [--no-equalize]
+                  [--workspace DIR] [--json]
   Finds the text lines of every scan of the bank (or of the scans named) whose file is among the
   raw files of the case (<scan name>.jpg, .jpeg, .png or .webp), and writes them into the bank as
   a new layout with origin 'model'; fills in the md5 of the scan. A scan already marked up by the
-  same tool (same implementation, same weights) is skipped; a scan whose file is not the size or
-  the md5 the bank has is refused.
+  same tool (same implementation, same weights, same equalization) is skipped; a scan whose file
+  is not the size or the md5 the bank has is refused.
+  The contrast of a scan is equalized (CLAHE) before the network, so that pale ink is found;
+  --no-equalize switches it off, and the tool's name then ends in "noeq".
   The model is --model, then $IMENNYK_BLLA_MODEL, then the blla.onnx that comes with the skill
   (skills/imennyk/assets/blla.onnx; see docs/markup.md).
   onnxruntime-node and sharp come from node_modules, or else from the runtime folder: --runtime,
@@ -60,7 +63,11 @@ export interface MarkupIo extends Place {
   readonly stderr: (text: string) => void;
   /** The current time, ISO 8601 in UTC (written as `layout.created_at`). */
   readonly now: () => string;
-  readonly openSegmenter: (modelPath: string, runtimeDir: string) => Promise<OpenedSegmenter>;
+  readonly openSegmenter: (
+    modelPath: string,
+    runtimeDir: string,
+    options: { readonly equalize: boolean },
+  ) => Promise<OpenedSegmenter>;
   readonly openCodec: (runtimeDir: string) => Promise<ImageCodec>;
   /** The model that comes with the skill, used when neither --model nor the environment names one. */
   readonly bundledModel: string;
@@ -131,6 +138,7 @@ interface Values {
   readonly model: string | undefined;
   readonly runtime: string | undefined;
   readonly workspace: string | undefined;
+  readonly equalize: boolean;
 }
 
 function openCase(arg: string, values: Values, io: MarkupIo): { bank: string; raw: RawStore } {
@@ -153,7 +161,10 @@ async function openTools(values: Values, io: MarkupIo): Promise<Tools> {
     );
   const runtime = runtimeDir(values.runtime, io);
   const codec = await io.openCodec(runtime);
-  return { codec, segmenter: await io.openSegmenter(model, runtime) };
+  return {
+    codec,
+    segmenter: await io.openSegmenter(model, runtime, { equalize: values.equalize }),
+  };
 }
 
 /** Marks up one scan; an error of this scan becomes its outcome, a missing runtime stops everything. */
@@ -305,6 +316,7 @@ async function main(argv: readonly string[], io: MarkupIo): Promise<number> {
         model: { type: "string" },
         runtime: { type: "string" },
         workspace: { type: "string" },
+        "no-equalize": { type: "boolean" },
       },
     });
   } catch (error) {
@@ -329,6 +341,7 @@ async function main(argv: readonly string[], io: MarkupIo): Promise<number> {
     model: v.model,
     runtime: v.runtime,
     workspace: v.workspace,
+    equalize: v["no-equalize"] !== true,
   };
   if (command === "run") {
     const [caseArg, ...scans] = args;

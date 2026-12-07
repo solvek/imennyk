@@ -175,12 +175,13 @@ export function md5Hex(bytes: Uint8Array): string {
   return createHash("md5").update(bytes).digest("hex");
 }
 
-/** The blla segmenter on the model file at `modelPath`. */
+/** The blla segmenter on the model file at `modelPath`; `equalize` as in `createBllaSegmenter`. */
 export async function openBllaSegmenter(
   modelPath: string,
   runtimeDir: string,
+  options: { readonly equalize?: boolean } = {},
 ): Promise<{ readonly segmenter: Segmenter; readonly close: () => Promise<void> }> {
   const bytes = new Uint8Array(readFileSync(modelPath));
   const { run, close } = await onnxRunner(bytes, runtimeDir);
-  return { segmenter: createBllaSegmenter(run, sha256Hex(bytes)), close };
+  return { segmenter: createBllaSegmenter(run, sha256Hex(bytes), options), close };
 }

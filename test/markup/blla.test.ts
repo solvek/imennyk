@@ -1,9 +1,10 @@
 // The blla segmenter on a fictional page with a stand-in network: lines in reading order, polygons
-// around their text, the same segments on every run, the weights in the tool's name.
+// around their text, the same segments on every run, the weights in the tool's name, pale ink
+// found once the contrast is equalized.
 import { describe, expect, it } from "vitest";
 import { bllaTool, createBllaSegmenter } from "../../src/markup/blla.ts";
 import { partialOrder, topsort } from "../../src/markup/kraken/order.ts";
-import { FINGERPRINT, PAGE_LINES, fakeNet, fakePage } from "./fixtures.ts";
+import { FINGERPRINT, PAGE_LINES, fakeNet, fakePage, palePage } from "./fixtures.ts";
 
 const H = 300;
 /** Several segmenter runs per test; the machine may be busy with other test runs. */
@@ -52,11 +53,56 @@ describe("blla segmenter", () => {
     expect(JSON.stringify(b)).toBe(JSON.stringify(a));
   });
 
-  it("names the implementation and the weights in the tool", () => {
-    expect(bllaTool(FINGERPRINT)).toBe("imennyk-blla 1.0 sha256:c0ffee00c0ff");
+  it("names the implementation, the weights and the switched-off equalization in the tool", () => {
+    expect(bllaTool(FINGERPRINT)).toBe("imennyk-blla 1.1 sha256:c0ffee00c0ff");
     expect(bllaTool("ab".repeat(32))).not.toBe(bllaTool(FINGERPRINT));
-    expect(bllaTool(FINGERPRINT, 400)).toBe("imennyk-blla 1.0 sha256:c0ffee00c0ff h400");
+    expect(bllaTool(FINGERPRINT, { inputHeight: 400 })).toBe(
+      "imennyk-blla 1.1 sha256:c0ffee00c0ff h400",
+    );
+    expect(bllaTool(FINGERPRINT, { equalize: false })).toBe(
+      "imennyk-blla 1.1 sha256:c0ffee00c0ff noeq",
+    );
+    expect(bllaTool(FINGERPRINT, { inputHeight: 400, equalize: false })).toBe(
+      "imennyk-blla 1.1 sha256:c0ffee00c0ff h400 noeq",
+    );
+    expect(createBllaSegmenter(fakeNet(), FINGERPRINT, { equalize: false }).tool).toBe(
+      "imennyk-blla 1.1 sha256:c0ffee00c0ff noeq",
+    );
     expect(() => bllaTool("not hex")).toThrow(/sha256/);
+  });
+
+  it("finds the lines of pale ink only with the contrast equalized", SLOW, async () => {
+    const on = await createBllaSegmenter(fakeNet(), FINGERPRINT, { inputHeight: H }).segment(
+      palePage(),
+    );
+    const off = await createBllaSegmenter(fakeNet(), FINGERPRINT, {
+      inputHeight: H,
+      equalize: false,
+    }).segment(palePage());
+    expect(on.segments.map((s) => [s.kind, s.ord])).toEqual([
+      ["line", 1],
+      ["line", 2],
+      ["line", 3],
+    ]);
+    expect(off.segments.length).toBeLessThan(3);
+  });
+
+  it("finds the same lines of dark ink with and without equalization", SLOW, async () => {
+    const off = await createBllaSegmenter(fakeNet(), FINGERPRINT, {
+      inputHeight: H,
+      equalize: false,
+    }).segment(fakePage());
+    const on = await first;
+    // Each segment around the same line of the page, in the same order.
+    const lines = (r: typeof on): number[] =>
+      r.segments.map((s) => {
+        const ys = s.polygon.map((p) => p.y * 800);
+        const mid = (Math.min(...ys) + Math.max(...ys)) / 2;
+        return PAGE_LINES.findIndex((l) => mid > l.y0 - 50 && mid < l.y1 + 50);
+      });
+    expect(lines(on)).toEqual([0, 1, 2]);
+    expect(lines(off)).toEqual([0, 1, 2]);
+    expect(on.segments).toHaveLength(3);
   });
 
   it("finds nothing on an empty page", SLOW, async () => {

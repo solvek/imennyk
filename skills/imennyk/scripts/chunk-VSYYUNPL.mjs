@@ -123,6 +123,109 @@ function luma(rgb, width, height) {
   }
   return out;
 }
+function tileAxis(size, tile) {
+  const count = Math.max(1, Math.round(size / tile));
+  const start = new Int32Array(count);
+  const end = new Int32Array(count);
+  const centre = new Float64Array(count);
+  for (let t2 = 0; t2 < count; t2++) {
+    start[t2] = Math.floor(t2 * size / count);
+    end[t2] = Math.floor((t2 + 1) * size / count);
+    centre[t2] = ((start[t2] ?? 0) + (end[t2] ?? 0)) / 2;
+  }
+  const lo = new Int32Array(size);
+  const hi = new Int32Array(size);
+  const weight = new Float64Array(size);
+  let t = 0;
+  for (let p = 0; p < size; p++) {
+    const pos = p + 0.5;
+    while (t + 1 < count && (centre[t + 1] ?? 0) <= pos) t++;
+    const c0 = centre[t] ?? 0;
+    const c1 = centre[t + 1];
+    if (pos <= c0 || c1 === void 0) {
+      lo[p] = t;
+      hi[p] = t;
+      weight[p] = 0;
+    } else {
+      lo[p] = t;
+      hi[p] = t + 1;
+      weight[p] = (pos - c0) / (c1 - c0);
+    }
+  }
+  return { count, start, end, lo, hi, weight };
+}
+var BINS = 256;
+function tileMapping(hist, pixels, slope, out) {
+  const limit = slope * pixels / BINS;
+  let excess = 0;
+  for (let v = 0; v < BINS; v++) excess += Math.max(0, (hist[v] ?? 0) - limit);
+  const each = excess / BINS;
+  let sum = 0;
+  for (let v = 0; v < BINS; v++) {
+    sum += Math.min(hist[v] ?? 0, limit) + each;
+    out[v] = Math.min(255, Math.round(255 * sum / pixels));
+  }
+}
+function clahe(data, width, height, channels, options) {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
+    throw new Error("the image needs a whole positive width and height");
+  if (!Number.isInteger(channels) || channels < 1 || data.length !== width * height * channels)
+    throw new Error(
+      `a ${String(width)}\xD7${String(height)} image of ${String(channels)} channels needs ${String(width * height * channels)} bytes`
+    );
+  if (!Number.isInteger(options.tile) || options.tile < 1)
+    throw new Error("the tile is a whole number of pixels, 1 or more");
+  if (!Number.isFinite(options.slope) || options.slope < 1)
+    throw new Error("the slope is a number of 1 or more");
+  const xs = tileAxis(width, options.tile);
+  const ys = tileAxis(height, options.tile);
+  const out = new Uint8Array(data.length);
+  const maps = new Uint8Array(xs.count * ys.count * BINS);
+  const hist = new Int32Array(BINS);
+  for (let c = 0; c < channels; c++) {
+    for (let ty = 0; ty < ys.count; ty++) {
+      const y0 = ys.start[ty] ?? 0;
+      const y1 = ys.end[ty] ?? 0;
+      for (let tx = 0; tx < xs.count; tx++) {
+        const x0 = xs.start[tx] ?? 0;
+        const x1 = xs.end[tx] ?? 0;
+        hist.fill(0);
+        for (let y = y0; y < y1; y++)
+          for (let x = x0; x < x1; x++) {
+            const v = data[(y * width + x) * channels + c] ?? 0;
+            hist[v] = (hist[v] ?? 0) + 1;
+          }
+        const offset = (ty * xs.count + tx) * BINS;
+        tileMapping(
+          hist,
+          (x1 - x0) * (y1 - y0),
+          options.slope,
+          maps.subarray(offset, offset + BINS)
+        );
+      }
+    }
+    for (let y = 0; y < height; y++) {
+      const rowLo = (ys.lo[y] ?? 0) * xs.count;
+      const rowHi = (ys.hi[y] ?? 0) * xs.count;
+      const wy = ys.weight[y] ?? 0;
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * channels + c;
+        const v = data[i] ?? 0;
+        const lo = xs.lo[x] ?? 0;
+        const hi = xs.hi[x] ?? 0;
+        const wx = xs.weight[x] ?? 0;
+        const a = maps[(rowLo + lo) * BINS + v] ?? 0;
+        const b = maps[(rowLo + hi) * BINS + v] ?? 0;
+        const d = maps[(rowHi + lo) * BINS + v] ?? 0;
+        const e = maps[(rowHi + hi) * BINS + v] ?? 0;
+        const top = a + (b - a) * wx;
+        const bottom = d + (e - d) * wx;
+        out[i] = Math.round(top + (bottom - top) * wy);
+      }
+    }
+  }
+  return out;
+}
 function reflectIndex(i, n) {
   if (n === 1) return 0;
   const period = 2 * n;
@@ -959,21 +1062,27 @@ function finalize(raw) {
 }
 
 // src/markup/blla.ts
-var BLLA_IMPLEMENTATION = "1.0";
+var BLLA_IMPLEMENTATION = "1.1";
 var BLLA_INPUT_HEIGHT = 1800;
+var EQUALIZE_SLOPE = 3;
+function equalizeTile(inputHeight) {
+  return Math.max(8, Math.round(inputHeight / 72));
+}
 var START = 0;
 var END = 1;
 var BASELINE = 2;
 var REGION = 3;
-function bllaTool(modelFingerprint, inputHeight = BLLA_INPUT_HEIGHT) {
+function bllaTool(modelFingerprint, options = {}) {
+  const inputHeight = options.inputHeight ?? BLLA_INPUT_HEIGHT;
   if (!/^[0-9a-f]{12,64}$/u.test(modelFingerprint))
     throw new Error(
       "the model fingerprint is the hex sha256 of the weights (12 characters or more)"
     );
   const height = inputHeight === BLLA_INPUT_HEIGHT ? "" : ` h${String(inputHeight)}`;
-  return `imennyk-blla ${BLLA_IMPLEMENTATION} sha256:${modelFingerprint.slice(0, 12)}${height}`;
+  const equalize = options.equalize === false ? " noeq" : "";
+  return `imennyk-blla ${BLLA_IMPLEMENTATION} sha256:${modelFingerprint.slice(0, 12)}${height}${equalize}`;
 }
-function prepare(image, outHeight) {
+function prepare(image, outHeight, equalize) {
   const { width, height, channels, data } = image;
   if (width < 1 || height < 1 || data.length !== width * height * channels)
     throw new Error(
@@ -991,8 +1100,12 @@ function prepare(image, outHeight) {
   }
   const outWidth = Math.trunc(width * outHeight / height);
   if (outWidth < 1) throw new Error("the image is too narrow for its height");
+  const resized = resizeLanczos(rgb, width, height, 3, outWidth, outHeight);
   return {
-    rgb: resizeLanczos(rgb, width, height, 3, outWidth, outHeight),
+    rgb: equalize ? clahe(resized, outWidth, outHeight, 3, {
+      tile: equalizeTile(outHeight),
+      slope: EQUALIZE_SLOPE
+    }) : resized,
     width: outWidth,
     height: outHeight
   };
@@ -1023,13 +1136,14 @@ function heatmap(out, channel, width, height) {
 }
 function createBllaSegmenter(run, modelFingerprint, options = {}) {
   const inputHeight = options.inputHeight ?? BLLA_INPUT_HEIGHT;
+  const equalize = options.equalize ?? true;
   if (!Number.isInteger(inputHeight) || inputHeight < 16)
     throw new Error("the input height is a whole number of 16 or more");
-  const tool = bllaTool(modelFingerprint, inputHeight);
+  const tool = bllaTool(modelFingerprint, options);
   return {
     tool,
     async segment(image) {
-      const p = prepare(image, inputHeight);
+      const p = prepare(image, inputHeight, equalize);
       const out = await run(tensorOf(p), p.height, p.width);
       if (out.channels < 4 || out.width < 1 || out.height < 1 || out.data.length < out.channels * out.width * out.height)
         throw new Error(
@@ -1184,10 +1298,10 @@ function sha256Hex(bytes) {
 function md5Hex(bytes) {
   return createHash("md5").update(bytes).digest("hex");
 }
-async function openBllaSegmenter(modelPath2, runtimeDir2) {
+async function openBllaSegmenter(modelPath2, runtimeDir2, options = {}) {
   const bytes = new Uint8Array(readFileSync(modelPath2));
   const { run, close } = await onnxRunner(bytes, runtimeDir2);
-  return { segmenter: createBllaSegmenter(run, sha256Hex(bytes)), close };
+  return { segmenter: createBllaSegmenter(run, sha256Hex(bytes), options), close };
 }
 
 // src/markup/command.ts
@@ -1328,12 +1442,15 @@ var HELP = {
 
   <case> is a case folder or the key of a case of the workspace. Every command takes --help
   and --json. Exit codes: 0 done, 1 error, 2 wrong arguments.`,
-  run: `usage: markup run <case> [scan\u2026] [--model FILE] [--runtime DIR] [--workspace DIR] [--json]
+  run: `usage: markup run <case> [scan\u2026] [--model FILE] [--runtime DIR] [--no-equalize]
+                  [--workspace DIR] [--json]
   Finds the text lines of every scan of the bank (or of the scans named) whose file is among the
   raw files of the case (<scan name>.jpg, .jpeg, .png or .webp), and writes them into the bank as
   a new layout with origin 'model'; fills in the md5 of the scan. A scan already marked up by the
-  same tool (same implementation, same weights) is skipped; a scan whose file is not the size or
-  the md5 the bank has is refused.
+  same tool (same implementation, same weights, same equalization) is skipped; a scan whose file
+  is not the size or the md5 the bank has is refused.
+  The contrast of a scan is equalized (CLAHE) before the network, so that pale ink is found;
+  --no-equalize switches it off, and the tool's name then ends in "noeq".
   The model is --model, then $IMENNYK_BLLA_MODEL, then the blla.onnx that comes with the skill
   (skills/imennyk/assets/blla.onnx; see docs/markup.md).
   onnxruntime-node and sharp come from node_modules, or else from the runtime folder: --runtime,
@@ -1394,7 +1511,10 @@ async function openTools(values, io) {
     );
   const runtime = runtimeDir(values.runtime, io);
   const codec = await io.openCodec(runtime);
-  return { codec, segmenter: await io.openSegmenter(model, runtime) };
+  return {
+    codec,
+    segmenter: await io.openSegmenter(model, runtime, { equalize: values.equalize })
+  };
 }
 async function markScan(db, scan, bytes, tools, io) {
   const { segmenter } = tools.segmenter;
@@ -1517,7 +1637,8 @@ async function main(argv, io) {
         json: { type: "boolean" },
         model: { type: "string" },
         runtime: { type: "string" },
-        workspace: { type: "string" }
+        workspace: { type: "string" },
+        "no-equalize": { type: "boolean" }
       }
     });
   } catch (error) {
@@ -1543,7 +1664,8 @@ async function main(argv, io) {
     json: v.json === true,
     model: v.model,
     runtime: v.runtime,
-    workspace: v.workspace
+    workspace: v.workspace,
+    equalize: v["no-equalize"] !== true
   };
   if (command === "run") {
     const [caseArg2, ...scans] = args;

@@ -40,7 +40,7 @@ describe("onnxRunner", () => {
       const a = await seg.segment(fakePage());
       const b = await seg.segment(fakePage());
       expect(JSON.stringify(b)).toBe(JSON.stringify(a));
-      expect(a.tool).toMatch(/^imennyk-blla 1\.0 sha256:[0-9a-f]{12} h64$/u);
+      expect(a.tool).toMatch(/^imennyk-blla 1\.1 sha256:[0-9a-f]{12} h64$/u);
     } finally {
       await close();
     }

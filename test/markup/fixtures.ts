@@ -36,6 +36,34 @@ export function fakePage(
   return { width, height, channels: 3, data };
 }
 
+/**
+ * A pale page: paper 225–245 and strokes of ink 125–145 (6 px of every 8) in a fixed grain, as
+ * faded ink on a scan. The stand-in network sees none of it unless the contrast is equalized.
+ */
+export function palePage(
+  width = 600,
+  height = 800,
+  lines: readonly FakeLine[] = PAGE_LINES,
+): RasterImage {
+  const data = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const ink = lines.some(
+        (l) =>
+          y >= l.y0 &&
+          y < l.y1 &&
+          x >= l.x0 &&
+          x < l.x1 &&
+          (x - l.x0) % 84 < 70 &&
+          (x - l.x0) % 8 < 6,
+      );
+      const i = (y * width + x) * 3;
+      data.fill((ink ? 125 : 225) + ((x * 7 + y * 13) % 21), i, i + 3);
+    }
+  }
+  return { width, height, channels: 3, data };
+}
+
 /** The stand-in network: output at a quarter of the input, logits ±8. */
 export function fakeNet(calls?: { count: number }): NetRunner {
   return (input: Float32Array, height: number, width: number): Promise<NetOutput> => {

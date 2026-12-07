@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approximatePolyline,
+  clahe,
   components,
   correlate1d,
   gaussianWeights,
@@ -127,5 +128,90 @@ describe("scikit-image", () => {
     const pts = Array.from({ length: 11 }, (_, i) => ({ x: i, y: i === 5 ? 1 : 0 }));
     expect(approximatePolyline(pts, 3)).toEqual([pts[0], pts[10]]);
     expect(approximatePolyline(pts, 0.8)).toEqual([pts[0], pts[5], pts[10]]);
+  });
+});
+
+describe("contrast equalization (CLAHE)", () => {
+  /** A pale page, one channel: paper 220–240 with blocks of ink 180–200, spread as on a scan. */
+  function palePage(width: number, height: number): Uint8Array {
+    const data = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const grain = (x * 7 + y * 13) % 21;
+        data[y * width + x] = (y % 24 >= 12 && x % 30 < 20 ? 180 : 220) + grain;
+      }
+    return data;
+  }
+
+  it("keeps a flat image flat, without seams at the tiles", () => {
+    const out = clahe(new Uint8Array(97 * 61 * 3).fill(180), 97, 61, 3, { tile: 16, slope: 3 });
+    expect(out.length).toBe(97 * 61 * 3);
+    expect(new Set(out).size).toBe(1);
+  });
+
+  it("darkens pale ink against its paper", () => {
+    const w = 120;
+    const h = 96;
+    const src = palePage(w, h);
+    const out = clahe(src, w, h, 1, { tile: 24, slope: 3 });
+    const contrast = (img: Uint8Array): number => {
+      let ink = 0;
+      let paper = 0;
+      let nInk = 0;
+      src.forEach((v, i) => {
+        const o = img[i] ?? 0;
+        if (v < 210) {
+          ink += o;
+          nInk++;
+        } else paper += o;
+      });
+      return paper / (src.length - nInk) - ink / nInk;
+    };
+    expect(contrast(src)).toBeCloseTo(40, 0);
+    expect(contrast(out)).toBeGreaterThan(1.5 * contrast(src));
+  });
+
+  it("limits the contrast it gives a lone dark pixel", () => {
+    const w = 32;
+    const h = 32;
+    const src = new Uint8Array(w * h).fill(200);
+    src[16 * w + 16] = 190;
+    const limited = clahe(src, w, h, 1, { tile: 32, slope: 3 });
+    const unlimited = clahe(src, w, h, 1, { tile: 32, slope: 1000 });
+    expect(Math.abs((limited[16 * w + 16] ?? 0) - 190)).toBeLessThan(20);
+    expect(Math.abs((limited[0] ?? 0) - 200)).toBeLessThan(20);
+    expect(unlimited[16 * w + 16]).toBeLessThan(10);
+  });
+
+  it("gives the same bytes on every call", () => {
+    const src = palePage(150, 110);
+    const a = clahe(src, 150, 110, 1, { tile: 25, slope: 3 });
+    const b = clahe(src, 150, 110, 1, { tile: 25, slope: 3 });
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+  });
+
+  it("equalizes each channel on its own", () => {
+    const w = 90;
+    const h = 72;
+    const gray = palePage(w, h);
+    const rgb = new Uint8Array(w * h * 3);
+    gray.forEach((v, i) => {
+      rgb[i * 3] = v;
+      rgb[i * 3 + 1] = 170;
+      rgb[i * 3 + 2] = v;
+    });
+    const one = clahe(gray, w, h, 1, { tile: 24, slope: 3 });
+    const three = clahe(rgb, w, h, 3, { tile: 24, slope: 3 });
+    for (let i = 0; i < w * h; i++) {
+      expect(three[i * 3]).toBe(one[i]);
+      expect(three[i * 3 + 2]).toBe(one[i]);
+    }
+    expect(new Set(three.filter((_, i) => i % 3 === 1)).size).toBe(1);
+  });
+
+  it("refuses data of the wrong size and a tile or slope out of range", () => {
+    expect(() => clahe(new Uint8Array(5), 2, 2, 1, { tile: 8, slope: 3 })).toThrow();
+    expect(() => clahe(new Uint8Array(4), 2, 2, 1, { tile: 0, slope: 3 })).toThrow();
+    expect(() => clahe(new Uint8Array(4), 2, 2, 1, { tile: 8, slope: 0.5 })).toThrow();
   });
 });

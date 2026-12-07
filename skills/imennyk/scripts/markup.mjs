@@ -4,7 +4,7 @@ import {
   openBllaSegmenter,
   runMarkup,
   sharpCodec
-} from "./chunk-4OZLE2XL.mjs";
+} from "./chunk-VSYYUNPL.mjs";
 import "./chunk-UFH547J7.mjs";
 import "./chunk-QWSU7RHB.mjs";
 import "./chunk-ENQLDBQW.mjs";

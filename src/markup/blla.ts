@@ -4,11 +4,12 @@
 // RGB resized with Lanczos to a height of 1800, scaled to 0–1 and inverted (max − x); the network
 // output is upsampled (nearest) to the resized image and passed through a sigmoid. Everything after
 // it runs on that resized image; coordinates are then divided by its size, which gives fractions of
-// the scan.
+// the scan. One step is Imennyk's own, not Kraken's: unless switched off, the resized image is
+// equalized (CLAHE) first, so that pale ink reaches the network and the line polygons.
 import { linePolygon, obstacleMap } from "./kraken/polygon.ts";
 import { readingOrder } from "./kraken/order.ts";
 import { regionOf, vectorizeLines, vectorizeRegions } from "./kraken/vectorize.ts";
-import { type Plane, gaussianFilter, luma, plane, resizeLanczos, sobel } from "./raster.ts";
+import { type Plane, clahe, gaussianFilter, luma, plane, resizeLanczos, sobel } from "./raster.ts";
 import {
   type RasterImage,
   type RawSegment,
@@ -18,10 +19,18 @@ import {
 } from "./segmenter.ts";
 
 /** Version of this implementation: changes whenever the same weights could give other segments. */
-export const BLLA_IMPLEMENTATION = "1.0";
+export const BLLA_IMPLEMENTATION = "1.1";
 
 /** Height of the network input (the model's `input` spec). */
 export const BLLA_INPUT_HEIGHT = 1800;
+
+/** Limit of the contrast equalization: a histogram bin of a tile is cut at 3 times the mean. */
+const EQUALIZE_SLOPE = 3;
+
+/** Side of an equalization tile at the input height: 1/72 of it (25 px at 1800), 8 at least. */
+export function equalizeTile(inputHeight: number): number {
+  return Math.max(8, Math.round(inputHeight / 72));
+}
 
 /** Channels of the blla output: start and end markers of a line, baselines, text regions. */
 const START = 0;
@@ -40,14 +49,27 @@ export interface NetOutput {
 /** Runs the network on a float32 tensor [1, 3, height, width] (CHW) and returns its logits. */
 export type NetRunner = (input: Float32Array, height: number, width: number) => Promise<NetOutput>;
 
-/** The name of the tool for `layout.tool`: implementation version and a fingerprint of the weights. */
-export function bllaTool(modelFingerprint: string, inputHeight = BLLA_INPUT_HEIGHT): string {
+/** Options of the blla segmenter. */
+export interface BllaOptions {
+  /** The model's input height (1800 for blla); a smaller one is for tests. */
+  readonly inputHeight?: number;
+  /** Equalize the contrast of the input (CLAHE); on unless false. */
+  readonly equalize?: boolean;
+}
+
+/**
+ * The name of the tool for `layout.tool`: implementation version, a fingerprint of the weights,
+ * the input height when not the model's, and `noeq` when the contrast is not equalized.
+ */
+export function bllaTool(modelFingerprint: string, options: BllaOptions = {}): string {
+  const inputHeight = options.inputHeight ?? BLLA_INPUT_HEIGHT;
   if (!/^[0-9a-f]{12,64}$/u.test(modelFingerprint))
     throw new Error(
       "the model fingerprint is the hex sha256 of the weights (12 characters or more)",
     );
   const height = inputHeight === BLLA_INPUT_HEIGHT ? "" : ` h${String(inputHeight)}`;
-  return `imennyk-blla ${BLLA_IMPLEMENTATION} sha256:${modelFingerprint.slice(0, 12)}${height}`;
+  const equalize = options.equalize === false ? " noeq" : "";
+  return `imennyk-blla ${BLLA_IMPLEMENTATION} sha256:${modelFingerprint.slice(0, 12)}${height}${equalize}`;
 }
 
 /** The image the network sees: RGB at the input height, 8 bits. */
@@ -57,7 +79,7 @@ interface Prepared {
   readonly height: number;
 }
 
-function prepare(image: RasterImage, outHeight: number): Prepared {
+function prepare(image: RasterImage, outHeight: number, equalize: boolean): Prepared {
   const { width, height, channels, data } = image;
   if (width < 1 || height < 1 || data.length !== width * height * channels)
     throw new Error(
@@ -75,8 +97,14 @@ function prepare(image: RasterImage, outHeight: number): Prepared {
   }
   const outWidth = Math.trunc((width * outHeight) / height);
   if (outWidth < 1) throw new Error("the image is too narrow for its height");
+  const resized = resizeLanczos(rgb, width, height, 3, outWidth, outHeight);
   return {
-    rgb: resizeLanczos(rgb, width, height, 3, outWidth, outHeight),
+    rgb: equalize
+      ? clahe(resized, outWidth, outHeight, 3, {
+          tile: equalizeTile(outHeight),
+          slope: EQUALIZE_SLOPE,
+        })
+      : resized,
     width: outWidth,
     height: outHeight,
   };
@@ -111,21 +139,22 @@ function heatmap(out: NetOutput, channel: number, width: number, height: number)
 
 /**
  * A segmenter running the blla network through `run`; `modelFingerprint` is the hex sha256 of the
- * weights. `inputHeight` is the model's input height (1800 for blla); a smaller one is for tests.
+ * weights.
  */
 export function createBllaSegmenter(
   run: NetRunner,
   modelFingerprint: string,
-  options: { readonly inputHeight?: number } = {},
+  options: BllaOptions = {},
 ): Segmenter {
   const inputHeight = options.inputHeight ?? BLLA_INPUT_HEIGHT;
+  const equalize = options.equalize ?? true;
   if (!Number.isInteger(inputHeight) || inputHeight < 16)
     throw new Error("the input height is a whole number of 16 or more");
-  const tool = bllaTool(modelFingerprint, inputHeight);
+  const tool = bllaTool(modelFingerprint, options);
   return {
     tool,
     async segment(image: RasterImage): Promise<SegmentationResult> {
-      const p = prepare(image, inputHeight);
+      const p = prepare(image, inputHeight, equalize);
       const out = await run(tensorOf(p), p.height, p.width);
       if (
         out.channels < 4 ||
