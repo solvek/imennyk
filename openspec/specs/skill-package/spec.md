@@ -24,7 +24,7 @@
 
 #### Scenario: Нова справа зі скіла
 - **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/indexing.mjs init <тека справи>`
-- **THEN** у теці справи з'являється `case.sqlite` з останньою версією схеми
+- **THEN** у теці справи з'являється `bank.sqlite` з останньою версією схеми
 
 #### Scenario: Довідка входу зі скіла
 - **WHEN** у тимчасовій теці без `node_modules` виконати `node skills/imennyk/scripts/imennyk.mjs login --help`
