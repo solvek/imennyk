@@ -16,6 +16,8 @@
 
 - [x] 4.1 `skills/imennyk/references/local-scans.md`; посилання з `workflow.md`, `workspace.md`, `SKILL.md`; `docs/skill.md`. `pnpm build:skill`.
 
+- [x] 4.2 `workspace case` друкує теку людини (`scans:`, у `--json` — поле `scans`), коли є `scans.yaml`. Перевірка: тест CLI.
+
 ## 5. Перевірка
 
 - [x] 5.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`.

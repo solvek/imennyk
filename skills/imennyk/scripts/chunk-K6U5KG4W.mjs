@@ -11,7 +11,7 @@ import {
 } from "./chunk-2ESISUFS.mjs";
 import {
   external_exports
-} from "./chunk-RYRE2OQG.mjs";
+} from "./chunk-MPNXLOU2.mjs";
 
 // src/indexing/attribute-types.ts
 var ATTRIBUTE_TYPES = [

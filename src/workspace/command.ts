@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { localOperatorPath } from "../credits/local.ts";
-import { adoptLegacyBank, createWorkspace, workspaceCatalog } from "./fs.ts";
+import { adoptLegacyBank, caseScans, createWorkspace, workspaceCatalog } from "./fs.ts";
 import { localWorkspace, type Place } from "./local.ts";
 import { caseKey, workspaceCase, type Workspace } from "./locate.ts";
 import { formatCaseLocation, formatWorkspaceSummary, summarizeWorkspace } from "./summary.ts";
@@ -30,7 +30,8 @@ const HELP: Record<string, string> = {
   Prints the workspace, the folder of cases, the folder of raw scans, the contributor, the
   Predok address and every case with whether it has a bank and how many raw files.`,
   case: `usage: workspace case <key> [--create] [--workspace DIR] [--json]
-  Prints the bank, the case folder and the raw folder of the case <key> of the workspace.
+  Prints the bank, the case folder and the raw folder of the case <key> of the workspace, and the
+  folder of scans of the person when the case has scans.yaml (raw files are read from there).
   --create makes the case folder and the raw folder.`,
   key: `usage: workspace key <archive> <callno> [--json]
   Prints the case key: spaces and slashes become dashes, the archive stays as written.`,
@@ -145,7 +146,12 @@ function main(argv: readonly string[], io: WorkspaceIo): void {
         mkdirSync(location.dir, { recursive: true });
         mkdirSync(location.raw, { recursive: true });
       }
-      print(output, formatCaseLocation(location), location);
+      const scans = caseScans(location.dir, io.home)?.dir;
+      print(
+        output,
+        formatCaseLocation(location, scans),
+        scans === undefined ? location : { ...location, scans },
+      );
       return;
     }
     case "key": {

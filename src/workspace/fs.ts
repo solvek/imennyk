@@ -123,8 +123,20 @@ export function localScansStore(dir: string, pattern: string | undefined): DiskR
  * `scans.yaml` (its folder absolute, from `~/`, or relative to the case folder), else `rawDir`.
  */
 export function caseRaw(caseDir: string, rawDir: string, home: string = homedir()): DiskRawStore {
+  const local = caseScans(caseDir, home);
+  return local === undefined ? folderRawStore(rawDir) : localScansStore(local.dir, local.name);
+}
+
+/**
+ * The folder of scans of the person and the pattern of the names, as `scans.yaml` of the case in
+ * `caseDir` gives them; undefined when the case has no `scans.yaml`.
+ */
+export function caseScans(
+  caseDir: string,
+  home: string = homedir(),
+): { readonly dir: string; readonly name: string | undefined } | undefined {
   const file = join(caseDir, LOCAL_SCANS_FILE);
-  if (!existsSync(file)) return folderRawStore(rawDir);
+  if (!existsSync(file)) return undefined;
   const local = parseLocalScans(readFileSync(file, "utf8"));
   const folder = local.folder;
   const dir =
@@ -133,7 +145,7 @@ export function caseRaw(caseDir: string, rawDir: string, home: string = homedir(
       : folder.startsWith("~/")
         ? join(home, folder.slice(2))
         : resolve(caseDir, folder);
-  return localScansStore(dir, local.name);
+  return { dir, name: local.name };
 }
 
 function subfolders(root: string): string[] {

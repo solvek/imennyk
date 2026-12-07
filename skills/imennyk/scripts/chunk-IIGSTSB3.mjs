@@ -6,7 +6,7 @@ import {
   external_exports,
   require_dist,
   setWorkspaceCredit
-} from "./chunk-RYRE2OQG.mjs";
+} from "./chunk-MPNXLOU2.mjs";
 
 // src/credits/local.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

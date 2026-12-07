@@ -54,7 +54,13 @@ export function formatWorkspaceSummary(summary: WorkspaceSummary): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** The text of `workspace case`. */
-export function formatCaseLocation(location: CaseLocation): string {
-  return `key:  ${location.key}\nbank: ${location.bank}\ndir:  ${location.dir}\nraw:  ${location.raw}\n`;
+/**
+ * The text of `workspace case`; `scans` is the folder of scans of the person when the case has
+ * `scans.yaml`: the raw files of the case are read from there and not from `raw`.
+ */
+export function formatCaseLocation(location: CaseLocation, scans?: string): string {
+  const base = `key:  ${location.key}\nbank: ${location.bank}\ndir:  ${location.dir}\nraw:  ${location.raw}\n`;
+  return scans === undefined
+    ? base
+    : `${base}scans: ${scans} (scans.yaml: the raw files of the case are read from here)\n`;
 }

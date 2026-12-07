@@ -135,6 +135,19 @@ describe("workspace show, case and key", () => {
     expect(workspace("case", "../x", "--workspace", "ws").status).toBe(1);
   });
 
+  it("prints the folder of scans of the person when the case has scans.yaml", () => {
+    workspace("init", "ws");
+    const caseDir = join(dir, "ws", "cases", "ДАЖО-1-74-406");
+    mkdirSync(caseDir, { recursive: true });
+    writeFileSync(join(caseDir, "scans.yaml"), "folder: ../../../mine\n");
+    const result = workspace("case", "ДАЖО-1-74-406", "--workspace", "ws", "--json");
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ scans: join(dir, "mine") });
+    expect(workspace("case", "ДАЖО-1-74-406", "--workspace", "ws").stdout).toContain(
+      `scans: ${join(dir, "mine")} (scans.yaml`,
+    );
+  });
+
   it("builds a key", () => {
     const result = workspace("key", "ДАЖО", "1/74 406", "--json");
     expect(JSON.parse(result.stdout)).toEqual({ key: "ДАЖО-1-74-406" });

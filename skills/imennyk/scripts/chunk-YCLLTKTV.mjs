@@ -2,16 +2,16 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-EQRC6RXA.mjs";
+} from "./chunk-K6U5KG4W.mjs";
 import {
   ddbNumber,
   parseSnapshot,
   pullIndex
-} from "./chunk-QBGJHDBQ.mjs";
+} from "./chunk-76RH57TI.mjs";
 import {
   markupPlacer,
   modelLines
-} from "./chunk-4A2BLHOK.mjs";
+} from "./chunk-UFH547J7.mjs";
 import {
   layoutOriginOf,
   rectShape
@@ -19,10 +19,10 @@ import {
 import {
   inTransaction,
   selectRows
-} from "./chunk-ZCMHAJUC.mjs";
+} from "./chunk-ENQLDBQW.mjs";
 import {
   external_exports
-} from "./chunk-RYRE2OQG.mjs";
+} from "./chunk-MPNXLOU2.mjs";
 
 // src/indexing/source.ts
 var SOURCE_TYPES = [

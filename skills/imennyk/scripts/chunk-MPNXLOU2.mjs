@@ -27396,12 +27396,16 @@ function localScansStore(dir, pattern) {
   };
 }
 function caseRaw(caseDir, rawDir, home = homedir()) {
+  const local = caseScans(caseDir, home);
+  return local === void 0 ? folderRawStore(rawDir) : localScansStore(local.dir, local.name);
+}
+function caseScans(caseDir, home = homedir()) {
   const file2 = join2(caseDir, LOCAL_SCANS_FILE);
-  if (!existsSync(file2)) return folderRawStore(rawDir);
+  if (!existsSync(file2)) return void 0;
   const local = parseLocalScans(readFileSync(file2, "utf8"));
   const folder = local.folder;
   const dir = folder === "~" ? home : folder.startsWith("~/") ? join2(home, folder.slice(2)) : resolve2(caseDir, folder);
-  return localScansStore(dir, local.name);
+  return { dir, name: local.name };
 }
 function subfolders(root) {
   if (!existsSync(root)) return [];
@@ -27526,6 +27530,7 @@ export {
   wipeRaw,
   adoptLegacyBank,
   caseRaw,
+  caseScans,
   folderCatalog,
   workspaceCatalog,
   createWorkspace,

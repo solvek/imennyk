@@ -2,17 +2,18 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   localOperatorPath
-} from "./chunk-RRHNS5Y4.mjs";
+} from "./chunk-IIGSTSB3.mjs";
 import {
   WORKSPACE_FILE,
   adoptLegacyBank,
   caseKey,
+  caseScans,
   createWorkspace,
   localWorkspace,
   processPlace,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-RYRE2OQG.mjs";
+} from "./chunk-MPNXLOU2.mjs";
 
 // src/workspace/command.ts
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -51,11 +52,13 @@ function formatWorkspaceSummary(summary) {
   return `${lines.join("\n")}
 `;
 }
-function formatCaseLocation(location) {
-  return `key:  ${location.key}
+function formatCaseLocation(location, scans) {
+  const base = `key:  ${location.key}
 bank: ${location.bank}
 dir:  ${location.dir}
 raw:  ${location.raw}
+`;
+  return scans === void 0 ? base : `${base}scans: ${scans} (scans.yaml: the raw files of the case are read from here)
 `;
 }
 
@@ -80,7 +83,8 @@ var HELP = {
   Prints the workspace, the folder of cases, the folder of raw scans, the contributor, the
   Predok address and every case with whether it has a bank and how many raw files.`,
   case: `usage: workspace case <key> [--create] [--workspace DIR] [--json]
-  Prints the bank, the case folder and the raw folder of the case <key> of the workspace.
+  Prints the bank, the case folder and the raw folder of the case <key> of the workspace, and the
+  folder of scans of the person when the case has scans.yaml (raw files are read from there).
   --create makes the case folder and the raw folder.`,
   key: `usage: workspace key <archive> <callno> [--json]
   Prints the case key: spaces and slashes become dashes, the archive stays as written.`
@@ -185,7 +189,12 @@ ${from}
         mkdirSync(location.dir, { recursive: true });
         mkdirSync(location.raw, { recursive: true });
       }
-      print(output, formatCaseLocation(location), location);
+      const scans = caseScans(location.dir, io.home)?.dir;
+      print(
+        output,
+        formatCaseLocation(location, scans),
+        scans === void 0 ? location : { ...location, scans }
+      );
       return;
     }
     case "key": {
