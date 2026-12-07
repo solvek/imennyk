@@ -60,7 +60,7 @@ type Config = z.infer<typeof Config>;
 
 const argv = process.argv.slice(2);
 const fresh = argv.includes("--fresh");
-const positional = argv.filter((arg) => !arg.startsWith("--"));
+const positional = argv.filter((arg, i) => !arg.startsWith("--") && argv[i - 1] !== "--resume");
 const configFile = positional[0];
 const scansToRead = positional.slice(1);
 if (configFile === undefined || scansToRead.length === 0) {
@@ -293,8 +293,8 @@ function compactInto(dir: string, run: string, file: string): Summary {
 let lastSummary: Summary | undefined;
 function setUpChain(): string {
   if (!fresh && fs.existsSync(runFile)) {
-    const saved = JSON.parse(fs.readFileSync(path.join(chainDir, "last.json"), "utf8")) as Summary;
-    lastSummary = saved;
+    const saved = JSON.parse(fs.readFileSync(path.join(chainDir, "last.json"), "utf8")) as Summary | null;
+    lastSummary = saved ?? undefined;
     return fs.readFileSync(runFile, "utf8").trim();
   }
   fs.rmSync(chainDir, { recursive: true, force: true });
@@ -306,7 +306,7 @@ function setUpChain(): string {
     lastSummary = compactInto(chainDir, run, path.join(rel(config.chain.dir), `${scan}.txt`));
   }
   fs.writeFileSync(runFile, run);
-  fs.writeFileSync(path.join(chainDir, "last.json"), JSON.stringify(lastSummary));
+  fs.writeFileSync(path.join(chainDir, "last.json"), JSON.stringify(lastSummary ?? null));
   return run;
 }
 
@@ -654,7 +654,8 @@ function prevTextFor(scan: string): string {
   const prev = index > 0 ? config.parish[index - 1] : undefined;
   if (prev === undefined) return "попереднього скана немає";
   const prevState = stateOf.get(prev);
-  if (prevState !== undefined && prevState.status !== "accepted") {
+  const prevRead = fs.existsSync(path.join(outDir, `${prev}.txt`)) || fs.existsSync(path.join(corpusDir, `${prev}.txt`));
+  if ((prevState !== undefined && prevState.status !== "accepted") || !prevRead) {
     return `Попередній скан ${prev} читається одночасно з цим, його кінця ще немає. Перші рядки сторінки без голови — \`cont -\` (\`cont - spouse\`, коли слова показують, що дружина голови вже записана: «дѣти ихъ» тощо). Лічильники першого чоловіка й першої жінки кожної сторінки пиши явно, з номерів скана.`;
   }
   const freshPrev = path.join(outDir, `${prev}.txt`);
@@ -952,34 +953,84 @@ async function readBatched(run: string, example: Block[]): Promise<void> {
   const warmTokens = await warm(example);
   const warmUsd = costOf(warmTokens) / half;
   const batches: { id: string; step: number; requests: number; minutes: number }[] = [];
-  for (let step = 1; step <= config.maxTurns + 2; step += 1) {
+  const errorsOf = new Map<string, number>();
+  // --resume <id,id…>: steps sent by a run that stopped; their results are taken from the batches
+  // (kept 29 days) instead of sending them again, turn by turn in the order of the first run, so the
+  // tool results come out the same as the model saw them.
+  const resumeAt = argv.indexOf("--resume");
+  const resumed = resumeAt === -1 ? [] : (argv[resumeAt + 1] ?? "").split(",").filter((id) => id !== "");
+  const replies: { scan: string; turn: number; message: Anthropic.Beta.BetaMessage }[] = [];
+  for (const id of resumed) {
+    while ((await client.beta.messages.batches.retrieve(id)).processing_status !== "ended") await pause(15000);
+    for await (const item of await client.beta.messages.batches.results(id)) {
+      const match = /^s(.+)-t(\d+)$/u.exec(item.custom_id);
+      if (match?.[1] === undefined || item.result.type !== "succeeded") continue;
+      replies.push({ scan: match[1], turn: Number(match[2]), message: item.result.message });
+    }
+    batches.push({ id, step: 0, requests: 0, minutes: 0 });
+    console.log(`resumed ${id}`);
+  }
+  const lastTurn = replies.reduce((m, r) => Math.max(m, r.turn), 0);
+  for (let turn = 1; turn <= lastTurn; turn += 1) {
+    for (const reply of replies.filter((r) => r.turn === turn)) {
+      const state = stateOf.get(reply.scan);
+      if (state?.status === "active" && state.logs.length + 1 === turn) await takeReply(run, state, reply.message);
+    }
+    acceptInOrder(run);
+  }
+  for (let step = lastTurn + 1; step <= config.maxTurns + 2; step += 1) {
     const active = states.filter((s) => s.status === "active");
     if (active.length === 0) break;
-    const created = await client.beta.messages.batches.create({
-      requests: active.map((s) => ({
-        custom_id: `s${s.scan}-t${String(s.logs.length + 1)}`,
-        params: {
-          ...turnParams(s.messages),
-          cache_control: { type: "ephemeral", ...(config.convTtl === "1h" ? { ttl: "1h" as const } : {}) },
-        },
-      })),
-    });
+    const requests = active.map((s) => ({
+      custom_id: `s${s.scan}-t${String(s.logs.length + 1)}`,
+      params: {
+        ...turnParams(s.messages),
+        cache_control: { type: "ephemeral" as const, ...(config.convTtl === "1h" ? { ttl: "1h" as const } : {}) },
+      },
+    }));
+    // A batch takes at most 256 MB: the images make a request of several megabytes, so a long
+    // parish goes as several batches of one step.
+    const groups: (typeof requests)[] = [];
+    let size = 0;
+    for (const request of requests) {
+      const bytes = JSON.stringify(request).length;
+      const last = groups.at(-1);
+      if (last === undefined || size + bytes > 150_000_000) {
+        groups.push([request]);
+        size = bytes;
+      } else {
+        last.push(request);
+        size += bytes;
+      }
+    }
     const sent = Date.now();
-    console.log(`step ${String(step)}: batch ${created.id}, ${String(active.length)} requests`);
-    let batch = created;
-    while (batch.processing_status !== "ended") {
-      await pause(15000);
-      batch = await client.beta.messages.batches.retrieve(created.id);
+    const ids: string[] = [];
+    for (const group of groups) ids.push((await client.beta.messages.batches.create({ requests: group })).id);
+    console.log(`step ${String(step)}: batches ${ids.join(", ")}, ${String(active.length)} requests`);
+    const counts: unknown[] = [];
+    for (const id of ids) {
+      let batch = await client.beta.messages.batches.retrieve(id);
+      while (batch.processing_status !== "ended") {
+        await pause(15000);
+        batch = await client.beta.messages.batches.retrieve(id);
+      }
+      counts.push(batch.request_counts);
     }
     const minutes = (Date.now() - sent) / 60000;
-    batches.push({ id: created.id, step, requests: active.length, minutes });
-    console.log(`step ${String(step)}: ended in ${minutes.toFixed(1)} min ${JSON.stringify(batch.request_counts)}`);
-    for await (const item of await client.beta.messages.batches.results(created.id)) {
+    batches.push({ id: ids.join(","), step, requests: active.length, minutes });
+    console.log(`step ${String(step)}: ended in ${minutes.toFixed(1)} min ${JSON.stringify(counts)}`);
+    for (const id of ids) for await (const item of await client.beta.messages.batches.results(id)) {
       const scan = /^s(.+)-t\d+$/u.exec(item.custom_id)?.[1];
       const state = scan === undefined ? undefined : stateOf.get(scan);
       if (state === undefined) continue;
       if (item.result.type === "succeeded") await takeReply(run, state, item.result.message, minutes);
-      else console.log(`  ${state.scan}: ${item.result.type}${item.result.type === "errored" ? ` ${JSON.stringify(item.result.error)}` : ""} — sent again next step`);
+      else {
+        // A request that fails twice (a bad conversation, not a busy server) stops its scan.
+        const errors = (errorsOf.get(state.scan) ?? 0) + 1;
+        errorsOf.set(state.scan, errors);
+        if (errors >= 2) state.status = "failed";
+        console.log(`  ${state.scan}: ${item.result.type}${item.result.type === "errored" ? ` ${JSON.stringify(item.result.error)}` : ""} — ${errors >= 2 ? "stopped" : "sent again next step"}`);
+      }
     }
     acceptInOrder(run);
   }
