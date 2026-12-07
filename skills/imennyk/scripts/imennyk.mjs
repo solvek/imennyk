@@ -9,19 +9,19 @@ import {
   parseSnapshot,
   pullIndex,
   snapshotFile
-} from "./chunk-YVG7N32F.mjs";
+} from "./chunk-C32PIBZX.mjs";
 import {
   readOperator
-} from "./chunk-GY5RVXHO.mjs";
+} from "./chunk-RUHZ46GV.mjs";
 import {
   schemaObjects,
   selectRows
-} from "./chunk-MO7PCADM.mjs";
+} from "./chunk-2HXWIIWH.mjs";
 import {
   external_exports,
   localCase,
   localWorkspace
-} from "./chunk-DPMAV2L7.mjs";
+} from "./chunk-POREUPQ2.mjs";
 
 // src/predok/cli.ts
 import { spawn } from "node:child_process";
@@ -1617,7 +1617,7 @@ var TOOL = { name: "imennyk", version: VERSION };
 var HELP2 = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
                     [--workspace DIR] [--json]
 Checks the bank of the case (a case folder or the key of a case of the workspace) and builds the
-package for Predok: one zip with manifest.json and case.sqlite. The bank is only read: it is not
+package for Predok: one zip with manifest.json and the bank as case.sqlite. The bank is only read: it is not
 migrated and not changed. The same checks the server makes are made here; a bank that fails one is
 not packed, and the reason is named.
 What Predok accepts (versions of the bank, the size, the threshold of the sample) is asked from
@@ -2114,7 +2114,7 @@ async function run3(context) {
 function knownSourceNotices(bank) {
   const dir = mkdtempSync2(join4(tmpdir2(), "imennyk-submit-"));
   try {
-    const file = join4(dir, "case.sqlite");
+    const file = join4(dir, BANK_ENTRY);
     writeFileSync2(file, bank);
     const db = new DatabaseSync2(file, { readOnly: true });
     try {

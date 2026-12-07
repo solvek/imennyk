@@ -88,7 +88,7 @@ describe("the call number", () => {
 describe("addSource", () => {
   it("writes a case Predok does not know with its repository, and pack finds the source", () => {
     const dir = mkdtempSync(join(tmpdir(), "imennyk-source-"));
-    const path = join(dir, "case.sqlite");
+    const path = join(dir, "bank.sqlite");
     const db = openCaseDb(path);
     const header = (): Uint8Array => new Uint8Array(readFileSync(path).subarray(0, 100));
     expect(checkBank(db, header(), undefined).problems.map((p) => p.message)).toContain(
@@ -251,7 +251,7 @@ describe("indexing source-add", () => {
     expect(out.join("")).toContain("is already in the bank");
     expect(run(["source-add", caseDir, "--title", "x"])).toBe(1);
     expect(err.join("")).toMatch(/--repository/);
-    const db = openCaseDb(join(caseDir, "case.sqlite"));
+    const db = openCaseDb(join(caseDir, "bank.sqlite"));
     expect(sources(db)).toHaveLength(1);
     expect(loadBase(caseSnapshotStore(caseDir))).toEqual(EMPTY_BASE);
     out.length = 0;

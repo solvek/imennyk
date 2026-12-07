@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { localOperatorPath } from "../credits/local.ts";
-import { createWorkspace, workspaceCatalog } from "./fs.ts";
+import { adoptLegacyBank, createWorkspace, workspaceCatalog } from "./fs.ts";
 import { localWorkspace, type Place } from "./local.ts";
 import { caseKey, workspaceCase, type Workspace } from "./locate.ts";
 import { formatCaseLocation, formatWorkspaceSummary, summarizeWorkspace } from "./summary.ts";
@@ -140,6 +140,7 @@ function main(argv: readonly string[], io: WorkspaceIo): void {
       const [key, ...extra] = args;
       if (key === undefined || extra.length > 0) throw new UsageError("case takes one key");
       const location = workspaceCase(requireWorkspace(values.workspace, io), key);
+      adoptLegacyBank(location.dir);
       if (values.create === true) {
         mkdirSync(location.dir, { recursive: true });
         mkdirSync(location.raw, { recursive: true });

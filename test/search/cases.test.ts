@@ -21,7 +21,7 @@ beforeEach(() => {
   const { workspace } = createWorkspace(dir, { credit: "Jane Doe" }, dir);
   cases = workspace.cases;
   for (const key of ["ДАЖО-1-1-1", "ДАЖО-1-1-2"]) {
-    const bank = openCaseDb(join(cases, key, "case.sqlite"));
+    const bank = openCaseDb(join(cases, key, "bank.sqlite"));
     fillFictionalBank(bank);
     bank.close();
   }
@@ -35,13 +35,13 @@ afterEach(() => {
 function source(keys = ["ДАЖО-1-1-1", "ДАЖО-1-1-2"]): SearchCases {
   return {
     keys,
-    openBank: (key) => new DatabaseSync(join(cases, key, "case.sqlite")),
+    openBank: (key) => new DatabaseSync(join(cases, key, "bank.sqlite")),
     indexes: diskIndexStore((key) => join(cases, key)),
   };
 }
 
 function fixSurname(key: string, from: string, to: string): void {
-  const bank = new DatabaseSync(join(cases, key, "case.sqlite"));
+  const bank = new DatabaseSync(join(cases, key, "bank.sqlite"));
   bank.prepare("update person set surname = ? where surname = ?").run(to, from);
   bank.close();
 }
@@ -198,7 +198,7 @@ describe("search command", () => {
   });
 
   it("refuses a bank of an older schema version without touching it", () => {
-    const path = join(cases, "ДАЖО-1-1-1", "case.sqlite");
+    const path = join(cases, "ДАЖО-1-1-1", "bank.sqlite");
     const bank = new DatabaseSync(path);
     bank.exec("pragma user_version = 18");
     bank.close();

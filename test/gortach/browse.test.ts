@@ -435,7 +435,7 @@ describe("search over cases", () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "gortach-find-"));
     for (const key of KEYS) {
-      const bank = openCaseDb(join(dir, key, "case.sqlite"));
+      const bank = openCaseDb(join(dir, key, "bank.sqlite"));
       fillMarkupCase(bank);
       bank.close();
     }
@@ -447,7 +447,7 @@ describe("search over cases", () => {
 
   const cases = (): SearchCases => ({
     keys: KEYS,
-    openBank: (key) => openCaseDb(join(dir, key, "case.sqlite")),
+    openBank: (key) => openCaseDb(join(dir, key, "bank.sqlite")),
     indexes: diskIndexStore((key) => join(dir, key)),
   });
 
@@ -472,7 +472,7 @@ describe("search over cases", () => {
 
   it("builds a stale index again after the bank changed, and finds the new value only", () => {
     findInCases(cases(), { text: "Ковальчук" });
-    const bank = openCaseDb(join(dir, "ДАЖО-1-1-1", "case.sqlite"));
+    const bank = openCaseDb(join(dir, "ДАЖО-1-1-1", "bank.sqlite"));
     fixName(bank, { set: "doubt", id: 1 }, "Ковальський", AT);
     bank.close();
     const result = findInCases(cases(), { text: "Ковальський", kind: "person" });
@@ -481,7 +481,7 @@ describe("search over cases", () => {
   });
 
   it("finds the text of every reading of a scan, and no copy kept in a model layout", () => {
-    const bank = openCaseDb(join(dir, "ДАЖО-1-1-1", "case.sqlite"));
+    const bank = openCaseDb(join(dir, "ДАЖО-1-1-1", "bank.sqlite"));
     readTwice(bank);
     readingLayout(1, 3, "Родилась Марія дочь Івана Ковальчука", bank);
     // A model layout with text (not written so today) is not shown while readings are.

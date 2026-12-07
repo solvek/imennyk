@@ -7,7 +7,7 @@ version: 1
 contributor:
   credit: "[Jane Doe](mailto:jane@example.org)"
 
-# The folder of cases: one sub-folder <archive>-<call number> per case, with its case.sqlite.
+# The folder of cases: one sub-folder <archive>-<call number> per case, with its bank.sqlite.
 cases: cases
 
 # The folder of raw scans: one sub-folder per case. Large files with names of people: keep it

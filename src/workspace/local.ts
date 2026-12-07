@@ -2,7 +2,7 @@
 // folder and the home folder, and passes them to the pure functions of locate.ts.
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { loadWorkspace } from "./fs.ts";
+import { adoptLegacyBank, loadWorkspace } from "./fs.ts";
 import {
   findWorkspaceRoot,
   resolveCaseArg,
@@ -45,11 +45,16 @@ export function localWorkspace(
   return root === undefined ? undefined : loadWorkspace(root, place.home);
 }
 
-/** A case argument of a command: a case folder by path, or the key of a case of the workspace. */
+/**
+ * A case argument of a command: a case folder by path, or the key of a case of the workspace. A
+ * bank there under its old name is renamed to the current one (`adoptLegacyBank`).
+ */
 export function localCase(
   arg: string,
   workspace: Workspace | undefined,
   cwd: string = process.cwd(),
 ): CaseLocation {
-  return resolveCaseArg({ arg, cwd, workspace, isDir });
+  const location = resolveCaseArg({ arg, cwd, workspace, isDir });
+  adoptLegacyBank(location.dir);
+  return location;
 }

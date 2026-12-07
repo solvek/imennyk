@@ -32,7 +32,7 @@ function pack(bank: string, overrides: Partial<PackInput> = {}): ReturnType<type
 }
 
 function bankIn(options: Parameters<typeof makeBank>[1] = {}): string {
-  return makeBank(join(tempDir(), "case.sqlite"), options);
+  return makeBank(join(tempDir(), "bank.sqlite"), options);
 }
 
 function problems(result: ReturnType<typeof packBank>): string[] {
@@ -321,7 +321,7 @@ describe("pack", () => {
     const path = bankIn();
     expect(pack(path, { scratchDir: scratch }).ok).toBe(true);
     expect(readdirSync(scratch)).toEqual([]);
-    expect(readdirSync(join(path, ".."))).toEqual(["case.sqlite"]);
+    expect(readdirSync(join(path, ".."))).toEqual(["bank.sqlite"]);
   });
 });
 

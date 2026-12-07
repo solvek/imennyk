@@ -30,7 +30,7 @@ async function caseFolder(dir: string, raw = join(dir, "raw")): Promise<Buffer> 
   const png = await pagePng();
   writeFileSync(join(raw, "p1.png"), png);
   writeFileSync(join(raw, "notes.txt"), "not a scan");
-  const db = openCaseDb(join(dir, "case.sqlite"));
+  const db = openCaseDb(join(dir, "bank.sqlite"));
   db.prepare(
     "insert into scan (name, url, width, height) values ('p1', 'raw:p1.png', 600, 800)",
   ).run();
@@ -124,7 +124,7 @@ describe("markup command", () => {
         { scan: "p1", status: "written", version: 1, segments: 3 },
         { scan: "p2", status: "skipped", reason: "no-file" },
       ]);
-      const db = openCaseDb(join(dir, "case.sqlite"));
+      const db = openCaseDb(join(dir, "bank.sqlite"));
       const layout = selectRows(
         db,
         z.object({ origin: z.string(), tool: z.string(), created_at: z.string() }),
@@ -253,7 +253,7 @@ describe("markup command", () => {
   it("names a scan whose file is not the size the bank has, and goes on", SLOW, async () => {
     const dir = mkdtempSync(join(tmpdir(), "imennyk-markup-"));
     await caseFolder(dir);
-    const db = openCaseDb(join(dir, "case.sqlite"));
+    const db = openCaseDb(join(dir, "bank.sqlite"));
     db.prepare("update scan set width = 601 where name = 'p1'").run();
     db.close();
     const { run } = harness(dir);

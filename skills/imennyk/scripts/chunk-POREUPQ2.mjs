@@ -7371,7 +7371,15 @@ var require_dist = __commonJS({
 });
 
 // src/workspace/fs.ts
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute as isAbsolute2, join as join2, relative, sep } from "node:path";
 
@@ -27170,7 +27178,8 @@ function creditFromOperator(text) {
 
 // src/workspace/locate.ts
 import { dirname, isAbsolute, join, resolve } from "node:path";
-var BANK_FILE = "case.sqlite";
+var BANK_FILE = "bank.sqlite";
+var LEGACY_BANK_FILE = "case.sqlite";
 var WorkspaceNotFound = class extends Error {
 };
 function findWorkspaceRoot(options) {
@@ -27287,6 +27296,15 @@ function folderRawStore(dir) {
     }
   };
 }
+var BANK_FILES = ["-wal", "-shm", "-journal", ""];
+function adoptLegacyBank(dir) {
+  const bank = join2(dir, BANK_FILE);
+  const legacy = join2(dir, LEGACY_BANK_FILE);
+  if (existsSync(bank) || !existsSync(legacy)) return false;
+  for (const side of BANK_FILES)
+    if (existsSync(legacy + side)) renameSync(legacy + side, bank + side);
+  return true;
+}
 function subfolders(root) {
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
@@ -27298,8 +27316,16 @@ function catalog(root, rawDir, accepts) {
   };
   return {
     list: () => subfolders(root).filter(accepts),
-    hasBank: (key) => existsSync(join2(root, known(key), BANK_FILE)),
-    bankPath: (key) => join2(root, known(key), BANK_FILE),
+    hasBank: (key) => {
+      const dir = join2(root, known(key));
+      adoptLegacyBank(dir);
+      return existsSync(join2(dir, BANK_FILE));
+    },
+    bankPath: (key) => {
+      const dir = join2(root, known(key));
+      adoptLegacyBank(dir);
+      return join2(dir, BANK_FILE);
+    },
     raw: (key) => folderRawStore(rawDir(known(key)))
   };
 }
@@ -27383,7 +27409,9 @@ function localWorkspace(explicit, place = processPlace()) {
   return root === void 0 ? void 0 : loadWorkspace(root, place.home);
 }
 function localCase(arg, workspace, cwd = process.cwd()) {
-  return resolveCaseArg({ arg, cwd, workspace, isDir });
+  const location = resolveCaseArg({ arg, cwd, workspace, isDir });
+  adoptLegacyBank(location.dir);
+  return location;
 }
 
 export {
@@ -27392,12 +27420,14 @@ export {
   external_exports,
   WORKSPACE_FILE,
   setWorkspaceCredit,
+  BANK_FILE,
   caseKey,
   workspaceCase,
   resolveCaseArg,
   isRawName,
   wipeRaw,
   folderRawStore,
+  adoptLegacyBank,
   folderCatalog,
   workspaceCatalog,
   createWorkspace,

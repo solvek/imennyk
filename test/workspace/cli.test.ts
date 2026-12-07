@@ -127,7 +127,7 @@ describe("workspace show, case and key", () => {
     expect(JSON.parse(result.stdout)).toEqual({
       key: "ДАЖО-1-74-406",
       dir: join(dir, "ws", "cases", "ДАЖО-1-74-406"),
-      bank: join(dir, "ws", "cases", "ДАЖО-1-74-406", "case.sqlite"),
+      bank: join(dir, "ws", "cases", "ДАЖО-1-74-406", "bank.sqlite"),
       raw: join(dir, "ws", "raw", "ДАЖО-1-74-406"),
       layout: "workspace",
     });

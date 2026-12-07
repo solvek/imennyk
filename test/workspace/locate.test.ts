@@ -107,7 +107,7 @@ describe("where a case is", () => {
     expect(workspaceCase(workspace, "ДАЖО-1-74-406")).toEqual({
       key: "ДАЖО-1-74-406",
       dir: "/w/cases/ДАЖО-1-74-406",
-      bank: "/w/cases/ДАЖО-1-74-406/case.sqlite",
+      bank: "/w/cases/ДАЖО-1-74-406/bank.sqlite",
       raw: "/home/jane/raw/ДАЖО-1-74-406",
       layout: "workspace",
     });
@@ -117,7 +117,7 @@ describe("where a case is", () => {
     expect(folderCase("/old/ДАЖО-1-74-406")).toEqual({
       key: "ДАЖО-1-74-406",
       dir: "/old/ДАЖО-1-74-406",
-      bank: "/old/ДАЖО-1-74-406/case.sqlite",
+      bank: "/old/ДАЖО-1-74-406/bank.sqlite",
       raw: "/old/ДАЖО-1-74-406/raw",
       layout: "folder",
     });
@@ -127,10 +127,10 @@ describe("where a case is", () => {
     const isDir = (path: string): boolean => path === "/here/existing";
     const resolve = (arg: string, ws: typeof workspace | undefined): string =>
       resolveCaseArg({ arg, cwd: "/here", workspace: ws, isDir }).bank;
-    expect(resolve("existing", workspace)).toBe("/here/existing/case.sqlite");
-    expect(resolve("./new", workspace)).toBe("/here/new/case.sqlite");
-    expect(resolve("new", undefined)).toBe("/here/new/case.sqlite");
-    expect(resolve("new", workspace)).toBe("/w/cases/new/case.sqlite");
+    expect(resolve("existing", workspace)).toBe("/here/existing/bank.sqlite");
+    expect(resolve("./new", workspace)).toBe("/here/new/bank.sqlite");
+    expect(resolve("new", undefined)).toBe("/here/new/bank.sqlite");
+    expect(resolve("new", workspace)).toBe("/w/cases/new/bank.sqlite");
   });
 
   it("refuses a key that leaves the folder of cases", () => {

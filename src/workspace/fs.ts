@@ -1,6 +1,14 @@
 // The disk implementation of the storage: folders and files. Only the command lines use it; the
 // core gets a RawStore or a CaseCatalog.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
@@ -9,7 +17,7 @@ import {
   parseWorkspaceConfig,
   WORKSPACE_FILE,
 } from "./config.ts";
-import { BANK_FILE, isCaseKey, workspaceAt, type Workspace } from "./locate.ts";
+import { BANK_FILE, isCaseKey, LEGACY_BANK_FILE, workspaceAt, type Workspace } from "./locate.ts";
 import { requireRawName, type CaseCatalog, type RawStore } from "./store.ts";
 
 /** The raw files in a folder; the folder is created on the first write. */
@@ -40,6 +48,24 @@ export function folderRawStore(dir: string): RawStore {
   };
 }
 
+/** The files SQLite keeps beside a database, the database itself last. */
+const BANK_FILES = ["-wal", "-shm", "-journal", ""] as const;
+
+/**
+ * A bank under its old name (`case.sqlite`) in the case folder `dir` becomes `bank.sqlite`, with
+ * the files SQLite keeps beside it; only when there is no `bank.sqlite` yet. The database itself is
+ * renamed last, so a rename stopped half way is finished by the next call. Returns whether a bank
+ * was renamed.
+ */
+export function adoptLegacyBank(dir: string): boolean {
+  const bank = join(dir, BANK_FILE);
+  const legacy = join(dir, LEGACY_BANK_FILE);
+  if (existsSync(bank) || !existsSync(legacy)) return false;
+  for (const side of BANK_FILES)
+    if (existsSync(legacy + side)) renameSync(legacy + side, bank + side);
+  return true;
+}
+
 function subfolders(root: string): string[] {
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true })
@@ -60,8 +86,16 @@ function catalog(
   };
   return {
     list: () => subfolders(root).filter(accepts),
-    hasBank: (key) => existsSync(join(root, known(key), BANK_FILE)),
-    bankPath: (key) => join(root, known(key), BANK_FILE),
+    hasBank: (key) => {
+      const dir = join(root, known(key));
+      adoptLegacyBank(dir);
+      return existsSync(join(dir, BANK_FILE));
+    },
+    bankPath: (key) => {
+      const dir = join(root, known(key));
+      adoptLegacyBank(dir);
+      return join(dir, BANK_FILE);
+    },
     raw: (key) => folderRawStore(rawDir(known(key))),
   };
 }

@@ -9,15 +9,16 @@ import {
   caseState,
   diskIndexStore,
   searchCases
-} from "./chunk-N6F5UEOO.mjs";
-import "./chunk-MO7PCADM.mjs";
+} from "./chunk-WO3N2B3H.mjs";
+import "./chunk-2HXWIIWH.mjs";
 import {
+  adoptLegacyBank,
   localWorkspace,
   processPlace,
   resolveCaseArg,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-DPMAV2L7.mjs";
+} from "./chunk-POREUPQ2.mjs";
 
 // src/search/cli.ts
 import { performance } from "node:perf_hooks";
@@ -75,6 +76,7 @@ function locate(args, explicit, io) {
     }
   };
   const locations = args.map((arg) => resolveCaseArg({ arg, cwd: io.cwd, workspace, isDir }));
+  for (const location of locations) adoptLegacyBank(location.dir);
   for (const location of locations)
     if (!existsSync(location.bank)) throw new Error(`no bank in ${location.dir}`);
   const keys = locations.map((location) => location.key);

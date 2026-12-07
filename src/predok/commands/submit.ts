@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { hasKnownSource, KNOWN_SOURCE_NOTICE } from "../../submit/check.ts";
+import { BANK_ENTRY } from "../../submit/manifest.ts";
 import { PackageError, readPackage } from "../../submit/package.ts";
 import { PredokError } from "../errors.ts";
 import { type CommandContext, type CommandSpec, UsageError } from "../io.ts";
@@ -143,7 +144,7 @@ async function run(context: CommandContext): Promise<number> {
 function knownSourceNotices(bank: Uint8Array): string[] {
   const dir = mkdtempSync(join(tmpdir(), "imennyk-submit-"));
   try {
-    const file = join(dir, "case.sqlite");
+    const file = join(dir, BANK_ENTRY);
     writeFileSync(file, bank);
     const db = new DatabaseSync(file, { readOnly: true });
     try {

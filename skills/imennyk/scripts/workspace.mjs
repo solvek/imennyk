@@ -2,16 +2,17 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   localOperatorPath
-} from "./chunk-GY5RVXHO.mjs";
+} from "./chunk-RUHZ46GV.mjs";
 import {
   WORKSPACE_FILE,
+  adoptLegacyBank,
   caseKey,
   createWorkspace,
   localWorkspace,
   processPlace,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-DPMAV2L7.mjs";
+} from "./chunk-POREUPQ2.mjs";
 
 // src/workspace/command.ts
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -179,6 +180,7 @@ ${from}
       const [key, ...extra] = args;
       if (key === void 0 || extra.length > 0) throw new UsageError("case takes one key");
       const location = workspaceCase(requireWorkspace(values.workspace, io), key);
+      adoptLegacyBank(location.dir);
       if (values.create === true) {
         mkdirSync(location.dir, { recursive: true });
         mkdirSync(location.raw, { recursive: true });

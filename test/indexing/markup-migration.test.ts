@@ -36,7 +36,7 @@ function migrationsUpTo(version: number): string {
 /** A bank file at schema version 18. */
 function bankV18(): { db: DatabaseSync; path: string } {
   const migrations = migrationsUpTo(18);
-  const path = join(tempDir(), "case.sqlite");
+  const path = join(tempDir(), "bank.sqlite");
   const db = new DatabaseSync(path);
   db.exec("pragma foreign_keys = on");
   migrate(db, migrations);

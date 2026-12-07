@@ -4,7 +4,7 @@
 
 ## Що в ній
 - `imennyk.yaml` — `version: 1`, `contributor.credit` (підпис автора), `cases` (тека справ, типово `cases/`), `raw` (тека сирих сканів, типово `raw/`, поза git), необов'язково `predok.mcp` (адреса MCP Предка). Шляхи — відносні до робочої теки, абсолютні або від `~/`. Невідоме поле — помилка: так у конфіг не потрапляє токен.
-- `<cases>/<ключ>/case.sqlite` — банка справи; поруч `dictionaries/` (знімки словників Предка, якщо їх брали — [dictionaries.md](dictionaries.md)) і `.index/` (пошук — [search.md](search.md)).
+- `<cases>/<ключ>/bank.sqlite` — банка справи (стару `case.sqlite` перша ж команда над справою перейменовує на `bank.sqlite`); поруч `dictionaries/` (знімки словників Предка, якщо їх брали — [dictionaries.md](dictionaries.md)) і `.index/` (пошук — [search.md](search.md)).
 - `<raw>/<ключ>/` — повнорозмірні скани справи; Гортач і розмітка беруть їх звідси. Їх не комітять.
 - Токенів і паролів у робочій теці немає: вхід у Предок живе в `~/.config/imennyk/` ([predok-login.md](predok-login.md)).
 
@@ -23,7 +23,7 @@
 | `workspace.mjs case <ключ> [--create]` | шляхи банки, теки справи й теки сирих сканів; `--create` створює теки |
 | `workspace.mjs key <архів> <шифр>` | ключ справи: пробіли й скісні риски стають дефісами |
 
-Немає робочої теки — запропонуй людині створити її (`workspace.mjs init`), але справа за шляхом працює й без неї: `case.sqlite` і `raw/` усередині теки справи.
+Немає робочої теки — запропонуй людині створити її (`workspace.mjs init`), але справа за шляхом працює й без неї: `bank.sqlite` і `raw/` усередині теки справи.
 
 ## Хто індексує
 Кожен прогін записує автора — того, хто запускає Іменник. У робочій теці це `contributor.credit` з `imennyk.yaml`; без неї — локальний файл людини (`$IMENNYK_OPERATOR`, або `$XDG_CONFIG_HOME/imennyk/operator.yaml`, або `~/.config/imennyk/operator.yaml`; зразок — [operator.sample.yaml](../assets/operator.sample.yaml)).

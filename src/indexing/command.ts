@@ -54,7 +54,7 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   Prints who runs the indexing; exit code 3 when it is not set up yet. --set writes the credit:
   one line of Markdown, in a workspace into contributor.credit of imennyk.yaml.`,
   init: `usage: indexing init <case> [--workspace DIR] [--json]
-  Creates the case database (case.sqlite), or brings an existing one to the current schema.`,
+  Creates the case database (bank.sqlite), or brings an existing one to the current schema.`,
   scans: `usage: indexing scans <case> <scans.json> [--workspace DIR] [--json]
   Adds scans from a file: [{name, url, width, height, md5?}].`,
   "run-start": `usage: indexing run-start <case> --model M [--session S] [--effort E] [--sha SHA] [--note N] [--json]

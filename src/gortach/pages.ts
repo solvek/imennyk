@@ -4,6 +4,7 @@ import { IMENNYK_MARK, IMENNYK_URL, PREDOK_MARK, PREDOK_URL } from "./brand.ts";
 import { esc, page } from "./html.ts";
 import { BACK_TO_CASES, caseHeader, caseNav, scanHref, searchForm } from "./nav.ts";
 import { REVIEW_STATUSES } from "../indexing/enums.ts";
+import { BANK_FILE } from "../workspace/locate.ts";
 import {
   reviewTone,
   type ItemFilter,
@@ -122,7 +123,7 @@ export function casesPage(cases: readonly string[]): string {
 export function noDatabasePage(caseName: string): string {
   return shell(
     caseName,
-    `${caseHeader(caseName, null)}<p>У цій теці немає бази справи (<code>case.sqlite</code>), тож переглядати нічого. Базу створює індексування.</p><p><a href="/">← до справ</a></p>`,
+    `${caseHeader(caseName, null)}<p>У цій теці немає бази справи (<code>${BANK_FILE}</code>), тож переглядати нічого. Базу створює індексування.</p><p><a href="/">← до справ</a></p>`,
   );
 }
 

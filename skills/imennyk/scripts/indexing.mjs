@@ -11,29 +11,29 @@ import {
   ingestReading,
   loadBase,
   parseNameKind
-} from "./chunk-VBNMOLG5.mjs";
-import "./chunk-LA2WJQU7.mjs";
+} from "./chunk-EM2AEMTX.mjs";
+import "./chunk-OIXKJ732.mjs";
 import {
   runSummary,
   startRun
-} from "./chunk-BSYNQTL4.mjs";
+} from "./chunk-ZJ76WN67.mjs";
 import "./chunk-2ESISUFS.mjs";
 import {
   caseSnapshotStore
-} from "./chunk-YVG7N32F.mjs";
+} from "./chunk-C32PIBZX.mjs";
 import {
   creditPath,
   readOperator,
   requireOperator,
   writeOperator
-} from "./chunk-GY5RVXHO.mjs";
-import "./chunk-KJQVJ3YW.mjs";
+} from "./chunk-RUHZ46GV.mjs";
+import "./chunk-T2237GUF.mjs";
 import "./chunk-QWSU7RHB.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-MO7PCADM.mjs";
+} from "./chunk-2HXWIIWH.mjs";
 import {
   __toESM,
   external_exports,
@@ -41,7 +41,7 @@ import {
   localWorkspace,
   processPlace,
   require_dist
-} from "./chunk-DPMAV2L7.mjs";
+} from "./chunk-POREUPQ2.mjs";
 
 // src/indexing/cli.ts
 import { execFileSync } from "node:child_process";
@@ -424,7 +424,7 @@ var COMMAND_HELP = {
   Prints who runs the indexing; exit code 3 when it is not set up yet. --set writes the credit:
   one line of Markdown, in a workspace into contributor.credit of imennyk.yaml.`,
   init: `usage: indexing init <case> [--workspace DIR] [--json]
-  Creates the case database (case.sqlite), or brings an existing one to the current schema.`,
+  Creates the case database (bank.sqlite), or brings an existing one to the current schema.`,
   scans: `usage: indexing scans <case> <scans.json> [--workspace DIR] [--json]
   Adds scans from a file: [{name, url, width, height, md5?}].`,
   "run-start": `usage: indexing run-start <case> --model M [--session S] [--effort E] [--sha SHA] [--note N] [--json]

@@ -25,7 +25,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "gortach-browse-"));
   for (const key of [A, B]) {
     mkdirSync(join(root, key), { recursive: true });
-    const db = openCaseDb(join(root, key, "case.sqlite"));
+    const db = openCaseDb(join(root, key, "bank.sqlite"));
     ids = fillMarkupCase(db, key === A ? "Ковальчук" : "Ковальчукъ");
     if (key === A) two = readTwice(db);
     db.close();
@@ -161,7 +161,7 @@ describe("lists and cards", () => {
     const html = await page(at(EMPTY, "/scans"));
     expect(html).toContain("немає бази справи");
     expect(await status(at(EMPTY, "/persons/1"))).toBe(404);
-    expect(existsSync(join(root, EMPTY, "case.sqlite"))).toBe(false);
+    expect(existsSync(join(root, EMPTY, "bank.sqlite"))).toBe(false);
   });
 });
 

@@ -2,26 +2,26 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   startRun
-} from "./chunk-BSYNQTL4.mjs";
+} from "./chunk-ZJ76WN67.mjs";
 import {
   DATE_QUALS,
   GENDERS
 } from "./chunk-2ESISUFS.mjs";
 import {
   requireOperator
-} from "./chunk-GY5RVXHO.mjs";
+} from "./chunk-RUHZ46GV.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-MO7PCADM.mjs";
+} from "./chunk-2HXWIIWH.mjs";
 import {
   external_exports,
   folderRawStore,
   localCase,
   localWorkspace,
   processPlace
-} from "./chunk-DPMAV2L7.mjs";
+} from "./chunk-POREUPQ2.mjs";
 
 // src/familysearch/tree/command.ts
 import { parseArgs } from "node:util";
@@ -728,7 +728,7 @@ var HELP = {
   "": `usage: familysearch-tree <command> <case> [--workspace DIR] [options]
   <case> is a case folder, or the key of a case of the workspace.
   fetch <case>    --root ID [--root ID \u2026] [--allow ID \u2026]: ancestors of the roots \u2192 raw/tree-<ID>.json
-  ingest <case>   --model M: every raw/tree-*.json not yet read \u2192 case.sqlite
+  ingest <case>   --model M: every raw/tree-*.json not yet read \u2192 bank.sqlite
   Every command takes --help and --json. Chrome of the host must be up for fetch
   (references/familysearch-scans.md). Exit codes: 0 done, 1 error, 2 wrong arguments.`,
   fetch: `usage: familysearch-tree fetch <case> --root ID [--root ID \u2026] [--allow ID \u2026] [--workspace DIR] [--json]

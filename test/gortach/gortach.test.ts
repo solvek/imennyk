@@ -19,7 +19,7 @@ let server: Gortach;
 let base: string;
 
 function dbPath(name = CASE): string {
-  return join(root, name, "case.sqlite");
+  return join(root, name, "bank.sqlite");
 }
 
 function build(name: string, withSample: boolean): void {
@@ -205,9 +205,9 @@ describe("cases", () => {
     const response = await get("/c/notes/doubts");
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("немає бази справи");
-    expect(existsSync(join(root, "notes", "case.sqlite"))).toBe(false);
+    expect(existsSync(join(root, "notes", "bank.sqlite"))).toBe(false);
     expect((await post("/c/notes/doubts/1/reopen")).status).toBe(404);
-    expect(existsSync(join(root, "notes", "case.sqlite"))).toBe(false);
+    expect(existsSync(join(root, "notes", "bank.sqlite"))).toBe(false);
   });
 });
 
@@ -217,7 +217,7 @@ describe("scans", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/jpeg");
     expect(await response.text()).toBe("fake-jpeg");
-    for (const name of ["n_2.jpg", "case.sqlite", "..%2Fcase.sqlite", "x.png"]) {
+    for (const name of ["n_2.jpg", "bank.sqlite", "..%2Fbank.sqlite", "x.png"]) {
       expect((await get(`/c/${CASE}/raw/${name}`)).status).toBe(404);
     }
   });

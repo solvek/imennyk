@@ -9,7 +9,7 @@ export const GORTACH_HELP = `usage: gortach [--root DIR] [--workspace DIR] [--po
   people, events (households and records), ties, places, search over all cases, and the review
   of doubts and of the sample. It listens on 127.0.0.1 only and has no sign-in; from another
   machine reach it through an SSH tunnel (the command is printed on start).
-  --root DIR        a folder whose sub-folders are cases (case.sqlite and raw/ in each)
+  --root DIR        a folder whose sub-folders are cases (bank.sqlite and raw/ in each)
   --workspace DIR   the workspace (imennyk.yaml) when there is no --root; default: the one the
                     command runs in, else the current folder as --root
   --port N          the port, 0–65535 (default ${String(DEFAULT_PORT)}; 0 picks a free one)

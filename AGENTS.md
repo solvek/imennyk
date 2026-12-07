@@ -16,7 +16,7 @@ Imennyk was split out of [Grapa](https://github.com/solvek/grapa), a genealogica
 Documentation in `docs/` and OpenSpec artifacts are written in Ukrainian. Code, identifiers, comments and commit messages are in English.
 
 Glossary (as in Grapa):
-- **банка** (bank) — a local SQL database with data prepared for loading: persons, events, ties, places, the source. One archival case — one bank (`case.sqlite`).
+- **банка** (bank) — a local SQL database with data prepared for loading: persons, events, ties, places, the source. One archival case — one bank (`bank.sqlite`).
 - **банкувати** — prepare a bank for a task; when the task needs scans, this includes getting, reading and indexing them.
 - **індексування** — reading scans and writing what is read into the bank: persons, events, ties, doubts.
 - **прогін** (run) — one reading pass in a bank: one model, one part of a case.

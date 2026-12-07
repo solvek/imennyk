@@ -5,7 +5,10 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { WORKSPACE_FILE, type WorkspaceConfig } from "./config.ts";
 
 /** The bank of a case: the file name inside its folder. */
-export const BANK_FILE = "case.sqlite";
+export const BANK_FILE = "bank.sqlite";
+
+/** The name of the bank before it was `bank.sqlite`; such a bank is renamed when found (fs.ts). */
+export const LEGACY_BANK_FILE = "case.sqlite";
 
 export type Env = Readonly<Record<string, string | undefined>>;
 

@@ -17,7 +17,7 @@ export const TOOL = { name: "imennyk", version: VERSION } as const;
 const HELP = `usage: imennyk pack <case> [--out FILE] [--force] [--offline] [--allow-weak-sample]
                     [--workspace DIR] [--json]
 Checks the bank of the case (a case folder or the key of a case of the workspace) and builds the
-package for Predok: one zip with manifest.json and case.sqlite. The bank is only read: it is not
+package for Predok: one zip with manifest.json and the bank as case.sqlite. The bank is only read: it is not
 migrated and not changed. The same checks the server makes are made here; a bank that fails one is
 not packed, and the reason is named.
 What Predok accepts (versions of the bank, the size, the threshold of the sample) is asked from

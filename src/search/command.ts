@@ -4,7 +4,7 @@
 import { existsSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { workspaceCatalog } from "../workspace/fs.ts";
+import { adoptLegacyBank, workspaceCatalog } from "../workspace/fs.ts";
 import { localWorkspace, type Place } from "../workspace/local.ts";
 import { resolveCaseArg, workspaceCase, type CaseLocation } from "../workspace/locate.ts";
 import { buildCase, caseState, searchCases, type CaseState, type SearchCases } from "./cases.ts";
@@ -77,6 +77,7 @@ function locate(
     }
   };
   const locations = args.map((arg) => resolveCaseArg({ arg, cwd: io.cwd, workspace, isDir }));
+  for (const location of locations) adoptLegacyBank(location.dir);
   for (const location of locations)
     if (!existsSync(location.bank)) throw new Error(`no bank in ${location.dir}`);
   const keys = locations.map((location) => location.key);

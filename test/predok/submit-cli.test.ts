@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 
 function caseBank(key = "ВОА-1-77-1234", options: Parameters<typeof makeBank>[1] = {}): string {
-  return makeBank(join(m.workspace, "cases", key, "case.sqlite"), options);
+  return makeBank(join(m.workspace, "cases", key, "bank.sqlite"), options);
 }
 
 /** A package made by `pack`, as a person would have it. */
@@ -199,12 +199,12 @@ describe("imennyk pack", () => {
   });
 
   it("packs a case folder given by path, and does not touch the bank", async () => {
-    const bank = makeBank(join(m.home, "plain", "case.sqlite"));
+    const bank = makeBank(join(m.home, "plain", "bank.sqlite"));
     const before = readFileSync(bank);
     const result = await m.run(["pack", join(m.home, "plain"), "--offline", "--json"]);
     expect(result.code).toBe(0);
     expect(readFileSync(bank)).toEqual(before);
-    expect(readdirSync(join(m.home, "plain"))).toEqual(["case.sqlite"]);
+    expect(readdirSync(join(m.home, "plain"))).toEqual(["bank.sqlite"]);
   });
 
   it("fails with 1 for a case without a bank and with 2 without a case", async () => {
@@ -393,7 +393,7 @@ describe("imennyk submit", () => {
       f.storageStatus = 500;
       third.predok.submissions = f;
       await third.login();
-      makeBank(join(third.workspace, "cases", "ВОА-1-77-1234", "case.sqlite"));
+      makeBank(join(third.workspace, "cases", "ВОА-1-77-1234", "bank.sqlite"));
       await third.run(["pack", "ВОА-1-77-1234", "--offline"]);
       const sent = await third.run([
         "submit",
@@ -455,7 +455,7 @@ describe("imennyk submit", () => {
     writeFileSync(cut, bytes.subarray(0, bytes.length - 10));
     expect((await m.run(["submit", cut, "--accept-terms", "2026-12-01"])).code).toBe(1);
     expect(fake.created).toEqual([]);
-    sql(join(m.workspace, "cases", "ВОА-1-77-1234", "case.sqlite"), "select 1");
+    sql(join(m.workspace, "cases", "ВОА-1-77-1234", "bank.sqlite"), "select 1");
   });
 });
 

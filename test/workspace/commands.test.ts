@@ -44,14 +44,14 @@ describe("a case folder by path", () => {
     const { workspace, location } = caseIn(dir, "old-case");
     expect(workspace).toBeUndefined();
     openCaseDb(location.bank).close();
-    expect(existsSync(join(dir, "old-case", "case.sqlite"))).toBe(true);
+    expect(existsSync(join(dir, "old-case", "bank.sqlite"))).toBe(true);
     expect(location.raw).toBe(join(dir, "old-case", "raw"));
   });
 
   it("takes an existing folder by path even inside a workspace", () => {
     const root = makeWorkspace();
     mkdirSync(join(root, "here"));
-    expect(caseIn(root, "here").location.bank).toBe(join(root, "here", "case.sqlite"));
+    expect(caseIn(root, "here").location.bank).toBe(join(root, "here", "bank.sqlite"));
   });
 
   it("credits the run from operator.yaml outside a workspace", () => {
@@ -65,13 +65,13 @@ describe("the key of a case of the workspace", () => {
     const root = makeWorkspace();
     mkdirSync(join(root, "deep", "er"), { recursive: true });
     const { location } = caseIn(join(root, "deep", "er"), KEY);
-    expect(location.bank).toBe(join(root, "cases", KEY, "case.sqlite"));
+    expect(location.bank).toBe(join(root, "cases", KEY, "bank.sqlite"));
     expect(location.raw).toBe(join(root, "raw", KEY));
   });
 
   it("finds the workspace by --workspace from anywhere", () => {
     const root = makeWorkspace();
-    expect(caseIn(dir, KEY, root).location.bank).toBe(join(root, "cases", KEY, "case.sqlite"));
+    expect(caseIn(dir, KEY, root).location.bank).toBe(join(root, "cases", KEY, "bank.sqlite"));
   });
 
   it("credits the run from the workspace before operator.yaml", () => {

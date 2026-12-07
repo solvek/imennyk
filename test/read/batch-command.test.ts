@@ -20,7 +20,7 @@ function caseFolder(): string {
   mkdirSync(join(dir, "raw"));
   writeFileSync(join(dir, "raw", "s1.jpg"), "stand-in s1");
   writeFileSync(join(dir, "raw", "s2.jpg"), "stand-in s2");
-  const db = openCaseDb(join(dir, "case.sqlite"));
+  const db = openCaseDb(join(dir, "bank.sqlite"));
   for (const name of ["s1", "s2", "s3"]) {
     db.prepare("insert into scan (name, url, width, height) values (?, 'u', 1200, 900)").run(name);
   }
@@ -151,7 +151,7 @@ describe("read-batch prepare", () => {
 describe("read-batch accept", () => {
   it("writes the files into the folder and the scans into the run", async () => {
     const dir = caseFolder();
-    const db = openCaseDb(join(dir, "case.sqlite"));
+    const db = openCaseDb(join(dir, "bank.sqlite"));
     const runId = startRun(db, { startedAt: "2026-12-03T10:00:00Z", model: "m" });
     db.close();
     const text = "scan s1\nyear 1912\ncols L 100 500\npage L\n300;H;m;Иванъ;;Сидоренко;44;1\n";
@@ -178,7 +178,7 @@ describe("read-batch accept", () => {
     expect(out).toContain("s2\texpired\tfile none\twaiting");
     expect(out).toContain("ingested 1, already 0, failed 0, waiting 1");
     expect(readFileSync(join(dir, "r", "s1.txt"), "utf8")).toBe(text);
-    const check = openCaseDb(join(dir, "case.sqlite"));
+    const check = openCaseDb(join(dir, "bank.sqlite"));
     expect(selectRows(check, z.object({ given: z.string() }), "select given from person")).toEqual([
       { given: "Иванъ" },
     ]);
@@ -212,7 +212,7 @@ page L
 
   it("writes the files only, reads the flagged rows again and then writes the run", async () => {
     const dir = caseFolder();
-    const db = openCaseDb(join(dir, "case.sqlite"));
+    const db = openCaseDb(join(dir, "bank.sqlite"));
     const runId = startRun(db, { startedAt: "2026-12-03T10:00:00Z", model: "m" });
     db.close();
     writeFileSync(join(dir, "results.jsonl"), `${succeeded("s_s1", text)}\n`);
@@ -232,7 +232,7 @@ page L
     expect(files.code).toBe(0);
     expect(files.out).toContain("s1\tsucceeded\tfile written\theld");
     const count = (): number => {
-      const check = openCaseDb(join(dir, "case.sqlite"));
+      const check = openCaseDb(join(dir, "bank.sqlite"));
       const n = selectRows(
         check,
         z.object({ n: z.number() }),
@@ -287,7 +287,7 @@ page L
     const written = await run("accept", dir, String(runId), "results.jsonl", "--dir", "r");
     expect(written.code).toBe(0);
     expect(written.out).toContain("s1\tsucceeded\tfile kept\tingested");
-    const check = openCaseDb(join(dir, "case.sqlite"));
+    const check = openCaseDb(join(dir, "bank.sqlite"));
     expect(
       selectRows(
         check,

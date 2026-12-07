@@ -18,7 +18,7 @@ const HELP: Readonly<Record<string, string>> = {
   "": `usage: familysearch-tree <command> <case> [--workspace DIR] [options]
   <case> is a case folder, or the key of a case of the workspace.
   fetch <case>    --root ID [--root ID …] [--allow ID …]: ancestors of the roots → raw/tree-<ID>.json
-  ingest <case>   --model M: every raw/tree-*.json not yet read → case.sqlite
+  ingest <case>   --model M: every raw/tree-*.json not yet read → bank.sqlite
   Every command takes --help and --json. Chrome of the host must be up for fetch
   (references/familysearch-scans.md). Exit codes: 0 done, 1 error, 2 wrong arguments.`,
   fetch: `usage: familysearch-tree fetch <case> --root ID [--root ID …] [--allow ID …] [--workspace DIR] [--json]

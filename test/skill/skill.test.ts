@@ -56,7 +56,7 @@ describe("skill scripts", () => {
       cwd: dir,
       stdio: "pipe",
     });
-    const db = new DatabaseSync(join(dir, "case/case.sqlite"));
+    const db = new DatabaseSync(join(dir, "case/bank.sqlite"));
     const { user_version: version } = z
       .object({ user_version: z.number() })
       .parse({ ...db.prepare("pragma user_version").get() });

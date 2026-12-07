@@ -2,11 +2,11 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-LA2WJQU7.mjs";
+} from "./chunk-OIXKJ732.mjs";
 import {
   readRunErrorRate,
   writeRunErrorRate
-} from "./chunk-BSYNQTL4.mjs";
+} from "./chunk-ZJ76WN67.mjs";
 import {
   REVIEW_STATUSES
 } from "./chunk-2ESISUFS.mjs";
@@ -19,20 +19,21 @@ import {
   ENTRY_KINDS,
   diskIndexStore,
   searchCases
-} from "./chunk-N6F5UEOO.mjs";
+} from "./chunk-WO3N2B3H.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-MO7PCADM.mjs";
+} from "./chunk-2HXWIIWH.mjs";
 import {
+  BANK_FILE,
   external_exports,
   folderCatalog,
   isRawName,
   localWorkspace,
   wipeRaw,
   workspaceCatalog
-} from "./chunk-DPMAV2L7.mjs";
+} from "./chunk-POREUPQ2.mjs";
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
@@ -46,7 +47,7 @@ var GORTACH_HELP = `usage: gortach [--root DIR] [--workspace DIR] [--port N] [--
   people, events (households and records), ties, places, search over all cases, and the review
   of doubts and of the sample. It listens on 127.0.0.1 only and has no sign-in; from another
   machine reach it through an SSH tunnel (the command is printed on start).
-  --root DIR        a folder whose sub-folders are cases (case.sqlite and raw/ in each)
+  --root DIR        a folder whose sub-folders are cases (bank.sqlite and raw/ in each)
   --workspace DIR   the workspace (imennyk.yaml) when there is no --root; default: the one the
                     command runs in, else the current folder as --root
   --port N          the port, 0\u201365535 (default ${String(DEFAULT_PORT)}; 0 picks a free one)
@@ -1597,7 +1598,7 @@ function casesPage(cases) {
 function noDatabasePage(caseName) {
   return shell(
     caseName,
-    `${caseHeader(caseName, null)}<p>\u0423 \u0446\u0456\u0439 \u0442\u0435\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0431\u0430\u0437\u0438 \u0441\u043F\u0440\u0430\u0432\u0438 (<code>case.sqlite</code>), \u0442\u043E\u0436 \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0430\u0442\u0438 \u043D\u0456\u0447\u043E\u0433\u043E. \u0411\u0430\u0437\u0443 \u0441\u0442\u0432\u043E\u0440\u044E\u0454 \u0456\u043D\u0434\u0435\u043A\u0441\u0443\u0432\u0430\u043D\u043D\u044F.</p><p><a href="/">\u2190 \u0434\u043E \u0441\u043F\u0440\u0430\u0432</a></p>`
+    `${caseHeader(caseName, null)}<p>\u0423 \u0446\u0456\u0439 \u0442\u0435\u0446\u0456 \u043D\u0435\u043C\u0430\u0454 \u0431\u0430\u0437\u0438 \u0441\u043F\u0440\u0430\u0432\u0438 (<code>${BANK_FILE}</code>), \u0442\u043E\u0436 \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0430\u0442\u0438 \u043D\u0456\u0447\u043E\u0433\u043E. \u0411\u0430\u0437\u0443 \u0441\u0442\u0432\u043E\u0440\u044E\u0454 \u0456\u043D\u0434\u0435\u043A\u0441\u0443\u0432\u0430\u043D\u043D\u044F.</p><p><a href="/">\u2190 \u0434\u043E \u0441\u043F\u0440\u0430\u0432</a></p>`
   );
 }
 function errorPage(message, backHref) {

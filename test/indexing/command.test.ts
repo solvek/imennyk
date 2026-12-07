@@ -34,7 +34,7 @@ describe("indexing command", () => {
     const dir = join(home, "case");
     const init = run(["init", dir, "--json"], home);
     expect(init.code).toBe(0);
-    expect(JSON.parse(init.stdout)).toEqual({ bank: join(dir, "case.sqlite") });
+    expect(JSON.parse(init.stdout)).toEqual({ bank: join(dir, "bank.sqlite") });
     expect(run(["operator"], home).code).toBe(3);
     const noOperator = run(["run-start", dir, "--model", "fake"], home);
     expect(noOperator.code).toBe(1);

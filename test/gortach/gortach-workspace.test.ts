@@ -20,7 +20,7 @@ let base: string;
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "gortach-ws-"));
   writeFileSync(join(root, "imennyk.yaml"), formatWorkspaceConfig({ raw: "scans" }));
-  const db = openCaseDb(join(root, "cases", KEY, "case.sqlite"));
+  const db = openCaseDb(join(root, "cases", KEY, "bank.sqlite"));
   db.exec(
     "insert into scan (name, url, width, height) values ('603', 'https://example.org/603', 2000, 2000)",
   );
@@ -76,6 +76,6 @@ describe("Gortach over a workspace", () => {
     const response = await fetch(href("/raw/wipe"), { method: "POST", redirect: "manual" });
     expect(response.status).toBe(303);
     expect(readdirSync(join(root, "scans", KEY))).toEqual([]);
-    expect(existsSync(join(root, "cases", KEY, "case.sqlite"))).toBe(true);
+    expect(existsSync(join(root, "cases", KEY, "bank.sqlite"))).toBe(true);
   });
 });

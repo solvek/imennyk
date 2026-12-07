@@ -25,7 +25,7 @@ describe("addScans", () => {
 describe("dumpCaseDb", () => {
   it("lists the rows of every table as text", () => {
     const dir = mkdtempSync(join(tmpdir(), "indexing-dump-"));
-    const path = join(dir, "case.sqlite");
+    const path = join(dir, "bank.sqlite");
     const db = openCaseDb(path);
     addScans(db, [{ name: "n_1", url: "u", width: 10, height: 20 }]);
     db.close();
@@ -36,7 +36,7 @@ describe("dumpCaseDb", () => {
 
   it("lists the markup and no box or text line", () => {
     const dir = mkdtempSync(join(tmpdir(), "indexing-dump-"));
-    const path = join(dir, "case.sqlite");
+    const path = join(dir, "bank.sqlite");
     const db = openCaseDb(path);
     addScans(db, [{ name: "n_1", url: "u", width: 10, height: 20 }]);
     db.exec(`
