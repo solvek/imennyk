@@ -455,9 +455,19 @@ describe("actions in a block", () => {
     expect(marks().some((m) => m.entity_id === Number(id))).toBe(false);
   });
 
-  it("does not change a name that is saved as it is", async () => {
+  /** The states of the doubts and sample places of a person. */
+  const itemStates = (id: number): { kind: string; status: string }[] =>
+    rows(
+      `select 'doubt' as kind, status from doubt where person_id = ${String(id)}
+       union all select 'sample', s.status from sample s
+         join name_mention m on m.id = s.name_mention_id where m.person_id = ${String(id)}`,
+    ).map((row) => ({ kind: String(row.kind), status: String(row.status) }));
+
+  it("saves a name as it is: the name stays, the person is checked like by the check box", async () => {
     const id = personId("Петро");
-    const before = rows("select * from sample order by id");
+    const person = rows(`select given, patronymic, surname from person where id = ${String(id)}`);
+    const read = rows("select id, read_text from sample order by id");
+    expect(itemStates(id).some((item) => item.status === "open")).toBe(true);
     const response = await act(`persons/${String(id)}/name`, {
       blk: String(segmentOf("Петро")),
       given: "Петро",
@@ -465,8 +475,27 @@ describe("actions in a block", () => {
       surname: "Петренко",
     });
     expect(response.status).toBe(200);
-    expect(rows("select * from sample order by id")).toEqual(before);
-    expect(marks().some((m) => m.entity_id === id)).toBe(false);
+    expect(await response.text()).toContain(`class="g-p v-1`);
+    expect(rows(`select given, patronymic, surname from person where id = ${String(id)}`)).toEqual(
+      person,
+    );
+    expect(marks()).toContainEqual({ kind: "person", entity_id: id, checked_at: NOW });
+    expect(itemStates(id).filter((item) => item.status === "open")).toEqual([]);
+    expect(itemStates(id).some((item) => item.status === "confirmed")).toBe(true);
+    // A sample place confirmed keeps the surname as read: only its state changed.
+    expect(rows("select id from sample order by id")).toEqual(read.map((r) => ({ id: r.id })));
+  });
+
+  it("a fix closes the other open items of the person as right", async () => {
+    const id = personId("Соломонія");
+    expect(itemStates(id).filter((item) => item.status === "open").length).toBeGreaterThan(1);
+    const response = await act(`persons/${String(id)}/name`, {
+      blk: String(segmentOf("Соломонія")),
+      given: "Соломонїя",
+    });
+    expect(response.status).toBe(200);
+    expect(itemStates(id).filter((item) => item.status === "open")).toEqual([]);
+    expect(marks()).toContainEqual({ kind: "person", entity_id: id, checked_at: NOW });
   });
 
   it("fixes the surname of a sample place and colours it red", async () => {

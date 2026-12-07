@@ -2334,6 +2334,150 @@ function findBlock(panel, segment) {
   return walk(panel.blocks);
 }
 
+// src/gortach/scan-hotkeys.ts
+function hotkeyAction(e) {
+  if (e.altKey) return null;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl) {
+    if (e.code === "Slash" && !e.shiftKey) return "invert";
+    if (e.code === "KeyK") return e.shiftKey ? "more-contrast" : "brighter";
+    if (e.code === "KeyJ") return e.shiftKey ? "less-contrast" : "darker";
+    return null;
+  }
+  if (e.key === "?") return "help";
+  if (e.shiftKey) {
+    switch (e.code) {
+      case "KeyR":
+        return "turn";
+      case "KeyD":
+        return "download";
+      case "ArrowUp":
+        return "pan-up";
+      case "ArrowDown":
+        return "pan-down";
+      case "ArrowLeft":
+        return "pan-left";
+      case "ArrowRight":
+        return "pan-right";
+      case "Equal":
+        return "zoom-in";
+      // «?» on the US layout, where the key is read before the layout gives «?».
+      case "Slash":
+        return "help";
+      default:
+        return null;
+    }
+  }
+  switch (e.code) {
+    case "Equal":
+    case "NumpadAdd":
+      return "zoom-in";
+    case "Minus":
+    case "NumpadSubtract":
+      return "zoom-out";
+    case "ArrowLeft":
+      return "prev-scan";
+    case "ArrowRight":
+      return "next-scan";
+    case "ArrowUp":
+      return "prev-block";
+    case "ArrowDown":
+      return "next-block";
+    case "Space":
+      return "check";
+    case "Enter":
+    case "NumpadEnter":
+      return "edit";
+    default:
+      return null;
+  }
+}
+function adjustLook(look, action) {
+  const by = action === "brighter" || action === "more-contrast" ? 0.1 : action === "darker" || action === "less-contrast" ? -0.1 : 0;
+  const part = action === "brighter" || action === "darker" ? "brightness" : "contrast";
+  if (by !== 0) {
+    const level = Math.min(3, Math.max(0.2, Math.round((look[part] + by) * 10) / 10));
+    return part === "brightness" ? { ...look, brightness: level } : { ...look, contrast: level };
+  }
+  if (action === "invert") return { ...look, invert: !look.invert };
+  if (action === "turn") return { ...look, turns: (look.turns + 1) % 4 };
+  return look;
+}
+function lookFilter(look) {
+  const parts = [];
+  if (look.invert) parts.push("invert(1)");
+  if (look.brightness !== 1) parts.push(`brightness(${String(look.brightness)})`);
+  if (look.contrast !== 1) parts.push(`contrast(${String(look.contrast)})`);
+  return parts.join(" ");
+}
+function readLook(text) {
+  const plain = { invert: false, brightness: 1, contrast: 1, turns: 0 };
+  if (text === null) return plain;
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return plain;
+  }
+  if (typeof value !== "object" || value === null) return plain;
+  const v = { ...value };
+  const { invert, brightness, contrast, turns } = v;
+  if (typeof invert !== "boolean" || typeof brightness !== "number" || typeof contrast !== "number")
+    return plain;
+  if (brightness < 0.2 || brightness > 3 || contrast < 0.2 || contrast > 3) return plain;
+  if (turns !== 0 && turns !== 1 && turns !== 2 && turns !== 3) return plain;
+  return { invert, brightness, contrast, turns };
+}
+function turnBox(box, turns, width, height) {
+  const [x, y, w, h] = box;
+  switch ((turns % 4 + 4) % 4) {
+    case 1:
+      return [height - y - h, x, h, w];
+    case 2:
+      return [width - x - w, height - y - h, w, h];
+    case 3:
+      return [y, width - x - w, h, w];
+    default:
+      return [x, y, w, h];
+  }
+}
+function turnTransform(turns, width, height) {
+  switch ((turns % 4 + 4) % 4) {
+    case 1:
+      return `translate(${String(height)}px,0px) rotate(90deg)`;
+    case 2:
+      return `translate(${String(width)}px,${String(height)}px) rotate(180deg)`;
+    case 3:
+      return `translate(0px,${String(width)}px) rotate(270deg)`;
+    default:
+      return "";
+  }
+}
+var HOTKEYS = [
+  { keys: "Ctrl + /", what: "\u0456\u043D\u0432\u0435\u0440\u0442\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u043B\u044C\u043E\u0440\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F" },
+  { keys: "Ctrl + K", what: "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u044F\u0441\u043A\u0440\u0430\u0432\u0456\u0441\u0442\u044C" },
+  { keys: "Ctrl + J", what: "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u044F\u0441\u043A\u0440\u0430\u0432\u0456\u0441\u0442\u044C" },
+  { keys: "Ctrl + Shift + K", what: "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442" },
+  { keys: "Ctrl + Shift + J", what: "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442" },
+  { keys: "=", what: "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u043C\u0430\u0441\u0448\u0442\u0430\u0431" },
+  { keys: "-", what: "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u043C\u0430\u0441\u0448\u0442\u0430\u0431" },
+  { keys: "Shift + R", what: "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u0440\u0430\u0432\u043E\u0440\u0443\u0447" },
+  { keys: "Shift + \u2191 \u2193 \u2190 \u2192", what: "\u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438 \u0441\u043A\u0430\u043D" },
+  { keys: "Shift + D", what: "\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F" },
+  { keys: "\u2190", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0441\u043A\u0430\u043D" },
+  { keys: "\u2192", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0441\u043A\u0430\u043D" },
+  { keys: "\u2191", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A" },
+  { keys: "\u2193", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A" },
+  { keys: "Space", what: "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E: \u0443\u0441\u0456 \u043B\u044E\u0434\u0438 \u0431\u043B\u043E\u043A\u0443 (\u0430\u0431\u043E \u0437\u043D\u044F\u0442\u0438 \u0437 \u0443\u0441\u0456\u0445)" },
+  {
+    keys: "Enter",
+    what: "\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043C'\u044F \u043B\u044E\u0434\u0438\u043D\u0438 \u0431\u043B\u043E\u043A\u0443; \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456 \u2014 \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0439 \u043F\u043E\u0437\u043D\u0430\u0447\u0438\u0442\u0438 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E\u044E"
+  },
+  { keys: "Tab", what: "\u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456 \u2014 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u043F\u043E\u043B\u0435 (\u0442\u0435\u043A\u0441\u0442 \u0432\u0438\u0434\u0456\u043B\u044F\u0454\u0442\u044C\u0441\u044F)" },
+  { keys: "Esc", what: "\u0437\u0430\u043A\u0440\u0438\u0442\u0438 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u0447\u0438 \u0446\u044E \u043F\u0456\u0434\u043A\u0430\u0437\u043A\u0443" },
+  { keys: "?", what: "\u0446\u044F \u043F\u0456\u0434\u043A\u0430\u0437\u043A\u0430" }
+];
+
 // src/gortach/scan-page.ts
 var DEFAULT_WIDTH_SHARE = 0.5;
 function homeView(width, height, scanWidth, share, box, keep2) {
@@ -2438,14 +2582,37 @@ var STYLE3 = `<style>
   .g-scan.g-full .g-side-toggle { display: inline-block; }
   .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
   .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
+  .g-keys-open { margin-left: auto; font: inherit; font-weight: 600; width: 26px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }
+  .g-keys-open + .g-side-toggle { margin-left: 0; }
+  .g-keys { max-width: min(560px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 12px 16px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
+  .g-keys::backdrop { background: rgb(0 0 0 / 0.3); }
+  .g-keys h3 { margin: 0 0 8px; }
+  .g-keys table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .g-keys td { padding: 4px 8px; border-top: 1px solid var(--soft); vertical-align: top; }
+  .g-keys td:first-child { white-space: nowrap; }
+  .g-keys kbd { font: 600 12px var(--mono, monospace); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper, transparent); }
+  .g-keys .g-keys-acts { display: flex; gap: 8px; justify-content: flex-end; margin: 10px 0 0; }
+  .g-keys button { font: inherit; font-size: 14px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
 </style>`;
 var SCRIPT = `<script>
 document.addEventListener("DOMContentLoaded", () => {
   const scan = document.querySelector(".g-scan");
   if (!scan || !scan.querySelector(".vp")) return;
   const homeView = ${homeView.toString()};
-  // What the scan shown does when the fullscreen goes on or off; set by init for each scan.
-  let onFull = () => {}, observer = null;
+  const hotkeyAction = ${hotkeyAction.toString()};
+  const adjustLook = ${adjustLook.toString()};
+  const lookFilter = ${lookFilter.toString()};
+  const readLook = ${readLook.toString()};
+  const turnBox = ${turnBox.toString()};
+  const turnTransform = ${turnTransform.toString()};
+  // How the image is shown (filters, turn): kept for the session of the tab, so it stays on the
+  // next scan, whether it comes as a new page or in place in fullscreen.
+  const LOOK_KEY = "gortach-look";
+  const stored = () => { try { return sessionStorage.getItem(LOOK_KEY); } catch (error) { return null; } };
+  let look = readLook(stored());
+  const keepLook = () => { try { sessionStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (error) { /* no storage: the look lives on this page only */ } };
+  // What the scan shown does when the fullscreen goes on or off, and on a hot key; set by init.
+  let onFull = () => {}, observer = null, onKey = () => false;
   const setFull = (on) => {
     scan.classList.toggle("g-full", on);
     document.documentElement.classList.toggle("g-lock", on);
@@ -2458,8 +2625,29 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
   });
+  // A field to type in: keys there are its own (a check box is not one).
+  const FIELD = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]';
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) setFull(false);
+    if (e.defaultPrevented || e.isComposing) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target && target.closest(FIELD)) {
+      // Esc in the editor of a name closes it; Enter there saves the form (the browser does it).
+      const editor = target.closest(".g-edit");
+      if (e.key === "Escape" && editor) { e.preventDefault(); editor.open = false; target.blur(); }
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) { setFull(false); return; }
+    const act = hotkeyAction(e);
+    if (!act) return;
+    // Enter on a link, button or summary the keyboard reached keeps its own meaning.
+    if (act === "edit" && target && target.closest("a, button, summary")) return;
+    if (onKey(act)) e.preventDefault();
+  });
+  // A button clicked with the mouse gives the focus back, so Space and Enter stay hot keys.
+  scan.addEventListener("click", (e) => {
+    const button = e.detail > 0 && e.target instanceof Element ? e.target.closest("button, summary, input[type=checkbox]") : null;
+    if (button) button.blur();
   });
   // Another scan. A new page would leave the fullscreen (a browser lets a page go into it only on a
   // click), so in fullscreen the page loads the scan and puts it in place: the element in
@@ -2508,11 +2696,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const inner = vp.querySelector(".vp-in");
   const sw = +vp.dataset.sw, share = +vp.dataset.share;
   let scale = 1, tx = 0, ty = 0, touched = false, focus = null, current = null;
-  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")"; };
+  const sh = +vp.dataset.sh;
+  const img = inner.querySelector("img");
+  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ") " + turnTransform(look.turns, sw, sh); };
   const place = (keep) => {
-    const v = homeView(vp.clientWidth, vp.clientHeight, sw, share, focus, keep);
+    const wide = look.turns % 2 === 1 ? sh : sw;
+    const v = homeView(vp.clientWidth, vp.clientHeight, wide, share, focus && turnBox(focus, look.turns, sw, sh), keep);
     scale = v.scale; tx = v.tx; ty = v.ty; apply();
   };
+  const paintLook = () => { if (img) img.style.filter = lookFilter(look); };
+  paintLook();
   const zoom = (k, cx, cy) => {
     touched = true;
     const next = Math.min(8, Math.max(0.02, scale * k));
@@ -2616,12 +2809,10 @@ document.addEventListener("DOMContentLoaded", () => {
   body.addEventListener("change", (e) => {
     if (e.target.matches("input[data-auto]")) e.target.form.requestSubmit();
   });
-  body.addEventListener("submit", async (e) => {
-    const form = e.target;
+  // Sends a form of a block in the background and puts the block the server answers in place.
+  const send = async (form, submitter) => {
     const blk = form.closest("[data-blk]");
-    if (!blk) return;
-    e.preventDefault();
-    const data = new URLSearchParams(new FormData(form, e.submitter));
+    const data = new URLSearchParams(new FormData(form, submitter));
     let answer;
     try {
       answer = await fetch(form.action, { method: "POST", body: data, headers: { "x-gortach": "block" } });
@@ -2634,7 +2825,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const t = document.createElement("template");
       t.innerHTML = text.trim();
       const fresh = t.content.firstElementChild;
-      if (fresh) blk.replaceWith(fresh);
+      if (fresh) {
+        if (blk.classList.contains("sel")) fresh.classList.add("sel");
+        blk.replaceWith(fresh);
+      }
       paint();
       if (current) {
         const [el, again] = blockOf(current);
@@ -2646,6 +2840,15 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!err) { err = document.createElement("p"); err.className = "g-err"; blk.append(err); }
       err.textContent = text;
     }
+  };
+  body.addEventListener("submit", (e) => {
+    if (!e.target.closest("[data-blk]")) return;
+    e.preventDefault();
+    send(e.target, e.submitter);
+  });
+  // A field of an editor of a name is selected whole when it gets the focus (Tab goes field by field).
+  body.addEventListener("focusin", (e) => {
+    if (e.target.matches(".g-edit input:not([type=hidden])")) e.target.select();
   });
   // The blocks with a person nobody has checked yet, in reading order.
   const todos = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.v-0"));
@@ -2676,6 +2879,105 @@ document.addEventListener("DOMContentLoaded", () => {
       if (href) go(href + (forward ? "#todo-first" : "#todo-last"));
     });
   }
+  // The selected block, the blocks in reading order, the persons of a block (not of its lines).
+  const selected = () => body.querySelector("[data-blk].sel");
+  const personsOf = (blk) => [...blk.querySelectorAll(":scope > .g-p")];
+  const stepBlock = (by) => {
+    const list = [...body.querySelectorAll("[data-blk]")];
+    const cur = selected();
+    const target = cur ? list[list.indexOf(cur) + by] : by > 0 ? list[0] : list[list.length - 1];
+    if (target) goBlock(target, "keep");
+  };
+  // Space: every person of the block checked, or, when all are, none. One form after another: each
+  // answer replaces the block.
+  const checkBlock = async () => {
+    const blk = selected();
+    if (!blk) return;
+    const key = blk.dataset.blk;
+    const persons = personsOf(blk);
+    const on = persons.some((p) => p.classList.contains("v-0"));
+    for (const id of persons.map((p) => p.dataset.person)) {
+      const now = body.querySelector('[data-blk="' + key + '"] > [data-person="' + id + '"] .g-chk input[type=checkbox]');
+      if (!now || now.checked === on) continue;
+      now.checked = on;
+      await send(now.form);
+    }
+  };
+  // Enter: the editor of the name of the first unchecked person of the block (or the first one).
+  const editBlock = () => {
+    const blk = selected();
+    if (!blk) return;
+    const persons = personsOf(blk);
+    const person = persons.find((p) => p.classList.contains("v-0")) || persons[0];
+    const editor = person && person.querySelector(".g-edit");
+    if (!editor) return;
+    editor.open = true;
+    const field = editor.querySelector("input:not([type=hidden])");
+    if (field) field.focus();
+  };
+  // The scan turns about the middle of the viewport: the point there stays there.
+  const turn = () => {
+    const W = vp.clientWidth, H = vp.clientHeight, odd = look.turns % 2 === 1;
+    const at = turnBox([(W / 2 - tx) / scale, (H / 2 - ty) / scale, 0, 0], (4 - look.turns) % 4, odd ? sh : sw, odd ? sw : sh);
+    look = adjustLook(look, "turn");
+    keepLook();
+    const to = turnBox([at[0], at[1], 0, 0], look.turns, sw, sh);
+    touched = true;
+    tx = W / 2 - to[0] * scale; ty = H / 2 - to[1] * scale;
+    apply();
+  };
+  const download = () => {
+    if (!img) return;
+    const a = document.createElement("a");
+    a.href = img.currentSrc || img.src;
+    a.download = "";
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  const keysDialog = scan.querySelector("dialog.g-keys");
+  const help = () => { if (keysDialog && !keysDialog.open) keysDialog.showModal(); };
+  const helpButton = side.querySelector(".g-keys-open");
+  if (helpButton) helpButton.addEventListener("click", help);
+  const plain = keysDialog && keysDialog.querySelector("[data-look=plain]");
+  if (plain) plain.addEventListener("click", () => {
+    look = readLook(null);
+    keepLook();
+    paintLook();
+    touched = false;
+    place(focus ? scale : null);
+  });
+  onKey = (act) => {
+    const W = vp.clientWidth, H = vp.clientHeight, step = Math.min(W, H) / 5;
+    switch (act) {
+      case "zoom-in": zoom(1.5, W / 2, H / 2); return true;
+      case "zoom-out": zoom(1 / 1.5, W / 2, H / 2); return true;
+      case "pan-up": touched = true; ty += step; apply(); return true;
+      case "pan-down": touched = true; ty -= step; apply(); return true;
+      case "pan-left": touched = true; tx += step; apply(); return true;
+      case "pan-right": touched = true; tx -= step; apply(); return true;
+      case "turn": turn(); return true;
+      case "download": download(); return true;
+      case "prev-scan":
+      case "next-scan": {
+        const a = vp.querySelector(act === "prev-scan" ? "a.g-arrow[rel=prev]" : "a.g-arrow[rel=next]");
+        if (a) a.click();
+        return true;
+      }
+      case "prev-block": stepBlock(-1); return true;
+      case "next-block": stepBlock(1); return true;
+      case "check": if (!selected()) return false; checkBlock(); return true;
+      case "edit": if (!selected()) return false; editBlock(); return true;
+      case "help": help(); return true;
+      default:
+        look = adjustLook(look, act);
+        keepLook();
+        paintLook();
+        return true;
+    }
+  };
   if (observer) observer.disconnect();
   observer = new ResizeObserver(() => { if (!touched) place(null); });
   observer.observe(vp);
@@ -2687,6 +2989,12 @@ document.addEventListener("DOMContentLoaded", () => {
   init();
 });
 </script>`;
+function keysDialog() {
+  const rows = HOTKEYS.map(
+    (k) => `<tr><td>${k.keys.split(" + ").map((key) => `<kbd>${esc(key)}</kbd>`).join(" + ")}</td><td>${esc(k.what)}</td></tr>`
+  ).join("");
+  return `<dialog class="g-keys" aria-label="\u0413\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456"><form method="dialog"><h3>\u0413\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456</h3><table>${rows}</table><p class="fine">Ctrl+Shift+J \u0456 Ctrl+Shift+K \u0434\u0435\u044F\u043A\u0456 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0438 \u0437\u0430\u0431\u0438\u0440\u0430\u044E\u0442\u044C \u0441\u043E\u0431\u0456 (\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438 \u0440\u043E\u0437\u0440\u043E\u0431\u043D\u0438\u043A\u0430).</p><div class="g-keys-acts"><button type="button" data-look="plain">\u0441\u043A\u0438\u043D\u0443\u0442\u0438 \u0432\u0438\u0433\u043B\u044F\u0434</button><button autofocus>\u0437\u0430\u043A\u0440\u0438\u0442\u0438</button></div></form></dialog>`;
+}
 var KIND_ORDER = { record: 0, line: 1, word: 2 };
 var num2 = (n) => String(n);
 function points(segment, width, height) {
@@ -2897,7 +3205,7 @@ function scanPage(data) {
       <div class="vp-zoom"><button type="button" data-act="out" title="\u043C\u0435\u043D\u0448\u0435">\u2212</button><button type="button" data-act="home" title="\u0442\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0441\u0448\u0442\u0430\u0431">\u25CE</button><button type="button" data-act="in" title="\u0431\u0456\u043B\u044C\u0448\u0435">+</button><button type="button" data-act="full" title="\u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D \u0456 \u043D\u0430\u0437\u0430\u0434" aria-pressed="false">\u26F6</button></div>
       <nav class="vp-nav" aria-label="\u0421\u0443\u0441\u0456\u0434\u043D\u0456 \u0441\u043A\u0430\u043D\u0438">${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}</nav>
     </div>
-    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E</a>`}<span class="fine">\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0439\u043E\u0433\u043E \u0431\u043B\u043E\u043A; \u043A\u043B\u0456\u043A \u043F\u043E \u0431\u043B\u043E\u043A\u0443 \u2014 \u0439\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456; \u26F6 \u2014 \u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D</span></div>`;
+    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E</a>`}<span class="fine">\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0439\u043E\u0433\u043E \u0431\u043B\u043E\u043A; \u043A\u043B\u0456\u043A \u043F\u043E \u0431\u043B\u043E\u043A\u0443 \u2014 \u0439\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456; \u26F6 \u2014 \u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D; ? \u2014 \u0433\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456</span></div>`;
   const layers = ["record", "line", "word"].map(
     (k) => `<label><input type="checkbox" data-layer="${k}" checked> ${word(SEGMENT_LABELS, k)}</label>`
   ).join("");
@@ -2908,9 +3216,10 @@ function scanPage(data) {
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
       <aside class="g-scan-side" aria-label="\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456">
-        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-side-toggle" aria-expanded="true" title="\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C">\u27E9</button></div>
+        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-keys-open" title="\u0433\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C">\u27E9</button></div>
         <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
       </aside>
+      ${keysDialog()}
     </div>`;
   return frame(caseName, `\u0441\u043A\u0430\u043D ${view.scan.name}`, "scans", body, STYLE3 + SCRIPT);
 }
@@ -3208,6 +3517,7 @@ function scanAct(db, raw, caseName, rest, form2, at, fragment) {
       if (action === "name") {
         const changes = nameChanges(db, id, person, run, form2);
         if (changes.length > 0) fixPersonNames(db, id, changes, at);
+        checkPerson(db, id, true, at);
       } else if (action === "check") {
         checkPerson(db, id, form2.getAll("on").at(-1) === "1", at);
       } else {

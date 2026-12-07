@@ -463,6 +463,9 @@ function scanAct(
       if (action === "name") {
         const changes = nameChanges(db, id, person, run, form);
         if (changes.length > 0) fixPersonNames(db, id, changes, at);
+        // Saving the name, changed or not, is a check by a human, as the check box: what the fix
+        // did not answer is right.
+        checkPerson(db, id, true, at);
       } else if (action === "check") {
         checkPerson(db, id, form.getAll("on").at(-1) === "1", at);
       } else {

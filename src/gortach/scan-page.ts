@@ -22,6 +22,15 @@ import {
 import { esc } from "./html.ts";
 import { scanHref, scanPath, sectionHref } from "./nav.ts";
 import { elementLabel, STATUS_LABELS } from "./pages.ts";
+import {
+  adjustLook,
+  HOTKEYS,
+  hotkeyAction,
+  lookFilter,
+  readLook,
+  turnBox,
+  turnTransform,
+} from "./scan-hotkeys.ts";
 import type { BlockPerson, Jumps, Neighbour, ScanBlock, ScanPanel } from "./scan-blocks.ts";
 
 /** The share of the width of a scan the viewport shows at first: a hand is read without zooming. */
@@ -143,6 +152,17 @@ const STYLE = `<style>
   .g-scan.g-full .g-side-toggle { display: inline-block; }
   .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
   .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
+  .g-keys-open { margin-left: auto; font: inherit; font-weight: 600; width: 26px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }
+  .g-keys-open + .g-side-toggle { margin-left: 0; }
+  .g-keys { max-width: min(560px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 12px 16px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
+  .g-keys::backdrop { background: rgb(0 0 0 / 0.3); }
+  .g-keys h3 { margin: 0 0 8px; }
+  .g-keys table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .g-keys td { padding: 4px 8px; border-top: 1px solid var(--soft); vertical-align: top; }
+  .g-keys td:first-child { white-space: nowrap; }
+  .g-keys kbd { font: 600 12px var(--mono, monospace); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper, transparent); }
+  .g-keys .g-keys-acts { display: flex; gap: 8px; justify-content: flex-end; margin: 10px 0 0; }
+  .g-keys button { font: inherit; font-size: 14px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
 </style>`;
 
 const SCRIPT = `<script>
@@ -150,8 +170,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const scan = document.querySelector(".g-scan");
   if (!scan || !scan.querySelector(".vp")) return;
   const homeView = ${homeView.toString()};
-  // What the scan shown does when the fullscreen goes on or off; set by init for each scan.
-  let onFull = () => {}, observer = null;
+  const hotkeyAction = ${hotkeyAction.toString()};
+  const adjustLook = ${adjustLook.toString()};
+  const lookFilter = ${lookFilter.toString()};
+  const readLook = ${readLook.toString()};
+  const turnBox = ${turnBox.toString()};
+  const turnTransform = ${turnTransform.toString()};
+  // How the image is shown (filters, turn): kept for the session of the tab, so it stays on the
+  // next scan, whether it comes as a new page or in place in fullscreen.
+  const LOOK_KEY = "gortach-look";
+  const stored = () => { try { return sessionStorage.getItem(LOOK_KEY); } catch (error) { return null; } };
+  let look = readLook(stored());
+  const keepLook = () => { try { sessionStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (error) { /* no storage: the look lives on this page only */ } };
+  // What the scan shown does when the fullscreen goes on or off, and on a hot key; set by init.
+  let onFull = () => {}, observer = null, onKey = () => false;
   const setFull = (on) => {
     scan.classList.toggle("g-full", on);
     document.documentElement.classList.toggle("g-lock", on);
@@ -164,8 +196,29 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
   });
+  // A field to type in: keys there are its own (a check box is not one).
+  const FIELD = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]';
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) setFull(false);
+    if (e.defaultPrevented || e.isComposing) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target && target.closest(FIELD)) {
+      // Esc in the editor of a name closes it; Enter there saves the form (the browser does it).
+      const editor = target.closest(".g-edit");
+      if (e.key === "Escape" && editor) { e.preventDefault(); editor.open = false; target.blur(); }
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) { setFull(false); return; }
+    const act = hotkeyAction(e);
+    if (!act) return;
+    // Enter on a link, button or summary the keyboard reached keeps its own meaning.
+    if (act === "edit" && target && target.closest("a, button, summary")) return;
+    if (onKey(act)) e.preventDefault();
+  });
+  // A button clicked with the mouse gives the focus back, so Space and Enter stay hot keys.
+  scan.addEventListener("click", (e) => {
+    const button = e.detail > 0 && e.target instanceof Element ? e.target.closest("button, summary, input[type=checkbox]") : null;
+    if (button) button.blur();
   });
   // Another scan. A new page would leave the fullscreen (a browser lets a page go into it only on a
   // click), so in fullscreen the page loads the scan and puts it in place: the element in
@@ -214,11 +267,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const inner = vp.querySelector(".vp-in");
   const sw = +vp.dataset.sw, share = +vp.dataset.share;
   let scale = 1, tx = 0, ty = 0, touched = false, focus = null, current = null;
-  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")"; };
+  const sh = +vp.dataset.sh;
+  const img = inner.querySelector("img");
+  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ") " + turnTransform(look.turns, sw, sh); };
   const place = (keep) => {
-    const v = homeView(vp.clientWidth, vp.clientHeight, sw, share, focus, keep);
+    const wide = look.turns % 2 === 1 ? sh : sw;
+    const v = homeView(vp.clientWidth, vp.clientHeight, wide, share, focus && turnBox(focus, look.turns, sw, sh), keep);
     scale = v.scale; tx = v.tx; ty = v.ty; apply();
   };
+  const paintLook = () => { if (img) img.style.filter = lookFilter(look); };
+  paintLook();
   const zoom = (k, cx, cy) => {
     touched = true;
     const next = Math.min(8, Math.max(0.02, scale * k));
@@ -322,12 +380,10 @@ document.addEventListener("DOMContentLoaded", () => {
   body.addEventListener("change", (e) => {
     if (e.target.matches("input[data-auto]")) e.target.form.requestSubmit();
   });
-  body.addEventListener("submit", async (e) => {
-    const form = e.target;
+  // Sends a form of a block in the background and puts the block the server answers in place.
+  const send = async (form, submitter) => {
     const blk = form.closest("[data-blk]");
-    if (!blk) return;
-    e.preventDefault();
-    const data = new URLSearchParams(new FormData(form, e.submitter));
+    const data = new URLSearchParams(new FormData(form, submitter));
     let answer;
     try {
       answer = await fetch(form.action, { method: "POST", body: data, headers: { "x-gortach": "block" } });
@@ -340,7 +396,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const t = document.createElement("template");
       t.innerHTML = text.trim();
       const fresh = t.content.firstElementChild;
-      if (fresh) blk.replaceWith(fresh);
+      if (fresh) {
+        if (blk.classList.contains("sel")) fresh.classList.add("sel");
+        blk.replaceWith(fresh);
+      }
       paint();
       if (current) {
         const [el, again] = blockOf(current);
@@ -352,6 +411,15 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!err) { err = document.createElement("p"); err.className = "g-err"; blk.append(err); }
       err.textContent = text;
     }
+  };
+  body.addEventListener("submit", (e) => {
+    if (!e.target.closest("[data-blk]")) return;
+    e.preventDefault();
+    send(e.target, e.submitter);
+  });
+  // A field of an editor of a name is selected whole when it gets the focus (Tab goes field by field).
+  body.addEventListener("focusin", (e) => {
+    if (e.target.matches(".g-edit input:not([type=hidden])")) e.target.select();
   });
   // The blocks with a person nobody has checked yet, in reading order.
   const todos = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.v-0"));
@@ -382,6 +450,105 @@ document.addEventListener("DOMContentLoaded", () => {
       if (href) go(href + (forward ? "#todo-first" : "#todo-last"));
     });
   }
+  // The selected block, the blocks in reading order, the persons of a block (not of its lines).
+  const selected = () => body.querySelector("[data-blk].sel");
+  const personsOf = (blk) => [...blk.querySelectorAll(":scope > .g-p")];
+  const stepBlock = (by) => {
+    const list = [...body.querySelectorAll("[data-blk]")];
+    const cur = selected();
+    const target = cur ? list[list.indexOf(cur) + by] : by > 0 ? list[0] : list[list.length - 1];
+    if (target) goBlock(target, "keep");
+  };
+  // Space: every person of the block checked, or, when all are, none. One form after another: each
+  // answer replaces the block.
+  const checkBlock = async () => {
+    const blk = selected();
+    if (!blk) return;
+    const key = blk.dataset.blk;
+    const persons = personsOf(blk);
+    const on = persons.some((p) => p.classList.contains("v-0"));
+    for (const id of persons.map((p) => p.dataset.person)) {
+      const now = body.querySelector('[data-blk="' + key + '"] > [data-person="' + id + '"] .g-chk input[type=checkbox]');
+      if (!now || now.checked === on) continue;
+      now.checked = on;
+      await send(now.form);
+    }
+  };
+  // Enter: the editor of the name of the first unchecked person of the block (or the first one).
+  const editBlock = () => {
+    const blk = selected();
+    if (!blk) return;
+    const persons = personsOf(blk);
+    const person = persons.find((p) => p.classList.contains("v-0")) || persons[0];
+    const editor = person && person.querySelector(".g-edit");
+    if (!editor) return;
+    editor.open = true;
+    const field = editor.querySelector("input:not([type=hidden])");
+    if (field) field.focus();
+  };
+  // The scan turns about the middle of the viewport: the point there stays there.
+  const turn = () => {
+    const W = vp.clientWidth, H = vp.clientHeight, odd = look.turns % 2 === 1;
+    const at = turnBox([(W / 2 - tx) / scale, (H / 2 - ty) / scale, 0, 0], (4 - look.turns) % 4, odd ? sh : sw, odd ? sw : sh);
+    look = adjustLook(look, "turn");
+    keepLook();
+    const to = turnBox([at[0], at[1], 0, 0], look.turns, sw, sh);
+    touched = true;
+    tx = W / 2 - to[0] * scale; ty = H / 2 - to[1] * scale;
+    apply();
+  };
+  const download = () => {
+    if (!img) return;
+    const a = document.createElement("a");
+    a.href = img.currentSrc || img.src;
+    a.download = "";
+    a.target = "_blank";
+    a.rel = "noopener";
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  const keysDialog = scan.querySelector("dialog.g-keys");
+  const help = () => { if (keysDialog && !keysDialog.open) keysDialog.showModal(); };
+  const helpButton = side.querySelector(".g-keys-open");
+  if (helpButton) helpButton.addEventListener("click", help);
+  const plain = keysDialog && keysDialog.querySelector("[data-look=plain]");
+  if (plain) plain.addEventListener("click", () => {
+    look = readLook(null);
+    keepLook();
+    paintLook();
+    touched = false;
+    place(focus ? scale : null);
+  });
+  onKey = (act) => {
+    const W = vp.clientWidth, H = vp.clientHeight, step = Math.min(W, H) / 5;
+    switch (act) {
+      case "zoom-in": zoom(1.5, W / 2, H / 2); return true;
+      case "zoom-out": zoom(1 / 1.5, W / 2, H / 2); return true;
+      case "pan-up": touched = true; ty += step; apply(); return true;
+      case "pan-down": touched = true; ty -= step; apply(); return true;
+      case "pan-left": touched = true; tx += step; apply(); return true;
+      case "pan-right": touched = true; tx -= step; apply(); return true;
+      case "turn": turn(); return true;
+      case "download": download(); return true;
+      case "prev-scan":
+      case "next-scan": {
+        const a = vp.querySelector(act === "prev-scan" ? "a.g-arrow[rel=prev]" : "a.g-arrow[rel=next]");
+        if (a) a.click();
+        return true;
+      }
+      case "prev-block": stepBlock(-1); return true;
+      case "next-block": stepBlock(1); return true;
+      case "check": if (!selected()) return false; checkBlock(); return true;
+      case "edit": if (!selected()) return false; editBlock(); return true;
+      case "help": help(); return true;
+      default:
+        look = adjustLook(look, act);
+        keepLook();
+        paintLook();
+        return true;
+    }
+  };
   if (observer) observer.disconnect();
   observer = new ResizeObserver(() => { if (!touched) place(null); });
   observer.observe(vp);
@@ -395,6 +562,18 @@ document.addEventListener("DOMContentLoaded", () => {
 </script>`;
 
 // --- Pieces -------------------------------------------------------------------------------------
+
+/** The help of the hot keys: a dialog inside the scan, so it shows in fullscreen as well. */
+function keysDialog(): string {
+  const rows = HOTKEYS.map(
+    (k) =>
+      `<tr><td>${k.keys
+        .split(" + ")
+        .map((key) => `<kbd>${esc(key)}</kbd>`)
+        .join(" + ")}</td><td>${esc(k.what)}</td></tr>`,
+  ).join("");
+  return `<dialog class="g-keys" aria-label="Гарячі клавіші"><form method="dialog"><h3>Гарячі клавіші</h3><table>${rows}</table><p class="fine">Ctrl+Shift+J і Ctrl+Shift+K деякі браузери забирають собі (інструменти розробника).</p><div class="g-keys-acts"><button type="button" data-look="plain">скинути вигляд</button><button autofocus>закрити</button></div></form></dialog>`;
+}
 
 const KIND_ORDER: Readonly<Record<string, number>> = { record: 0, line: 1, word: 2 };
 
@@ -725,7 +904,7 @@ export function scanPage(data: ScanPageData): string {
       <div class="vp-zoom"><button type="button" data-act="out" title="менше">−</button><button type="button" data-act="home" title="типовий масштаб">◎</button><button type="button" data-act="in" title="більше">+</button><button type="button" data-act="full" title="на весь екран і назад" aria-pressed="false">⛶</button></div>
       <nav class="vp-nav" aria-label="Сусідні скани">${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}</nav>
     </div>
-    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; колесо — масштаб; клік по сегменту — його блок; клік по блоку — його місце на скані; ⛶ — на весь екран</span></div>`;
+    <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; колесо — масштаб; клік по сегменту — його блок; клік по блоку — його місце на скані; ⛶ — на весь екран; ? — гарячі клавіші</span></div>`;
   const layers = (["record", "line", "word"] as const)
     .map(
       (k) =>
@@ -741,9 +920,10 @@ export function scanPage(data: ScanPageData): string {
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
       <aside class="g-scan-side" aria-label="Прочитане на скані">
-        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
+        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-keys-open" title="гарячі клавіші" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
         <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
       </aside>
+      ${keysDialog()}
     </div>`;
   return frame(caseName, `скан ${view.scan.name}`, "scans", body, STYLE + SCRIPT);
 }
