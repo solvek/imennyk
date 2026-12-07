@@ -7,7 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { openCaseDb } from "../indexing/db.ts";
 import { modelLines } from "../indexing/reading-segments.ts";
-import { folderRawStore } from "../workspace/fs.ts";
+import { caseRaw } from "../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
 import type { RawStore } from "../workspace/store.ts";
 import {
@@ -137,7 +137,7 @@ function openCase(arg: string, values: Values, io: MarkupIo): { bank: string; ra
   const location = localCase(arg, localWorkspace(values.workspace, io), io.cwd);
   if (!existsSync(location.bank))
     throw new Error(`no bank at ${location.bank}: run \`indexing init\` first`);
-  return { bank: location.bank, raw: folderRawStore(location.raw) };
+  return { bank: location.bank, raw: caseRaw(location.dir, location.raw) };
 }
 
 interface Tools {

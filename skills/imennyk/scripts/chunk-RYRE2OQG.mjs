@@ -7270,7 +7270,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse4(src, reviver, options) {
+    function parse5(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7311,7 +7311,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document2.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse4;
+    exports.parse = parse5;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument2;
     exports.stringify = stringify;
@@ -7381,7 +7381,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute as isAbsolute2, join as join2, relative, sep } from "node:path";
+import { isAbsolute as isAbsolute2, join as join2, relative, resolve as resolve2, sep } from "node:path";
 
 // src/workspace/config.ts
 var import_yaml = __toESM(require_dist(), 1);
@@ -9244,18 +9244,18 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse4 = _parse(_Err);
+  const parse5 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse4(schema, value, ctx, finalizeParams(fn, _params));
+    return parse5(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var encode = /* @__PURE__ */ _encode($ZodRealError);
 var _decode = (_Err) => {
-  const parse4 = _parse(_Err);
+  const parse5 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse4(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse5(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -10750,7 +10750,7 @@ function capSize(inst, size) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse4 = inst._zod.parse;
+  const parse5 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -10764,7 +10764,7 @@ function capSize(inst, size) {
         }
       }
     }
-    return parse4(payload, ctx);
+    return parse5(payload, ctx);
   };
 }
 var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
@@ -12453,7 +12453,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve3) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -12463,7 +12463,7 @@ function isRecursive(inst, stack, resolve2) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve2);
+      const answer = isRecursive(child, stack, resolve3);
       if (answer > result)
         result = answer;
     }
@@ -12474,7 +12474,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -12538,7 +12538,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve3 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -27257,6 +27257,57 @@ function resolveCaseArg(options) {
   return workspaceCase(workspace, arg);
 }
 
+// src/workspace/local-scans.ts
+var import_yaml2 = __toESM(require_dist(), 1);
+var LOCAL_SCANS_FILE = "scans.yaml";
+var Pattern = external_exports.string().min(1).refine(
+  (text) => {
+    try {
+      new RegExp(text, "u");
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  { message: "not a regular expression" }
+);
+var LocalScansSchema = external_exports.strictObject({
+  /** The folder of the scans: absolute, from `~/`, or relative to the case folder. */
+  folder: external_exports.string().trim().min(1),
+  /**
+   * A regular expression on the file name without its extension: group 1 (or the whole match) is
+   * the name of the scan. Without it the whole file name is the name of the scan.
+   */
+  name: Pattern.optional()
+});
+var LocalScansError = class extends Error {
+};
+function parseLocalScans(text) {
+  const result = LocalScansSchema.safeParse((0, import_yaml2.parse)(text));
+  if (result.success) return result.data;
+  const fields = result.error.issues.map((issue2) => {
+    const unknown2 = issue2.code === "unrecognized_keys" ? issue2.keys.join(", ") : "";
+    return `${issue2.path.map(String).join(".") || unknown2 || "(top)"}: ${issue2.message}`;
+  }).join("; ");
+  throw new LocalScansError(`${LOCAL_SCANS_FILE}: ${fields}`);
+}
+function scanFileName(file2, pattern) {
+  const dot = file2.lastIndexOf(".");
+  if (dot <= 0 || dot === file2.length - 1) return void 0;
+  const stem = file2.slice(0, dot);
+  const lower = file2.slice(dot + 1).toLowerCase();
+  const ext = lower === "jpeg" ? "jpg" : lower;
+  let name = stem;
+  if (pattern !== void 0) {
+    const match = new RegExp(pattern, "u").exec(stem);
+    if (match === null) return void 0;
+    name = match[1] ?? match[0];
+  }
+  if (/^\d+$/u.test(name)) name = name.replace(/^0+(?=\d)/u, "");
+  if (name === "" || name.startsWith(".") || /[/\\]/u.test(name)) return void 0;
+  return `${name}.${ext}`;
+}
+
 // src/workspace/store.ts
 var FILE_NAME = /^[^/\\.][^/\\]*$/u;
 function isRawName(name) {
@@ -27276,6 +27327,7 @@ function wipeRaw(store) {
 function folderRawStore(dir) {
   const path = (name) => join2(dir, requireRawName(name));
   return {
+    pathOf: path,
     list() {
       if (!existsSync(dir)) return [];
       return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => entry.name).toSorted();
@@ -27305,6 +27357,52 @@ function adoptLegacyBank(dir) {
     if (existsSync(legacy + side)) renameSync(legacy + side, bank + side);
   return true;
 }
+var ReadOnlyScans = class extends Error {
+};
+function localScansStore(dir, pattern) {
+  const files = () => {
+    const byName = /* @__PURE__ */ new Map();
+    if (!existsSync(dir))
+      throw new Error(`the folder of scans ${dir} (${LOCAL_SCANS_FILE}) is not there`);
+    const entries = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile());
+    for (const entry of entries.map((e) => e.name).toSorted()) {
+      const name = scanFileName(entry, pattern);
+      if (name === void 0) continue;
+      const other = byName.get(name);
+      if (other !== void 0)
+        throw new Error(`two files of ${dir} are the scan file ${name}: ${other} and ${entry}`);
+      byName.set(name, entry);
+    }
+    return byName;
+  };
+  const fileOf = (name) => {
+    const file2 = files().get(requireRawName(name));
+    if (file2 === void 0) throw new Error(`no file for ${name} in ${dir}`);
+    return file2;
+  };
+  const refuse = (name) => {
+    throw new ReadOnlyScans(
+      `the scans of this case are in a folder of the person (${dir}): ${name} is not changed`
+    );
+  };
+  return {
+    readOnly: true,
+    list: () => [...files().keys()].toSorted(),
+    has: (name) => files().has(requireRawName(name)),
+    read: (name) => new Uint8Array(readFileSync(join2(dir, fileOf(name)))),
+    pathOf: (name) => join2(dir, fileOf(name)),
+    write: (name) => refuse(name),
+    remove: (name) => refuse(name)
+  };
+}
+function caseRaw(caseDir, rawDir, home = homedir()) {
+  const file2 = join2(caseDir, LOCAL_SCANS_FILE);
+  if (!existsSync(file2)) return folderRawStore(rawDir);
+  const local = parseLocalScans(readFileSync(file2, "utf8"));
+  const folder = local.folder;
+  const dir = folder === "~" ? home : folder.startsWith("~/") ? join2(home, folder.slice(2)) : resolve2(caseDir, folder);
+  return localScansStore(dir, local.name);
+}
 function subfolders(root) {
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).toSorted();
@@ -27326,7 +27424,7 @@ function catalog(root, rawDir, accepts) {
       adoptLegacyBank(dir);
       return join2(dir, BANK_FILE);
     },
-    raw: (key) => folderRawStore(rawDir(known(key)))
+    raw: (key) => caseRaw(join2(root, known(key)), rawDir(key))
   };
 }
 function folderCatalog(root) {
@@ -27426,8 +27524,8 @@ export {
   resolveCaseArg,
   isRawName,
   wipeRaw,
-  folderRawStore,
   adoptLegacyBank,
+  caseRaw,
   folderCatalog,
   workspaceCatalog,
   createWorkspace,

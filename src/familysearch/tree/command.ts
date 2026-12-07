@@ -11,7 +11,7 @@ import { withFamilySearch } from "./browser.ts";
 import { crawlTrees } from "./crawl.ts";
 import { ingestTree } from "./ingest.ts";
 import { treeBundleSchema } from "./model.ts";
-import { folderRawStore } from "../../workspace/fs.ts";
+import { caseRaw } from "../../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../../workspace/local.ts";
 
 const HELP: Readonly<Record<string, string>> = {
@@ -71,7 +71,7 @@ async function main(argv: readonly string[], io: TreeIo): Promise<number> {
   const json = values.json === true;
   const workspace = localWorkspace(values.workspace, io);
   const location = localCase(caseDir, workspace, io.cwd);
-  const raw = folderRawStore(location.raw);
+  const raw = caseRaw(location.dir, location.raw);
   if (command === "fetch") {
     const [first] = values.root;
     if (first === undefined) throw new UsageError("--root is required");

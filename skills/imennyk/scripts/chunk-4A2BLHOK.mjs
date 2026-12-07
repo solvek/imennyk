@@ -7,10 +7,10 @@ import {
 } from "./chunk-QWSU7RHB.mjs";
 import {
   selectRows
-} from "./chunk-2HXWIIWH.mjs";
+} from "./chunk-ZCMHAJUC.mjs";
 import {
   external_exports
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/indexing/reading-segments.ts
 var MILLION = 1e6;

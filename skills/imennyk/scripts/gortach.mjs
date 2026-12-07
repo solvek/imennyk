@@ -2,11 +2,11 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-OIXKJ732.mjs";
+} from "./chunk-EQRC6RXA.mjs";
 import {
   readRunErrorRate,
   writeRunErrorRate
-} from "./chunk-ZJ76WN67.mjs";
+} from "./chunk-7OLJCNSL.mjs";
 import {
   REVIEW_STATUSES
 } from "./chunk-2ESISUFS.mjs";
@@ -19,12 +19,12 @@ import {
   ENTRY_KINDS,
   diskIndexStore,
   searchCases
-} from "./chunk-WO3N2B3H.mjs";
+} from "./chunk-O7RUMMG2.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-2HXWIIWH.mjs";
+} from "./chunk-ZCMHAJUC.mjs";
 import {
   BANK_FILE,
   external_exports,
@@ -33,7 +33,7 @@ import {
   localWorkspace,
   wipeRaw,
   workspaceCatalog
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
@@ -3348,6 +3348,8 @@ async function handle(options, req, res) {
     return;
   }
   if (section === "raw" && method === "POST" && rest.length === 1 && rest[0] === "wipe") {
+    if (raw.readOnly === true)
+      throw new Error("\u0421\u043A\u0430\u043D\u0438 \u0446\u0456\u0454\u0457 \u0441\u043F\u0440\u0430\u0432\u0438 \u043B\u0435\u0436\u0430\u0442\u044C \u0443 \u0442\u0435\u0446\u0456 \u043B\u044E\u0434\u0438\u043D\u0438 (scans.yaml): \u0413\u043E\u0440\u0442\u0430\u0447 \u0457\u0445 \u043D\u0435 \u0432\u0438\u0442\u0438\u0440\u0430\u0454.");
     wipeRaw(raw);
     redirect(res, caseHref(caseName, "doubt"));
     return;
@@ -3432,7 +3434,8 @@ function showCase(db, raw, caseName, set, params) {
     doubts: progress(db, "doubt", runId),
     sample: progress(db, "sample", runId),
     filter,
-    rawCount: raw.list().length,
+    // The scans in a folder of the person are not wiped: no button for them.
+    rawCount: raw.readOnly === true ? 0 : raw.list().length,
     recorded: recordedErrorRate(db, runId),
     context: {
       caseName,

@@ -11,37 +11,39 @@ import {
   ingestReading,
   loadBase,
   parseNameKind
-} from "./chunk-EM2AEMTX.mjs";
-import "./chunk-OIXKJ732.mjs";
+} from "./chunk-HEO2DKVU.mjs";
+import "./chunk-EQRC6RXA.mjs";
 import {
   runSummary,
   startRun
-} from "./chunk-ZJ76WN67.mjs";
+} from "./chunk-7OLJCNSL.mjs";
 import "./chunk-2ESISUFS.mjs";
 import {
   caseSnapshotStore
-} from "./chunk-C32PIBZX.mjs";
+} from "./chunk-QBGJHDBQ.mjs";
 import {
   creditPath,
   readOperator,
   requireOperator,
   writeOperator
-} from "./chunk-RUHZ46GV.mjs";
-import "./chunk-T2237GUF.mjs";
+} from "./chunk-RRHNS5Y4.mjs";
+import "./chunk-4A2BLHOK.mjs";
 import "./chunk-QWSU7RHB.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-2HXWIIWH.mjs";
+} from "./chunk-ZCMHAJUC.mjs";
 import {
   __toESM,
+  caseRaw,
   external_exports,
+  isRawName,
   localCase,
   localWorkspace,
   processPlace,
   require_dist
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/indexing/cli.ts
 import { execFileSync } from "node:child_process";
@@ -49,6 +51,7 @@ import { execFileSync } from "node:child_process";
 // src/indexing/command.ts
 var import_yaml = __toESM(require_dist(), 1);
 import { parseArgs } from "node:util";
+import { createHash as createHash2 } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // src/indexing/dump.ts
@@ -367,6 +370,40 @@ function buildSample(db, seed, runId, size = SAMPLE_SIZE) {
   return picked.map((item) => item.id);
 }
 
+// src/read/image.ts
+var PNG = [137, 80, 78, 71];
+function imageSize(bytes) {
+  if (bytes.length >= 24 && PNG.every((byte, index) => bytes[index] === byte)) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  }
+  if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216) return jpegSize(bytes);
+  throw new Error("the image is neither a png nor a jpeg");
+}
+function jpegSize(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let i = 2;
+  while (i + 9 < bytes.length) {
+    if (bytes[i] !== 255) {
+      i += 1;
+      continue;
+    }
+    const marker = bytes[i + 1];
+    if (marker === void 0) break;
+    if (marker === 192 || marker === 193 || marker === 194) {
+      return { height: view.getUint16(i + 5), width: view.getUint16(i + 7) };
+    }
+    if (marker === 216 || marker === 217 || marker >= 208 && marker <= 215) {
+      i += 2;
+      continue;
+    }
+    const length = view.getUint16(i + 2);
+    if (length < 2) throw new Error("the jpeg is truncated");
+    i += 2 + length;
+  }
+  throw new Error("the jpeg has no size");
+}
+
 // src/indexing/scans.ts
 var scanListSchema = external_exports.array(
   external_exports.strictObject({
@@ -378,6 +415,32 @@ var scanListSchema = external_exports.array(
     md5: external_exports.string().length(32).optional()
   })
 );
+var scanDraftSchema = external_exports.array(
+  external_exports.strictObject({
+    name: external_exports.string().min(1),
+    url: external_exports.string().min(1),
+    width: external_exports.int().positive().optional(),
+    height: external_exports.int().positive().optional(),
+    md5: external_exports.string().length(32).optional()
+  })
+);
+var SCAN_FILES = ["jpg", "jpeg", "png"];
+function completeScans(input, raw, md5) {
+  return scanDraftSchema.parse(input).map((scan) => {
+    const { width, height } = scan;
+    if (width !== void 0 && height !== void 0) return { ...scan, width, height };
+    const file = SCAN_FILES.map((ext) => `${scan.name}.${ext}`).find(
+      (name) => isRawName(name) && raw.has(name)
+    );
+    if (file === void 0)
+      throw new Error(
+        `scan ${scan.name}: no width and height, and no file ${scan.name}.jpg or .png among the raw files of the case`
+      );
+    const bytes = raw.read(file);
+    const size = imageSize(bytes);
+    return { ...scan, width: size.width, height: size.height, md5: scan.md5 ?? md5(bytes) };
+  });
+}
 function addScans(db, input) {
   const scans = scanListSchema.parse(input);
   return inTransaction(db, () => {
@@ -402,7 +465,8 @@ var USAGE = `usage: indexing <command> <case> [options]
                                       Markdown, e.g. "[Name](mailto:name@example.org)"; run-start needs it;
                                       inside a workspace it is contributor.credit of imennyk.yaml
   init                                create the case database
-  scans <scans.json>                  add scans: [{name, url, width, height, md5?}]
+  scans <scans.json>                  add scans: [{name, url, width?, height?, md5?}]; without a size,
+                                      the size and MD5 come from the file of the scan (raw/, scans.yaml)
   run-start --model M [--session S] [--effort E] [--sha SHA] [--note N]   print the run id
   ingest <run id> <reading.json>      write the reading of one scan
   sample <run id>                     build (once per run) and print the sample of its surname places
@@ -426,7 +490,9 @@ var COMMAND_HELP = {
   init: `usage: indexing init <case> [--workspace DIR] [--json]
   Creates the case database (bank.sqlite), or brings an existing one to the current schema.`,
   scans: `usage: indexing scans <case> <scans.json> [--workspace DIR] [--json]
-  Adds scans from a file: [{name, url, width, height, md5?}].`,
+  Adds scans from a file: [{name, url, width?, height?, md5?}]. A scan without width and height
+  gets them, and its MD5, from its file among the raw files of the case (<name>.jpg or .png in
+  raw/, or in the folder of scans of the person named by scans.yaml in the case folder).`,
   "run-start": `usage: indexing run-start <case> --model M [--session S] [--effort E] [--sha SHA] [--note N] [--json]
   Starts a run and prints its id. Needs the operator (see \`indexing operator\`).`,
   ingest: `usage: indexing ingest <case> <run id> <reading.json> [--json]
@@ -561,7 +627,12 @@ function main(argv, io) {
 `, { bank: location.bank });
       return 0;
     case "scans": {
-      const added = addScans(db, readJson(requireArg(arg, "scans.json")));
+      const scans = completeScans(
+        readJson(requireArg(arg, "scans.json")),
+        caseRaw(location.dir, location.raw),
+        (bytes) => createHash2("md5").update(bytes).digest("hex")
+      );
+      const added = addScans(db, scans);
       print(`added ${String(added)} scans
 `, { added });
       return 0;

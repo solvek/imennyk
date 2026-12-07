@@ -6,33 +6,33 @@ import {
   distance,
   loadBase,
   surnamesOf
-} from "./chunk-EM2AEMTX.mjs";
-import "./chunk-OIXKJ732.mjs";
+} from "./chunk-HEO2DKVU.mjs";
+import "./chunk-EQRC6RXA.mjs";
 import "./chunk-2ESISUFS.mjs";
 import {
   caseSnapshotStore
-} from "./chunk-C32PIBZX.mjs";
+} from "./chunk-QBGJHDBQ.mjs";
 import {
   listScans,
   loadSharp,
   runtimeDir,
   scanFile
-} from "./chunk-ICICMM3K.mjs";
+} from "./chunk-4XDR5TWS.mjs";
 import {
   modelLines
-} from "./chunk-T2237GUF.mjs";
+} from "./chunk-4A2BLHOK.mjs";
 import "./chunk-QWSU7RHB.mjs";
 import {
   openCaseDb,
   selectRows
-} from "./chunk-2HXWIIWH.mjs";
+} from "./chunk-ZCMHAJUC.mjs";
 import {
+  caseRaw,
   external_exports,
-  folderRawStore,
   localCase,
   localWorkspace,
   processPlace
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/read/batch-cli.ts
 import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
@@ -1552,7 +1552,7 @@ async function recheckPrepare(caseArg, names, values, io) {
     const system = recheckInstructions(
       values.notes === void 0 ? void 0 : readFileSync(resolve(io.cwd, values.notes), "utf8")
     );
-    const raw = folderRawStore(location.raw);
+    const raw = caseRaw(location.dir, location.raw);
     const out = resolve(io.cwd, values.out);
     const fd = openSync(out, "w");
     const planned = [];
@@ -1880,7 +1880,7 @@ async function prepare(caseArg, names, values, io) {
         }))
       }
     });
-    const raw = folderRawStore(location.raw);
+    const raw = caseRaw(location.dir, location.raw);
     const out = resolve2(io.cwd, values.out);
     const fd = openSync2(out, "w");
     const outcomes = [];

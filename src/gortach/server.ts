@@ -223,6 +223,8 @@ async function handle(
     return;
   }
   if (section === "raw" && method === "POST" && rest.length === 1 && rest[0] === "wipe") {
+    if (raw.readOnly === true)
+      throw new Error("Скани цієї справи лежать у теці людини (scans.yaml): Гортач їх не витирає.");
     wipeRaw(raw);
     redirect(res, caseHref(caseName, "doubt"));
     return;
@@ -318,7 +320,8 @@ function showCase(
     doubts: progress(db, "doubt", runId),
     sample: progress(db, "sample", runId),
     filter,
-    rawCount: raw.list().length,
+    // The scans in a folder of the person are not wiped: no button for them.
+    rawCount: raw.readOnly === true ? 0 : raw.list().length,
     recorded: recordedErrorRate(db, runId),
     context: {
       caseName,

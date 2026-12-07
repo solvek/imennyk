@@ -36,7 +36,7 @@ import {
   storeSource,
   type ScanSource,
 } from "./sources.ts";
-import { folderRawStore } from "../workspace/fs.ts";
+import { caseRaw } from "../workspace/fs.ts";
 import { localCase, localWorkspace } from "../workspace/local.ts";
 import type { CaseLocation } from "../workspace/locate.ts";
 import { EMPTY_STATE, formatStateFile, parseStateFile, type ReadState } from "./state.ts";
@@ -126,12 +126,9 @@ async function openSource(
 ): Promise<{ readonly source: ScanSource; readonly stop: () => void }> {
   const nothing = (): void => undefined;
   if (from === "raw") {
+    const raw = caseRaw(location.dir, location.raw);
     return {
-      source: storeSource(
-        folderRawStore(location.raw),
-        (file) => join(location.raw, file),
-        measure,
-      ),
+      source: storeSource(raw, (file) => raw.pathOf(file), measure),
       stop: nothing,
     };
   }

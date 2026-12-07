@@ -23,6 +23,7 @@ license: Apache-2.0
 |---|---|
 | 0. Де працюємо, хто індексує (автор у кожному прогоні) | [references/workspace.md](references/workspace.md) |
 | 1. Скани: скачати з FamilySearch (за потреби) | [references/familysearch-scans.md](references/familysearch-scans.md) |
+| — або скани вже в теці людини: індексувати з неї, посилання визначити й перевірити | [references/local-scans.md](references/local-scans.md) |
 | 2. Розмітка рядків моделлю (необов'язково) | [references/markup.md](references/markup.md) |
 | 3. Словники Предка для справи (необов'язково, потрібен вхід) | [references/dictionaries.md](references/dictionaries.md) |
 | 4. Читання й запис у банку (головне) | [references/workflow.md](references/workflow.md) |

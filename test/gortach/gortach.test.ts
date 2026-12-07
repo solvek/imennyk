@@ -17,6 +17,7 @@ const NOW = "2026-12-04T10:00:00.000Z";
 let root: string;
 let server: Gortach;
 let base: string;
+let personScans: string;
 
 function dbPath(name = CASE): string {
   return join(root, name, "bank.sqlite");
@@ -140,6 +141,12 @@ beforeAll(async () => {
   for (const name of ["n_1.jpg", "n_2.jpg", "n_3.jpg"]) {
     writeFileSync(join(root, "case-c", "raw", name), "fake-jpeg");
   }
+  // case-d keeps its scans in a folder of the person, named as FamilySearch names them.
+  build("case-d", false);
+  const person = mkdtempSync(join(tmpdir(), "gortach-person-"));
+  writeFileSync(join(person, "004567890_n_1.jpg"), "person-jpeg");
+  writeFileSync(join(root, "case-d", "scans.yaml"), `folder: ${person}\nname: '^\\d+_(.+)$'\n`);
+  personScans = person;
   mkdirSync(join(root, "notes"));
   writeFileSync(join(root, "readme.md"), "not a case");
   // The full scan is in raw/ of the first case only.
@@ -220,6 +227,25 @@ describe("scans", () => {
     for (const name of ["n_2.jpg", "bank.sqlite", "..%2Fbank.sqlite", "x.png"]) {
       expect((await get(`/c/${CASE}/raw/${name}`)).status).toBe(404);
     }
+  });
+});
+
+describe("scans in a folder of the person", () => {
+  it("shows them under the names of the scans", async () => {
+    const image = await get("/c/case-d/raw/n_1.jpg");
+    expect(image.status).toBe(200);
+    expect(await image.text()).toBe("person-jpeg");
+    expect(await (await get("/c/case-d/scans/n_1")).text()).toContain(
+      '<img src="/c/case-d/raw/n_1.jpg"',
+    );
+  });
+
+  it("offers no wiping and refuses it, the files of the person stay", async () => {
+    expect(await (await get("/c/case-d/doubts")).text()).not.toContain("Витерти скани");
+    const response = await post("/c/case-d/raw/wipe");
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("у теці людини");
+    expect(readdirSync(personScans)).toEqual(["004567890_n_1.jpg"]);
   });
 });
 

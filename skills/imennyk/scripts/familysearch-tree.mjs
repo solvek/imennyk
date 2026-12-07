@@ -2,26 +2,26 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   startRun
-} from "./chunk-ZJ76WN67.mjs";
+} from "./chunk-7OLJCNSL.mjs";
 import {
   DATE_QUALS,
   GENDERS
 } from "./chunk-2ESISUFS.mjs";
 import {
   requireOperator
-} from "./chunk-RUHZ46GV.mjs";
+} from "./chunk-RRHNS5Y4.mjs";
 import {
   inTransaction,
   openCaseDb,
   selectRows
-} from "./chunk-2HXWIIWH.mjs";
+} from "./chunk-ZCMHAJUC.mjs";
 import {
+  caseRaw,
   external_exports,
-  folderRawStore,
   localCase,
   localWorkspace,
   processPlace
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/familysearch/tree/command.ts
 import { parseArgs } from "node:util";
@@ -773,7 +773,7 @@ async function main(argv, io) {
   const json = values.json === true;
   const workspace = localWorkspace(values.workspace, io);
   const location = localCase(caseDir, workspace, io.cwd);
-  const raw = folderRawStore(location.raw);
+  const raw = caseRaw(location.dir, location.raw);
   if (command === "fetch") {
     const [first] = values.root;
     if (first === void 0) throw new UsageError("--root is required");

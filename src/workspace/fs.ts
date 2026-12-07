@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   creditFromOperator,
   formatWorkspaceConfig,
@@ -18,12 +18,19 @@ import {
   WORKSPACE_FILE,
 } from "./config.ts";
 import { BANK_FILE, isCaseKey, LEGACY_BANK_FILE, workspaceAt, type Workspace } from "./locate.ts";
+import { LOCAL_SCANS_FILE, parseLocalScans, scanFileName } from "./local-scans.ts";
 import { requireRawName, type CaseCatalog, type RawStore } from "./store.ts";
 
+/** Raw files on disk: the store and the path of each file, for the tools that open files by path. */
+export interface DiskRawStore extends RawStore {
+  pathOf(name: string): string;
+}
+
 /** The raw files in a folder; the folder is created on the first write. */
-export function folderRawStore(dir: string): RawStore {
+export function folderRawStore(dir: string): DiskRawStore {
   const path = (name: string): string => join(dir, requireRawName(name));
   return {
+    pathOf: path,
     list(): readonly string[] {
       if (!existsSync(dir)) return [];
       return readdirSync(dir, { withFileTypes: true })
@@ -66,6 +73,69 @@ export function adoptLegacyBank(dir: string): boolean {
   return true;
 }
 
+/** Writing or removing a file of a folder of scans of the person. */
+export class ReadOnlyScans extends Error {}
+
+/**
+ * The files of a folder of scans of the person under the names of the scans (`scanFileName`):
+ * read only, nothing is written there or removed. Two files with the name of one scan are an error
+ * that names both.
+ */
+export function localScansStore(dir: string, pattern: string | undefined): DiskRawStore {
+  const files = (): Map<string, string> => {
+    const byName = new Map<string, string>();
+    if (!existsSync(dir))
+      throw new Error(`the folder of scans ${dir} (${LOCAL_SCANS_FILE}) is not there`);
+    const entries = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile());
+    for (const entry of entries.map((e) => e.name).toSorted()) {
+      const name = scanFileName(entry, pattern);
+      if (name === undefined) continue;
+      const other = byName.get(name);
+      if (other !== undefined)
+        throw new Error(`two files of ${dir} are the scan file ${name}: ${other} and ${entry}`);
+      byName.set(name, entry);
+    }
+    return byName;
+  };
+  const fileOf = (name: string): string => {
+    const file = files().get(requireRawName(name));
+    if (file === undefined) throw new Error(`no file for ${name} in ${dir}`);
+    return file;
+  };
+  const refuse = (name: string): never => {
+    throw new ReadOnlyScans(
+      `the scans of this case are in a folder of the person (${dir}): ${name} is not changed`,
+    );
+  };
+  return {
+    readOnly: true,
+    list: () => [...files().keys()].toSorted(),
+    has: (name) => files().has(requireRawName(name)),
+    read: (name) => new Uint8Array(readFileSync(join(dir, fileOf(name)))),
+    pathOf: (name) => join(dir, fileOf(name)),
+    write: (name) => refuse(name),
+    remove: (name) => refuse(name),
+  };
+}
+
+/**
+ * The raw files of the case in `caseDir`: the folder of scans of the person when the case has
+ * `scans.yaml` (its folder absolute, from `~/`, or relative to the case folder), else `rawDir`.
+ */
+export function caseRaw(caseDir: string, rawDir: string, home: string = homedir()): DiskRawStore {
+  const file = join(caseDir, LOCAL_SCANS_FILE);
+  if (!existsSync(file)) return folderRawStore(rawDir);
+  const local = parseLocalScans(readFileSync(file, "utf8"));
+  const folder = local.folder;
+  const dir =
+    folder === "~"
+      ? home
+      : folder.startsWith("~/")
+        ? join(home, folder.slice(2))
+        : resolve(caseDir, folder);
+  return localScansStore(dir, local.name);
+}
+
 function subfolders(root: string): string[] {
   if (!existsSync(root)) return [];
   return readdirSync(root, { withFileTypes: true })
@@ -96,7 +166,7 @@ function catalog(
       adoptLegacyBank(dir);
       return join(dir, BANK_FILE);
     },
-    raw: (key) => folderRawStore(rawDir(known(key))),
+    raw: (key) => caseRaw(join(root, known(key)), rawDir(key)),
   };
 }
 

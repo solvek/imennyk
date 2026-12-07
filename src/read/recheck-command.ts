@@ -20,7 +20,7 @@ import { caseHints } from "../indexing/hints.ts";
 import { modelLines } from "../indexing/reading-segments.ts";
 import { listScans } from "../markup/bank.ts";
 import { runtimeDir, scanFile } from "../markup/command.ts";
-import { folderRawStore } from "../workspace/fs.ts";
+import { caseRaw } from "../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
 import type { ScanOpener } from "./batch-node.ts";
 import { UsageError } from "./batch-usage.ts";
@@ -146,7 +146,7 @@ export async function recheckPrepare(
     const system = recheckInstructions(
       values.notes === undefined ? undefined : readFileSync(resolve(io.cwd, values.notes), "utf8"),
     );
-    const raw = folderRawStore(location.raw);
+    const raw = caseRaw(location.dir, location.raw);
     const out = resolve(io.cwd, values.out);
     const fd = openSync(out, "w");
     const planned = [];

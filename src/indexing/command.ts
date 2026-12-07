@@ -3,10 +3,12 @@
 // Exit codes: 0 done, 1 error or wrong command, 2 wrong options, 3 (operator) not set up yet.
 // Every command but `dump` takes --json: one JSON object on stdout instead of the text.
 import { parseArgs } from "node:util";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stringify as stringifyYaml } from "yaml";
 import { z } from "zod";
 import { creditPath, readOperator, requireOperator, writeOperator } from "../credits/local.ts";
+import { caseRaw } from "../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
 import { adoptSource } from "../dictionary/bank.ts";
 import { loadBase } from "../dictionary/base.ts";
@@ -20,7 +22,7 @@ import { ingestReading } from "./ingest.ts";
 import { mergeBanks } from "./merge.ts";
 import { runSummary, startRun } from "./run.ts";
 import { buildSample } from "./sample.ts";
-import { addScans } from "./scans.ts";
+import { addScans, completeScans } from "./scans.ts";
 import { addSource, REPOSITORY_TYPES, SOURCE_TYPES } from "./source.ts";
 
 const USAGE = `usage: indexing <command> <case> [options]
@@ -30,7 +32,8 @@ const USAGE = `usage: indexing <command> <case> [options]
                                       Markdown, e.g. "[Name](mailto:name@example.org)"; run-start needs it;
                                       inside a workspace it is contributor.credit of imennyk.yaml
   init                                create the case database
-  scans <scans.json>                  add scans: [{name, url, width, height, md5?}]
+  scans <scans.json>                  add scans: [{name, url, width?, height?, md5?}]; without a size,
+                                      the size and MD5 come from the file of the scan (raw/, scans.yaml)
   run-start --model M [--session S] [--effort E] [--sha SHA] [--note N]   print the run id
   ingest <run id> <reading.json>      write the reading of one scan
   sample <run id>                     build (once per run) and print the sample of its surname places
@@ -56,7 +59,9 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   init: `usage: indexing init <case> [--workspace DIR] [--json]
   Creates the case database (bank.sqlite), or brings an existing one to the current schema.`,
   scans: `usage: indexing scans <case> <scans.json> [--workspace DIR] [--json]
-  Adds scans from a file: [{name, url, width, height, md5?}].`,
+  Adds scans from a file: [{name, url, width?, height?, md5?}]. A scan without width and height
+  gets them, and its MD5, from its file among the raw files of the case (<name>.jpg or .png in
+  raw/, or in the folder of scans of the person named by scans.yaml in the case folder).`,
   "run-start": `usage: indexing run-start <case> --model M [--session S] [--effort E] [--sha SHA] [--note N] [--json]
   Starts a run and prints its id. Needs the operator (see \`indexing operator\`).`,
   ingest: `usage: indexing ingest <case> <run id> <reading.json> [--json]
@@ -200,7 +205,12 @@ function main(argv: readonly string[], io: IndexingIo): number {
       print(`case database ready: ${location.bank}\n`, { bank: location.bank });
       return 0;
     case "scans": {
-      const added = addScans(db, readJson(requireArg(arg, "scans.json")));
+      const scans = completeScans(
+        readJson(requireArg(arg, "scans.json")),
+        caseRaw(location.dir, location.raw),
+        (bytes) => createHash("md5").update(bytes).digest("hex"),
+      );
+      const added = addScans(db, scans);
       print(`added ${String(added)} scans\n`, { added });
       return 0;
     }

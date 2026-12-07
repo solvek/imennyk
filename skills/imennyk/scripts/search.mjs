@@ -9,8 +9,8 @@ import {
   caseState,
   diskIndexStore,
   searchCases
-} from "./chunk-WO3N2B3H.mjs";
-import "./chunk-2HXWIIWH.mjs";
+} from "./chunk-O7RUMMG2.mjs";
+import "./chunk-ZCMHAJUC.mjs";
 import {
   adoptLegacyBank,
   localWorkspace,
@@ -18,7 +18,7 @@ import {
   resolveCaseArg,
   workspaceCase,
   workspaceCatalog
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/search/cli.ts
 import { performance } from "node:perf_hooks";

@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   modelLines
-} from "./chunk-T2237GUF.mjs";
+} from "./chunk-4A2BLHOK.mjs";
 import {
   fractionText,
   framePixels
@@ -10,13 +10,13 @@ import {
 import {
   openCaseDb,
   selectRows
-} from "./chunk-2HXWIIWH.mjs";
+} from "./chunk-ZCMHAJUC.mjs";
 import {
+  caseRaw,
   external_exports,
-  folderRawStore,
   localCase,
   localWorkspace
-} from "./chunk-POREUPQ2.mjs";
+} from "./chunk-RYRE2OQG.mjs";
 
 // src/markup/node.ts
 import { createHash } from "node:crypto";
@@ -1384,7 +1384,7 @@ function openCase(arg, values, io) {
   const location = localCase(arg, localWorkspace(values.workspace, io), io.cwd);
   if (!existsSync(location.bank))
     throw new Error(`no bank at ${location.bank}: run \`indexing init\` first`);
-  return { bank: location.bank, raw: folderRawStore(location.raw) };
+  return { bank: location.bank, raw: caseRaw(location.dir, location.raw) };
 }
 async function openTools(values, io) {
   const model = modelPath(values.model, io, io.bundledModel);

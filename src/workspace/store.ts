@@ -11,6 +11,8 @@ export interface RawStore {
   read(name: string): Uint8Array;
   write(name: string, bytes: Uint8Array | string): void;
   remove(name: string): void;
+  /** True for files the tools must not change (a folder of scans of the person): writing and removing throw. */
+  readonly readOnly?: boolean;
 }
 
 /** The cases one can open: their keys, their banks and their raw files. */
