@@ -15,7 +15,7 @@
 
 ## 3. Логотип
 
-- [ ] 3.1 Новий `docs/assets/imennyk-logo.svg` і `.png`; `IMENNYK_MARK` і `FAVICON` у `src/gortach/brand.ts` з нового SVG. Перевірка: тест — знак у рядку й фавіко мають зелений градієнт.
+- [x] 3.1 Новий `docs/assets/imennyk-logo.svg` і `.png`; `IMENNYK_MARK` і `FAVICON` у `src/gortach/brand.ts` з нового SVG. Перевірка: тест — знак у рядку й фавіко мають зелений градієнт.
 
 ## 4. Перевірка
 

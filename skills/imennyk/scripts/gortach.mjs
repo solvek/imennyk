@@ -1213,14 +1213,9 @@ function shownSegments(db, segmentIds) {
 // src/gortach/brand.ts
 var IMENNYK_URL = "https://github.com/solvek/imennyk";
 var PREDOK_URL = "https://predok.ai";
-var IMENNYK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 213" role="img" aria-label="Imennyk">
-<defs><linearGradient id="im" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1668ff"/><stop offset="1" stop-color="#12c4f4"/></linearGradient></defs>
-  <g fill="none" stroke="url(#im)" stroke-width="16" stroke-linejoin="round">
-    <rect x="18" y="26" width="76" height="76" rx="14"/>
-    <rect x="122" y="26" width="76" height="76" rx="14"/>
-    <rect x="18" y="130" width="180" height="62" rx="14"/>
-  </g>
-</svg>`;
+var IMENNYK_VIEW = "60 144 904 793";
+var IMENNYK_LOGO = `<defs><linearGradient id="im" gradientUnits="userSpaceOnUse" x1="75" y1="0" x2="949" y2="0"><stop offset="0" stop-color="#155914"/><stop offset="1" stop-color="#3ca92c"/></linearGradient></defs><path fill="url(#im)" fill-rule="evenodd" d="M139 159H363A64 64 0 0 1 427 223V448A64 64 0 0 1 363 512H139A64 64 0 0 1 75 448V223A64 64 0 0 1 139 159ZM158 220H344A22 22 0 0 1 366 242V429A22 22 0 0 1 344 451H158A22 22 0 0 1 136 429V242A22 22 0 0 1 158 220ZM549 159H773A64 64 0 0 1 837 223V448A64 64 0 0 1 773 512H549A64 64 0 0 1 485 448V223A64 64 0 0 1 549 159ZM568 220H754A22 22 0 0 1 776 242V429A22 22 0 0 1 754 451H568A22 22 0 0 1 546 429V242A22 22 0 0 1 568 220ZM139 570H885A64 64 0 0 1 949 634V858A64 64 0 0 1 885 922H139A64 64 0 0 1 75 858V634A64 64 0 0 1 139 570ZM158 631H867A22 22 0 0 1 889 653V840A22 22 0 0 1 867 862H158A22 22 0 0 1 136 840V653A22 22 0 0 1 158 631Z"/>`;
+var IMENNYK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="${IMENNYK_VIEW}" role="img" aria-label="Imennyk">${IMENNYK_LOGO}</svg>`;
 var PREDOK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="190 95 960 915" role="img" aria-label="predok.ai">
 <defs><linearGradient id="pk-lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2f012"/><stop offset=".55" stop-color="#8fd42a"/><stop offset="1" stop-color="#24a63c"/></linearGradient><linearGradient id="pk-tk" gradientUnits="userSpaceOnUse" x1="420" y1="0" x2="920" y2="0"><stop offset="0" stop-color="#e3832f"/><stop offset=".5" stop-color="#ffc066"/><stop offset="1" stop-color="#e3832f"/></linearGradient></defs>
   <path d="M670 1000L438 1002C560 982 622 930 622 806C622 740 600 690 548 640C500 600 470 586 430 574C470 560 528 562 566 590C535 540 492 470 512 408C552 470 558 548 606 604C628 628 645 660 650 700C656 640 650 560 670 500Z" fill="url(#pk-tk)" stroke="url(#pk-tk)" stroke-width="3" stroke-linejoin="round"/>
@@ -1260,7 +1255,7 @@ var PREDOK_MARK = `<svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox=
   <path d="M0 -142.2C26.4 -94.8 14.4 -39.5 0 -6.32" fill="none" stroke="#0a5a1e" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/></g>
 </svg>`;
 var FAVICON = `data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 227 213"><defs><linearGradient id="im" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1668ff"/><stop offset="1" stop-color="#12c4f4"/></linearGradient></defs><g fill="none" stroke="url(#im)" stroke-width="16" stroke-linejoin="round"><rect x="18" y="26" width="76" height="76" rx="14"/><rect x="122" y="26" width="76" height="76" rx="14"/><rect x="18" y="130" width="180" height="62" rx="14"/></g></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${IMENNYK_VIEW}">${IMENNYK_LOGO}</svg>`
 )}`;
 
 // src/gortach/html.ts
