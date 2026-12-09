@@ -27,6 +27,7 @@ license: Apache-2.0
 | 2. Розмітка рядків моделлю (необов'язково) | [references/markup.md](references/markup.md) |
 | 3. Словники Предка для справи (необов'язково, потрібен вхід) | [references/dictionaries.md](references/dictionaries.md) |
 | 4. Читання й запис у банку (головне) | [references/workflow.md](references/workflow.md) |
+| — велика справа короткими сесіями ([Ordo](https://github.com/solvek/ordo)): модель для читання, правила наряду | [references/long-runs.md](references/long-runs.md) |
 | — тип документа: будова сторінки, колонки, пастки — **перед** читанням нового типу | [references/document-types/](references/document-types/README.md) |
 | — дерево FamilySearch у банку (замість сканів) | [references/familysearch-tree.md](references/familysearch-tree.md) |
 | — скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |

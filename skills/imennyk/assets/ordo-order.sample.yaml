@@ -1,0 +1,78 @@
+# A sample Ordo order (https://github.com/solvek/ordo) for one case of Imennyk.
+# The case, the archive and the paths are fictional: replace the key АРХ-1-2-3,
+# /path/to/imennyk/skills/imennyk (the folder of the skill) and the scans.
+# Put the file into the folder of the case, e.g. cases/АРХ-1-2-3/order/АРХ-1-2-3.yaml,
+# and run `ordo check` and `ordo start` from the workspace (the folder with imennyk.yaml).
+# Rules behind it: references/long-runs.md.
+title: Метрична книга АРХ 1/2/3 (1863) — читання Gemini Neon через Antigravity
+context: |
+  СПРАВА
+  Прочитати метричну книгу парафії (народження, шлюби, смерті) зі справи АРХ 1/2/3, скани 10–25, у банку Іменника.
+  Ключ справи — АРХ-1-2-3; банка — cases/АРХ-1-2-3/bank.sqlite; скани — raw/АРХ-1-2-3/. Прогін 1
+  (antigravity:gemini-4-neon, high). Після читання людина переглядає банку в Гортачі.
+
+  РЕЦЕПТ ЧИТАННЯ
+  Як читати цю форму — в Іменнику; його читає кожна задача, що дивиться на скани:
+  /path/to/imennyk/skills/imennyk/references/document-types/metric-books.md і
+  /path/to/imennyk/skills/imennyk/references/workflow.md («Читання», «Читання з розміткою», «Читання в JSON»).
+  Файлів Іменника не правиш: чого бракує рецептові — у notes.md, розділ «Для рецепта Іменника».
+
+  ФАЙЛИ
+  Тека наряду — cases/АРХ-1-2-3/order/ (шляхи нижче — від робочої теки).
+  - notes.md — ПРАВИЛА СПРАВИ: прочитай повністю на початку кожної задачі. Будова книги, команди (дослівно),
+    прийняті написання, «Власникові», «Для наступних задач», «Для рецепта Іменника». Лише правила й рішення.
+  - journal.md — журнал задач: допиши в кінець, що зробила задача (цифри); повністю не читай.
+  - r/<скан>.json — JSON читання скана (те, що пішло в ingest).
+  - tmp/ — вирізки; нові картинки лише сюди.
+
+  ПАМ'ЯТЬ МІЖ СЕСІЯМИ
+  Одиниця роботи — скан. Після кожного скана: JSON у r/<скан>.json, ingest пройшов, рядок у journal.md,
+  statePatch з last (останній записаний скан). Обірвану задачу наступна сесія продовжує з last.
+
+  ПРАВИЛА
+  - Команди оболонки — лише поодинці, дослівно як у notes.md: без &&, ;, |, cd, змінних і перенаправлень.
+    Ланцюжок відхиляється цілим, і сесія закінчується без результату. Файли читай і пиши інструментами файлів.
+  - У банку пиши лише через indexing.mjs ingest; bank.sqlite не відкривай напряму.
+  - Читай збільшеними вирізками рядків (markup.mjs lines, потім markup.mjs crop), а не цілим сканом.
+  - Що незрозуміло — сумнів у читанні й рядок у notes.md, «Власникові»; виконавці читання питань не ставлять.
+  - git не комітиш.
+
+  СТАН
+  Ключі: last (останній записаний скан), read (записів і осіб прочитано). Змінюй лише свої ключі, кожен повним
+  значенням.
+planner: { plugin: claude-code, name: claude-opus-5-5, effort: medium }
+decider: { plugin: claude-code, name: claude-opus-5-5, effort: medium }
+settings:
+  pool: 1
+  limits:
+    antigravity: 1
+    claude-code: 1
+  antigravity:
+    # Each rule matches the first words of a command as a whole; a part of a path never matches.
+    allow:
+      - command(node /path/to/imennyk/skills/imennyk/scripts/markup.mjs lines)
+      - command(node /path/to/imennyk/skills/imennyk/scripts/markup.mjs crop)
+      - command(node /path/to/imennyk/skills/imennyk/scripts/indexing.mjs ingest)
+      - command(node /path/to/imennyk/skills/imennyk/scripts/indexing.mjs hints)
+      - command(node /path/to/imennyk/skills/imennyk/scripts/indexing.mjs run-report)
+      - command(magick)
+      - command(grep)
+      - command(ls)
+      # The skill lies outside the workspace: without this rule agy cannot read the recipe.
+      - read_file(/path/to/imennyk/skills/imennyk)
+state: {}
+tasks:
+  - id: prep
+    title: Підготувати справу й правила
+    model: { plugin: claude-code, name: claude-sonnet-5-5, effort: medium }
+    prompt: |
+      Перевір, що є банка зі сканами 10–25 і прогін 1 (indexing.mjs run-report); немає прогону — run-start
+      --model antigravity:gemini-4-neon --effort high. Розміть рядки (markup.mjs run). Переглянь перші скани й
+      запиши в notes.md будову книги й команди читання дослівно, з повними шляхами. У proposal опиши задачі
+      читання по 2–3 скани (модель { plugin: antigravity, name: gemini-4-neon, effort: high }), потім check і
+      owner-review.
+  - id: read-10-12
+    title: Прочитати скани 10–12
+    model: { plugin: antigravity, name: gemini-4-neon, effort: high }
+    after: [prep]
+    prompt: Прочитай скани 10–12 за notes.md і запиши кожен у прогін 1.
