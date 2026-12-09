@@ -227,7 +227,7 @@ describe("ids of Predok in ddb_map", () => {
 
   it("takes the repository the bank already has by name and maps it, without a twin (Z2-06)", () => {
     const { db } = freshCase();
-    // As `indexing:pull` of Grapa leaves it: the repository without a mapping, the abbreviation
+    // As `indexing:pull` of Predok leaves it: the repository without a mapping, the abbreviation
     // in another case.
     db.exec(
       "insert into repository (type, name, abbr) values ('archive', 'державний архів вигаданої області', 'Даво')",

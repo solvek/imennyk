@@ -1,4 +1,4 @@
-// The page frame and style of the Grapa site, which Gortach follows.
+// The page frame and style of the Predok site, which Gortach follows.
 import { FAVICON } from "./brand.ts";
 
 /** Language of a page. */
@@ -23,7 +23,7 @@ export function page(locale: Locale, title: string, body: string, head = ""): st
 <link rel="icon" href="${esc(FAVICON)}" type="image/svg+xml">
 <script>
 try {
-  if (localStorage.getItem("grapa-theme") === "night")
+  if (localStorage.getItem("imennyk-theme") === "night")
     document.documentElement.dataset.theme = "night";
 } catch (e) {}
 </script>

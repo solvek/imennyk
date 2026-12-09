@@ -1,5 +1,5 @@
 // A case (source) and its repository written into the bank by hand, for a case Predok does not know
-// yet. The fields are written the way the loading of Grapa reads them
+// yet. The fields are written the way the loading of Predok reads them
 // (packages/ingest/src/bank/read.ts and translate.ts there): a period in full days, a call number
 // in the form of ddb, the kinds ddb knows. A case a dictionary snapshot already has is taken with
 // `indexing source <S…>` instead, so that the bank names it by its id of Predok.

@@ -1,5 +1,5 @@
 // Writes the repository and the sources of a case into the case database, as typed rows given by
-// the database the bank will be loaded into (Grapa reads them from its Postgres: `indexing:pull`),
+// the database the bank will be loaded into (Predok reads them from its Postgres: `indexing:pull`),
 // so the case database holds the real ones with their ids there.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";

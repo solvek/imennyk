@@ -1228,7 +1228,7 @@ function page(locale, title, body, head = "") {
 <link rel="icon" href="${esc(FAVICON)}" type="image/svg+xml">
 <script>
 try {
-  if (localStorage.getItem("grapa-theme") === "night")
+  if (localStorage.getItem("imennyk-theme") === "night")
     document.documentElement.dataset.theme = "night";
 } catch (e) {}
 </script>

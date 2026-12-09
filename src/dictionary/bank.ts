@@ -110,7 +110,7 @@ export function adoptSource(db: DatabaseSync, base: BaseDictionary, id: string):
     return { source: known, repository: repo?.repo_id ?? null, added: false };
   }
 
-  // The loading of Grapa reads a period in full days; Predok gives a year or a month.
+  // The loading of Predok reads a period in full days; Predok gives a year or a month.
   let period: ReturnType<typeof periodOf> | undefined;
   try {
     period = source.period === null ? undefined : periodOf(source.period[0], source.period[1]);

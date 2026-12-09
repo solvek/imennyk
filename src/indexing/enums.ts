@@ -1,4 +1,4 @@
-// The vocabulary of the bank. The values are those of the enums of the Grapa database, which loads
+// The vocabulary of the bank. The values are those of the enums of the Predok database, which loads
 // banks; the CHECK lists in `migrations/` accept exactly these.
 
 export const EVENT_TYPES = [

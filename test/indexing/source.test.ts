@@ -47,7 +47,7 @@ function repositories(db: DatabaseSync) {
 }
 
 describe("the period", () => {
-  it("is written in full days, as the loading of Grapa reads it", () => {
+  it("is written in full days, as the loading of Predok reads it", () => {
     expect(parsePeriod("1850")).toEqual({ from: "1850-01-01", to: "1850-12-31" });
     expect(parsePeriod("1852-02")).toEqual({ from: "1852-02-01", to: "1852-02-29" });
     expect(parsePeriod("1851-02")).toEqual({ from: "1851-02-01", to: "1851-02-28" });

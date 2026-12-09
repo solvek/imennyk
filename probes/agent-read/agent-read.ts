@@ -1,5 +1,5 @@
 // Probe: reading a confession scan with an agent loop on the Messages API (Opus with tools), the
-// variant «own agent loop» of grapa docs/ideas/cheaper-reading.md. One conversation per scan: the
+// variant «own agent loop» of Predok docs/ideas/cheaper-reading.md. One conversation per scan: the
 // first message has the strips and the name column (as the batch), and the model asks for zoomed
 // crops, dictionary counts and the family read on earlier scans, then submits the compact notation,
 // which is checked by `indexing.mjs compact` in a chain bank before it is accepted.
