@@ -8,7 +8,7 @@
 | `skills/imennyk/SKILL.md` | агент | короткий вхід: терміни, що прочитати на якому кроці, таблиця скриптів, правила |
 | `skills/imennyk/references/` | агент | по файлу на тему: `workspace.md`, `predok-login.md`, `dictionaries.md`, `markup.md`, `workflow.md` (читання), `review.md` (Гортач), `search.md`, `export.md` (експорт у GLX), `submit.md` (надсилання й юніти), `offline.md` (робота без Предка), `long-runs.md` (велика справа нарядом Ordo, модель для читання), FamilySearch, типи документів, довідка для читання |
 | `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`, `markup`, `read-batch`, `search`, `export`) і спільні chunk-и; міграції банки поруч |
-| `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Grapa як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
+| `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Предка як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
 | `skills/imennyk/assets/` | людина, `markup.mjs` | зразки `imennyk.yaml` (робоча тека) і `operator.yaml`; модель розмітки `blla.onnx` з описом походження (`blla.onnx.md`) |
 | `.claude-plugin/` | Claude Code | `plugin.json` і `marketplace.json`: репозиторій — маркетплейс з одним плугіном `imennyk` |
 | `src/`, `test/`, `openspec/`, `docs/` | розробник | код, тести, специфікації, мета й етапи |

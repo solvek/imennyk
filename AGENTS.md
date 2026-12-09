@@ -11,11 +11,11 @@ Imennyk (Ukrainian «Іменник») is the open-source repository that prepar
 - `skills/imennyk/` — the skill itself: `SKILL.md` and `references/` (the reading procedure, `document-types/` with one file per document type); read before indexing a new type
 - `openspec/specs/` — behaviour the tool guarantees
 
-Imennyk was split out of [Grapa](https://github.com/solvek/grapa), a genealogical research platform; Grapa loads banks into its database (the well) and stays a separate project. Imennyk knows nothing about Grapa's database: it does not import its code, its schema or its connection. Loading a bank into a database is the job of that database's own tools.
+Imennyk was split out of Predok, a genealogical research platform; Predok loads banks into its database (the well) and stays a separate project. Imennyk knows nothing about the database of Predok: it does not import its code, its schema or its connection. Loading a bank into a database is the job of that database's own tools.
 
 Documentation in `docs/` and OpenSpec artifacts are written in Ukrainian. Code, identifiers, comments and commit messages are in English.
 
-Glossary (as in Grapa):
+Glossary (as in Predok):
 - **банка** (bank) — a local SQL database with data prepared for loading: persons, events, ties, places, the source. One archival case — one bank (`bank.sqlite`).
 - **банкувати** — prepare a bank for a task; when the task needs scans, this includes getting, reading and indexing them.
 - **індексування** — reading scans and writing what is read into the bank: persons, events, ties, doubts.
