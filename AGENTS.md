@@ -20,7 +20,7 @@ Glossary (as in Grapa):
 - **банкувати** — prepare a bank for a task; when the task needs scans, this includes getting, reading and indexing them.
 - **індексування** — reading scans and writing what is read into the bank: persons, events, ties, doubts.
 - **прогін** (run) — one reading pass in a bank: one model, one part of a case.
-- **Гортач** — a local web app to review a bank after indexing: doubts, sample, error rate.
+- **Гортач** — a local web app to review a bank after indexing: doubts, persons checked and corrected by a human, error rate.
 - **скан** — an image of a page or a spread of a case; in the bank, a row of `scan`.
 
 ## Rules

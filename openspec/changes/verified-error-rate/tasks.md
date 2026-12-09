@@ -15,8 +15,8 @@
 
 ## 4. Документація
 
-- [ ] 4.1 `docs/gortach.md`, `docs/overview.md`, контракт `docs/changes/contracts/bank-v21.md`, `skills/imennyk/SKILL.md` і `references/`; `pnpm build:skill`.
+- [x] 4.1 `docs/gortach.md`, `docs/overview.md`, контракт `docs/changes/contracts/bank-v21.md`, `skills/imennyk/SKILL.md` і `references/`; `pnpm build:skill`.
 
 ## 5. Перевірка
 
-- [ ] 5.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`.
+- [x] 5.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`.

@@ -15,7 +15,7 @@ license: Apache-2.0
 - **банкувати** — підготувати банку для задачі: отримати скани, прочитати, записати.
 - **прогін** — одне читання в банці: одна модель, одна частина справи (парафія).
 - **сумнів** — прочитане слово (ім'я, по батькові, прізвище, місце), у якому агент не певен; його переглядає людина.
-- **Гортач** — локальний веб для перегляду й пошуку в банках: скани з розміткою й транскрипцією, люди, події, зв'язки, місця, сумніви, вибірка, відсоток помилок.
+- **Гортач** — локальний веб для перегляду й пошуку в банках: скани з розміткою й транскрипцією, люди, події, зв'язки, місця, сумніви, перевірка людей і відсоток помилок.
 - **ддб** — генеалогічна база даних Предка, куди заливають банки; Іменник у неї не пише.
 
 ## Шлях від справи до банки: що прочитати на якому кроці
@@ -30,7 +30,7 @@ license: Apache-2.0
 | — тип документа: будова сторінки, колонки, пастки — **перед** читанням нового типу | [references/document-types/](references/document-types/README.md) |
 | — дерево FamilySearch у банку (замість сканів) | [references/familysearch-tree.md](references/familysearch-tree.md) |
 | — скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
-| 5. Перегляд людиною: сумніви, вибірка, відсоток помилок | [references/review.md](references/review.md) |
+| 5. Перегляд людиною: сумніви, перевірка людей, відсоток помилок | [references/review.md](references/review.md) |
 | 6. Пошук у справах; експорт справи в GLX (проба) | [references/search.md](references/search.md), [references/export.md](references/export.md) |
 | 7. Вхід у Предок, надсилання банки, юніти | [references/predok-login.md](references/predok-login.md), [references/submit.md](references/submit.md) |
 | Що працює без Предка, а що ні | [references/offline.md](references/offline.md) |
@@ -43,10 +43,10 @@ license: Apache-2.0
 | Скрипт | Що | Документ |
 |---|---|---|
 | `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека, шляхи й ключі справ | [workspace.md](references/workspace.md) |
-| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `source-add`, `sample`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
+| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `source-add`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
 | `node <скіл>/scripts/markup.mjs <run\|lines\|crop> <справа> …` | рядки сканів моделлю; рядки скана з id для читання; вирізка сегмента | [markup.md](references/markup.md) |
 | `node <скіл>/scripts/read-batch.mjs <prepare\|accept> <справа> …`, `read-batch.mjs recheck <prepare\|accept> …` | сповідки пакетом Message Batches API: `prepare` — файл запитів сканів, `accept` — результати пакета в прогін (`--files-only` — лише файли); `recheck prepare` і `recheck accept` — другий прохід: підозрілі рядки наново з вирізок за рядками розмітки, виправлення у файли; надсилає пакети окремий виконавець; потрібен `sharp`, як розмітці | [batch-reading.md](references/batch-reading.md) |
-| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач (довідка — `references/review.md`) — перегляд і пошук усіх даних банок робочої теки: скани з накладеною розміткою й транскрипцією, люди, події, зв'язки, місця; плюс сумніви й вибірка. `--help` друкує параметри. Довготривалий сервер, `--json` не має | [review.md](references/review.md) |
+| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач (довідка — `references/review.md`) — перегляд і пошук усіх даних банок робочої теки: скани з накладеною розміткою й транскрипцією, люди, події, зв'язки, місця; плюс сумніви й відсоток помилок. `--help` друкує параметри. Довготривалий сервер, `--json` не має | [review.md](references/review.md) |
 | `node <скіл>/scripts/export.mjs glx <справа> <тека>` | ПРОБА: пише банку справи як архів GLX (GenealogiX) у нову теку; лише читає банку; `--json`, `--biological-parents`; не для банки дерева FamilySearch | [export.md](references/export.md) |
 | `node <скіл>/scripts/search.mjs <build\|status\|find\|remove> …` | пошук у справах | [search.md](references/search.md) |
 | `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина | [predok-login.md](references/predok-login.md) |
@@ -65,5 +65,5 @@ license: Apache-2.0
 - **Автор у кожному прогоні.** `indexing.mjs operator` ще не налаштовано (код 3) — спитай людину, як її підписати; не вигадуй ([workspace.md](references/workspace.md#хто-індексує)).
 - **З дерев живих не пишемо.** Особа, про яку невідомо, чи вона жива, у банку не потрапляє й називається у звіті.
 - **Банки й скани справжніх справ** містять імена людей: вони лежать у теках користувача, а не в публічних репозиторіях.
-- **Предок: слова сервера, не пам'ять скіла.** Версії банки, пороги вибірки, межі словників і юніти агент бере з відповіді команди чи сервера. Відмову за юнітами (код 4) і межу словників (код 5) не повторюй і не обходь — поясни людині за відповіддю. Юнітів за внески скіл не обіцяє. Токени й паролі не читай і не проси: вхід робить людина.
+- **Предок: слова сервера, не пам'ять скіла.** Версії банки, пороги якості, межі словників і юніти агент бере з відповіді команди чи сервера. Відмову за юнітами (код 4) і межу словників (код 5) не повторюй і не обходь — поясни людині за відповіддю. Юнітів за внески скіл не обіцяє. Токени й паролі не читай і не проси: вхід робить людина.
 - **Предок ще не приймає банки Іменника цієї версії** (`pack` відмовляє з причиною `version`): поясни це людині й продовжуй працювати з банкою без надсилання — [submit.md](references/submit.md).
