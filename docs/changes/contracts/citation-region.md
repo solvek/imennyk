@@ -1,17 +1,17 @@
 # Контракт: фрагмент скана в цитуванні
 
 - **Версія контракту:** 4 (2026-12-03)
-- **Що змінилось у версії 4** (рішення власника від 2026-12-03: тексти для моделі — англійською; зміна grapa `mcp-answers-english`): рядки тексту `citations` англійські — «frame N», «region of … (line): box … on the image …», види «record», «line», «word»; транскрипція й назви джерел — як записані; картка цитування лишається, як була.
-- **Звірено з кодом (версія 4):** grapa `main` `e7a91321` — `formatCitations` у `packages/research/src/query-text.ts`, `regionPlace` у `packages/research/src/read/regions.ts`
+- **Що змінилось у версії 4** (рішення власника від 2026-12-03: тексти для моделі — англійською; зміна Предка `mcp-answers-english`): рядки тексту `citations` англійські — «frame N», «region of … (line): box … on the image …», види «record», «line», «word»; транскрипція й назви джерел — як записані; картка цитування лишається, як була.
+- **Звірено з кодом (версія 4):** Предок `main` `e7a91321` — `formatCitations` у `packages/research/src/query-text.ts`, `regionPlace` у `packages/research/src/read/regions.ts`
 - **Версія 3**
 - **Зміни версії 3** (за прийманням Z2, знахідка Z2-01, і рішенням власника від 2026-12-02): відкрите питання 2 звужено: сторінку, уже залиту в Предок, вдруге не приймають, тож нову розмітку залитого скана зараз не залити нічим; правило сторінки — у [bank-v19.md](bank-v19.md), розділ 5. Формат відповіді той самий.
-- **Звірено з кодом (версія 3):** grapa, гілка `claude/z2-acceptance-dbbe64` (`797d91aa`) — `packages/ingest/src/bank/pending.ts` (`pendingScans`, `skippedScans`)
+- **Звірено з кодом (версія 3):** Предок, гілка `claude/z2-acceptance-dbbe64` (`797d91aa`) — `packages/ingest/src/bank/pending.ts` (`pendingScans`, `skippedScans`)
 - **Версія 2** (2026-12-01)
 - **Що змінилось у версії 2** (за реалізацією L5): `image.md5` необов'язковий, як `text`; фрагменти є в `citations` і в картці цитування, в `events` їх немає; на пару «цитування + сутність» — щонайбільше один фрагмент, і дістає його лише зв'язок, створений заливкою з розміткою; рядок тексту має «кадр N», а посилання в ньому — з малою літерою id; два відкриті питання закрито.
-- **Звірено з кодом (версія 2):** grapa, гілка `claude/wave3-merge` (`cb5ea85b`) — `packages/research/src/read/regions.ts`, `formatCitations` у `query-text.ts`
+- **Звірено з кодом (версія 2):** Предок, гілка `claude/wave3-merge` (`cb5ea85b`) — `packages/research/src/read/regions.ts`, `formatCitations` у `query-text.ts`
 - **Рішення:** блок F в [imennyk261130.md](../imennyk261130.md)
-- **Реалізують:** L5 (grapa: `ddb.layout`, `ddb.segment`, відповідь інструмента `citations`), L6 (predok: скіл показує фрагмент)
-- **Звірено з кодом grapa** (коміт `6a63c4d`): `packages/research/src/operations/citations.ts`, `formatCitations` у `query-text.ts`, `CitationRow`, `toolResultOf` (`structuredContent`), специфікація `citation-scan` (номер кадру — поле `scan` цитати), `ddb.citation`, `ddb.citation_link`
+- **Реалізують:** L5 (Предок: `ddb.layout`, `ddb.segment`, відповідь інструмента `citations`), L6 (predok: скіл показує фрагмент)
+- **Звірено з кодом Предка** (коміт `6a63c4d`): `packages/research/src/operations/citations.ts`, `formatCitations` у `query-text.ts`, `CitationRow`, `toolResultOf` (`structuredContent`), специфікація `citation-scan` (номер кадру — поле `scan` цитати), `ddb.citation`, `ddb.citation_link`
 
 До L5 інструмент `citations` віддавав текстовий рядок: джерело, аркуш, посилання на скан. Тепер він додатково каже, **де саме на скані** написано те, що цитування підтверджує: номер кадру й рамку сегмента розмітки. Схеми ддб споживач не бачить: ні назв таблиць, ні id розміток і сегментів.
 

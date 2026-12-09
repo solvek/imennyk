@@ -1,7 +1,7 @@
 # Контракт: банка v21 — без вибірки, відмітка «виправлено людиною»
 
 - **Версія контракту:** 1 (2026-12-09)
-- **Реалізують:** imennyk, зміна `verified-error-rate` (міграція `0021_correction.sql`, `src/indexing/review.ts`, `src/indexing/verification.ts`, `src/submit/pack.ts`); grapa — читач банки й ворота приймання Предка (див. розділ 5)
+- **Реалізують:** imennyk, зміна `verified-error-rate` (міграція `0021_correction.sql`, `src/indexing/review.ts`, `src/indexing/verification.ts`, `src/submit/pack.ts`); Предок — читач банки й ворота приймання Предка (див. розділ 5)
 - **Попередня версія:** [bank-v20.md](bank-v20.md) — усе, що там сказано й тут не змінено, діє й для v21
 
 Що таке банка v21: банка v20 без фіксованої вибірки (`sample`) і з новою таблицею `correction`. Відсоток помилок прогону тепер рахується з людей, яких рецензент перевірив у Гортачі.
@@ -45,7 +45,7 @@ create table correction (
 - `pack` очищає в знімку банки й `verification`, і `correction`; поля маніфесту (`wer`, `sample_size`, `sample_errors`) — ті самі, з новим змістом із розділу 3.
 - `export glx` таблицю `correction` не пише (`BANK_COVERAGE.correction = lost`).
 
-## 5. Що треба від grapa
+## 5. Що треба від Предка
 
 1. **Читач банки:** верхня межа версії — 21; таблиць `sample` і `correction` не читати й не вимагати.
 2. **Ворота приймання Предка:** додати 21 у `bank_versions`. Поріг `min_sample` тепер означає найменшу кількість перевірених людей, а не місць вибірки: його число варто переглянути.
