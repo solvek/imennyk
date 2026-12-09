@@ -27,7 +27,7 @@
 ## Impact
 
 - Код: `src/indexing/migrations/0019_markup.sql`, `ingest.ts`, `review.ts`, `sample.ts`, `run.ts`, `merge.ts`, `src/read/progress.ts`; тести в `test/indexing/`; зібраний скіл `skills/imennyk/scripts/`.
-- Читач банки в grapa (`packages/ingest/src/bank/`) на банці v19 зупиняється на `no such table: text_line` до будь-якого запису; навчити його v19 — сесія L5.
+- Читач банки в Предку (`packages/ingest/src/bank/`) на банці v19 зупиняється на `no such table: text_line` до будь-якого запису; навчити його v19 — сесія L5.
 - Банка мігрує при першому відкритті й назад у v18 не повертається.
 
 ## Поза межами

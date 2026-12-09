@@ -1,3 +1,3 @@
-# move-from-grapa
+# move-from-predok
 
-Move the working indexing code from Grapa
+Move the working indexing code from Predok

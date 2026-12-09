@@ -25,7 +25,7 @@
 
 - Код: `src/indexing/{review,run,sample,command,merge,constants,verification}.ts`, міграція `0021`, `src/gortach/*`, `src/submit/pack.ts`, `src/export/glx.ts` (покриття таблиць), зібрані скрипти скіла.
 - Документація: `docs/gortach.md`, `docs/overview.md`, контракт банки v21, `skills/imennyk/SKILL.md` і `references/` (review, workflow, submit та ін.).
-- Грапа: читач банки й ворота Предка мають прийняти версію 21 — окремо, у репозиторії Grapa.
+- Грапа: читач банки й ворота Предка мають прийняти версію 21 — окремо, у репозиторії Предка.
 
 ## Out of scope
 

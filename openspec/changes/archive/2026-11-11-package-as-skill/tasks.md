@@ -18,7 +18,7 @@
 
 - [x] 3.1 Перенести `tools/` у `skills/imennyk/scripts/` (`scan-crops/`, `familysearch-scan/`, без шляхів машини власника) і `operator.sample.yaml` у `skills/imennyk/assets/`; перевірка: `git grep "tools/"` не знаходить старих шляхів
 - [x] 3.2 Перенести `docs/document-types/`, `docs/familysearch-browser.md` (→ `familysearch-scans.md`), `docs/familysearch-tree.md` у `skills/imennyk/references/`; команди — через `node <скіл>/scripts/…`; перевірка: тест посилань
-- [x] 3.3 Переписати `docs/scan-extraction.md` у `references/workflow.md` (лише банка, без шляхів `import/…` Grapa і без глобальних словників); Гортач — у `references/review.md`; перевірка: тест посилань
+- [x] 3.3 Переписати `docs/scan-extraction.md` у `references/workflow.md` (лише банка, без шляхів `import/…` Предка і без глобальних словників); Гортач — у `references/review.md`; перевірка: тест посилань
 - [x] 3.4 Видалити `dictionaries/*-khvorostiv*` і `dictionaries/README.md`; `words-registers.tsv`, `patronymics.tsv` — у `references/dictionaries/` з README; перевірка: тест вмісту теки скіла
 - [x] 3.5 `SKILL.md` (назва, опис з українськими словами-тригерами, терміни, автор перед першим прогоном, що читати, скрипти, правила); перевірка: тест шапки й посилань
 - [x] 3.6 `.claude-plugin/plugin.json` і `marketplace.json`; перевірка: тест маніфестів

@@ -2,13 +2,13 @@
 
 ## Why
 
-Волонтери з AI Harness (Claude Code та інші) мають ставити Іменник з GitHub одною командою і читати справи своєю моделлю (`docs/overview.md`, «Користувачі», етап 3). Зараз для цього треба клонувати репозиторій, ставити pnpm і залежності, а документи для агента перемішані з документами для розробки та прив'язані до тек Grapa.
+Волонтери з AI Harness (Claude Code та інші) мають ставити Іменник з GitHub одною командою і читати справи своєю моделлю (`docs/overview.md`, «Користувачі», етап 3). Зараз для цього треба клонувати репозиторій, ставити pnpm і залежності, а документи для агента перемішані з документами для розробки та прив'язані до тек Предка.
 
 ## What Changes
 
 - Нова тека `skills/imennyk/` — усе, що потрібно скілу для роботи, і нічого для розробки:
   - `SKILL.md` — вхід: коли вмикатися, словник термінів, порядок роботи, команди;
-  - `references/` — документи для агента: порядок читання (з `docs/scan-extraction.md`, без шляхів `import/…` Grapa), типи документів, Гортач, FamilySearch (скани й дерева);
+  - `references/` — документи для агента: порядок читання (з `docs/scan-extraction.md`, без шляхів `import/…` Предка), типи документів, Гортач, FamilySearch (скани й дерева);
   - `scripts/` — зібрані CLI `indexing.mjs`, `gortach.mjs`, `familysearch-tree.mjs` (лише Node 24, без `pnpm install`) з міграціями поруч, і перенесені як є помічники з `tools/` (потребують ImageMagick і Chrome);
   - `assets/operator.sample.yaml`.
 - `.claude-plugin/plugin.json` і `.claude-plugin/marketplace.json`: репозиторій ставиться як плугін Claude Code (`/plugin marketplace add solvek/imennyk`); тека `skills/` підходить і для інших інсталяторів скілів з GitHub.

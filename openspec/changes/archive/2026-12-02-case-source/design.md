@@ -1,6 +1,6 @@
 ## Context
 
-Заливка Grapa читає `repository (id, type, name, abbr, url)` і `source (id, repo_id, type, period_from, period_to, title, callno, url)` банки (`packages/ingest/src/bank/read.ts`), перекладає їх у `ensure` (`translate.ts`, `headItems`): сховище шукається в ддб за точною назвою чи абревіатурою (`repositoryDoubts` у `packages/cli/src/commands/bank.ts`; схожа назва — сумнів для куратора, інакше нове), справа — за сховищем і шифром. Період іде через `periodPhrase(from, to)`, що розбирає `РРРР-ММ-ДД`; рік без місяця дає зламану фразу. У ддб `source.type` і `repository.type` — переліки (`0001_v3.sql`), `period_*` — `date`, `callno` — `фонд/опис/справа` без пробілів і нулів, `url ~ '^https?://'`. Сканові без `source_id` читач дає єдину справу банки.
+Заливка Предка читає `repository (id, type, name, abbr, url)` і `source (id, repo_id, type, period_from, period_to, title, callno, url)` банки (`packages/ingest/src/bank/read.ts`), перекладає їх у `ensure` (`translate.ts`, `headItems`): сховище шукається в ддб за точною назвою чи абревіатурою (`repositoryDoubts` у `packages/cli/src/commands/bank.ts`; схожа назва — сумнів для куратора, інакше нове), справа — за сховищем і шифром. Період іде через `periodPhrase(from, to)`, що розбирає `РРРР-ММ-ДД`; рік без місяця дає зламану фразу. У ддб `source.type` і `repository.type` — переліки (`0001_v3.sql`), `period_*` — `date`, `callno` — `фонд/опис/справа` без пробілів і нулів, `url ~ '^https?://'`. Сканові без `source_id` читач дає єдину справу банки.
 
 ## Goals / Non-Goals
 
