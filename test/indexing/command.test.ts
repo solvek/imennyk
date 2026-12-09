@@ -24,8 +24,11 @@ function run(argv: string[], home: string): { code: number; stdout: string; stde
 describe("indexing command", () => {
   it("prints the help of the command, and the usage without one", () => {
     const home = mkdtempSync(join(tmpdir(), "imennyk-indexing-"));
-    expect(run(["sample", "--help"], home).stdout).toContain("usage: indexing sample");
-    expect(run(["--help"], home).stdout).toContain("usage: indexing <command>");
+    expect(run(["run-report", "--help"], home).stdout).toContain("usage: indexing run-report");
+    const help = run(["--help"], home).stdout;
+    expect(help).toContain("usage: indexing <command>");
+    // The fixed sample is gone (bank v21): the error rate comes from the review in Gortach.
+    expect(help).not.toMatch(/^\s+sample\b/m);
     expect(run([], home).code).toBe(1);
   });
 

@@ -1,6 +1,7 @@
 // The mark «checked by a human» (migration 0020): a reviewer has checked what the bank says of an
-// entity, or Gortach set it after the reviewer changed it. Persons only for now. The mark lives in
-// the bank only: the export and the submission package leave it out.
+// entity, or Gortach set it after the reviewer changed it; and «corrected by a human» (0021): a
+// reviewer changed a value the agent read. Persons only for now. The marks live in the bank only:
+// the export and the submission package leave them out.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inTransaction, selectRows } from "./db.ts";
@@ -44,6 +45,39 @@ export function verifiedAmong(
     db,
     z.object({ entity_id: z.number() }),
     `select entity_id from verification where kind = ? and entity_id in (${ids.map(() => "?").join(", ")})`,
+    [kind, ...ids],
+  );
+  return new Set(rows.map((row) => row.entity_id));
+}
+
+/**
+ * Marks an entity «corrected by a human» at `at` (migration 0021): a reviewer changed a value the
+ * agent read. The mark stays when the check is taken away: the reading error stays an error. A
+ * second mark keeps the first time. One statement, so it joins the transaction of the caller.
+ */
+export function markCorrected(
+  db: DatabaseSync,
+  kind: VerifiableKind,
+  id: number,
+  at: string,
+): void {
+  db.prepare(
+    `insert into correction (kind, entity_id, corrected_at) values (?, ?, ?)
+       on conflict (kind, entity_id) do nothing`,
+  ).run(kind, id, at);
+}
+
+/** The entities of `kind` among `ids` that a human corrected. */
+export function correctedAmong(
+  db: DatabaseSync,
+  kind: VerifiableKind,
+  ids: readonly number[],
+): Set<number> {
+  if (ids.length === 0) return new Set();
+  const rows = selectRows(
+    db,
+    z.object({ entity_id: z.number() }),
+    `select entity_id from correction where kind = ? and entity_id in (${ids.map(() => "?").join(", ")})`,
     [kind, ...ids],
   );
   return new Set(rows.map((row) => row.entity_id));

@@ -1,5 +1,5 @@
-// HTML of Gortach: the frame, the list of cases and the two review lists of a case (doubts and the
-// sample). The lists only show and lead to the scan, where items are reviewed. Pure functions.
+// HTML of Gortach: the frame, the list of cases and the review list of a case (its doubts, with the
+// error rate of the run). The list only show and lead to the scan, where items are reviewed. Pure functions.
 import { IMENNYK_MARK, IMENNYK_URL, PREDOK_MARK, PREDOK_URL } from "./brand.ts";
 import { esc, page } from "./html.ts";
 import { BACK_TO_CASES, caseHeader, caseNav, scanHref, searchForm } from "./nav.ts";
@@ -47,9 +47,7 @@ const STYLE = `<style>
   .g-items tr[data-href]:hover { background: var(--soft); }
   .g-items tr.tone-ok { background: var(--leaf-tint); box-shadow: inset 4px 0 var(--leaf); }
   .g-items tr.tone-error { background: var(--danger-tint); box-shadow: inset 4px 0 var(--danger); }
-  .g-record button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
-  .g-record { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .g-record button { background: var(--grape); color: var(--on-grape); border-color: var(--grape); }
+  .g-rate { margin: 8px 0; font-weight: 600; }
   .g-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
   .g-back { font-size: 28px; line-height: 1; color: inherit; text-decoration: none; }
   .g-back:hover { color: var(--blue-d); }
@@ -91,12 +89,9 @@ export function elementLabel(element: string): string {
   return ELEMENT_LABELS[element] ?? element;
 }
 
-export function routeOf(set: ReviewSet): "doubts" | "sample" {
-  return set === "doubt" ? "doubts" : "sample";
-}
-
-export function caseHref(caseName: string, set: ReviewSet, query = ""): string {
-  return `/c/${encodeURIComponent(caseName)}/${routeOf(set)}${query}`;
+/** The list of doubts of a case; `query` adds the run and the filter. */
+export function caseHref(caseName: string, query = ""): string {
+  return `/c/${encodeURIComponent(caseName)}/doubts${query}`;
 }
 
 /** The frame of every page of Gortach; `head` adds styles or scripts of one kind of page. */
@@ -169,7 +164,7 @@ function row(ctx: ListContext, item: ReviewItem): string {
     item.currentValue !== null && item.currentValue !== item.readText
       ? ` <span class="now">→ ${esc(item.currentValue)}</span>`
       : "";
-  const label = item.set === "doubt" ? String(item.id) : String(item.rank ?? item.id);
+  const label = String(item.id);
   return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "—")}</a>${now}</td><td><a href="${esc(href)}">скан ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}</td></tr>`;
 }
 
@@ -199,10 +194,10 @@ export interface CasePage {
   readonly run: number | null;
   readonly items: readonly ReviewItem[];
   readonly doubts: Progress;
-  readonly sample: Progress;
   readonly filter: ItemFilter;
   /** Files in `raw/`. */
   readonly rawCount: number;
+  /** The error rate of the run: of its persons a human checked, those a human corrected. */
   readonly recorded: {
     readonly percent: number;
     readonly errors: number;
@@ -222,22 +217,21 @@ function filterForm(data: CasePage): string {
     (status) =>
       `<option value="${status}"${data.filter.status === status ? " selected" : ""}>${STATUS_FILTER_LABELS[status]}</option>`,
   ).join("");
-  return `<form class="g-filter" method="get" action="${esc(caseHref(data.caseName, "doubt"))}">
+  return `<form class="g-filter" method="get" action="${esc(caseHref(data.caseName))}">
     ${data.context.run === null ? "" : hidden("run", String(data.context.run))}
     <select name="element"><option value="">усі типи</option>${elements}</select>
     <select name="status"><option value="">усі стани</option>${statuses}</select>
     <button>показати</button></form>`;
 }
 
-function sampleHead(data: CasePage): string {
-  if (data.sample.total === 0) return `<p>Вибірку будують після завершення прогону.</p>`;
-  const recorded =
-    data.recorded === null
-      ? "відсоток ще не записано"
-      : `записано: ${String(data.recorded.percent)} % (${String(data.recorded.errors)} з ${String(data.recorded.size)})`;
-  return `<form class="g-record" method="post" action="/c/${encodeURIComponent(data.caseName)}/sample/rate">
-      ${data.context.run === null ? "" : hidden("run", String(data.context.run))}<button>Записати</button><span>робить відкриті місця «правильно» й записує відсоток помилок у <code>run-*.yaml</code></span>
-      <span>${esc(recorded)}</span></form>`;
+/** The error rate of the run, counted from the persons a reviewer checked. */
+function rateLine(data: CasePage): string {
+  const rate = data.recorded;
+  const text =
+    rate === null
+      ? "Відсоток помилок рахують із людей, позначених «перевірено людиною»: поки нікого не перевірено."
+      : `Помилки прогону: ${String(rate.percent)} % — виправлено ${String(rate.errors)} з ${String(rate.size)} перевірених людей.`;
+  return `<p class="g-rate">${esc(text)}</p>`;
 }
 
 function runPicker(data: CasePage): string {
@@ -247,30 +241,29 @@ function runPicker(data: CasePage): string {
       const label = [`Прогін ${String(run.id)}`, run.model, run.note ?? ""]
         .filter(Boolean)
         .join(" · ");
-      return `<a href="${esc(caseHref(data.caseName, data.set, runQuery(run.id)))}"${run.id === data.run ? ' aria-current="page"' : ""} title="${esc(run.startedAt)}">${esc(label)}</a>`;
+      return `<a href="${esc(caseHref(data.caseName, runQuery(run.id)))}"${run.id === data.run ? ' aria-current="page"' : ""} title="${esc(run.startedAt)}">${esc(label)}</a>`;
     })
     .join("");
   return `<nav class="g-runs" aria-label="Прогони">${links}</nav>`;
 }
 
 export function casePage(data: CasePage): string {
-  const active = data.set === "doubt" ? data.doubts : data.sample;
-  const head = data.set === "doubt" ? filterForm(data) : sampleHead(data);
+  const active = data.doubts;
   const wipe =
     data.rawCount === 0
       ? ""
       : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('Витерти всі скани (${String(data.rawCount)}) з raw/ цієї справи? Скачати їх знову можна, але це довго.')"><button class="bad">Витерти скани (${String(data.rawCount)})</button></form>`;
   const counts = {
     doubts: data.doubts,
-    sample: data.sample,
     query: runQuery(data.context.run),
   };
   const body = `<div class="g-title">${BACK_TO_CASES}<h1>${esc(data.caseName)}</h1>${wipe}</div>
-    ${caseNav(data.caseName, routeOf(data.set), counts)}
+    ${caseNav(data.caseName, "doubts", counts)}
     ${runPicker(data)}
-    <h2>${data.set === "doubt" ? "Сумніви" : "Вибірка"}</h2>
+    <h2>Сумніви</h2>
+    ${rateLine(data)}
     <div class="g-meter">${meter(active.reviewed, active.total)}</div>
-    ${head}
+    ${filterForm(data)}
     <p class="fine">Переглядають і виправляють на скані: клік по рядку відкриває скан із виділеним місцем.</p>
     ${itemList(data.context, data.items)}`;
   return shell(data.caseName, body, ROW_SCRIPT);

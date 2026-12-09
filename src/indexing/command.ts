@@ -6,7 +6,6 @@ import { parseArgs } from "node:util";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stringify as stringifyYaml } from "yaml";
-import { z } from "zod";
 import { creditPath, readOperator, requireOperator, writeOperator } from "../credits/local.ts";
 import { caseRaw } from "../workspace/fs.ts";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
@@ -15,13 +14,12 @@ import { loadBase } from "../dictionary/base.ts";
 import { caseSnapshotStore } from "../dictionary/fs.ts";
 import { dumpCaseDb } from "./dump.ts";
 import { caseHints, formatHints, parseNameKind } from "./hints.ts";
-import { openCaseDb, selectRows } from "./db.ts";
+import { openCaseDb } from "./db.ts";
 import { compactIntoRun } from "./compact-run.ts";
 import { fillHouseholds } from "./households.ts";
 import { ingestReading } from "./ingest.ts";
 import { mergeBanks } from "./merge.ts";
 import { runSummary, startRun } from "./run.ts";
-import { buildSample } from "./sample.ts";
 import { addScans, completeScans } from "./scans.ts";
 import { addSource, REPOSITORY_TYPES, SOURCE_TYPES } from "./source.ts";
 
@@ -36,7 +34,6 @@ const USAGE = `usage: indexing <command> <case> [options]
                                       the size and MD5 come from the file of the scan (raw/, scans.yaml)
   run-start --model M [--session S] [--effort E] [--sha SHA] [--note N]   print the run id
   ingest <run id> <reading.json>      write the reading of one scan
-  sample <run id>                     build (once per run) and print the sample of its surname places
   hints [--kind given|patronymic|surname]   print the dictionary and the names already read in this case
                                       (under it the snapshots of Predok in <case>/dictionaries/, if any)
   source <S…>                         add a source of the dictionary snapshots of the case (and its
@@ -66,8 +63,6 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   Starts a run and prints its id. Needs the operator (see \`indexing operator\`).`,
   ingest: `usage: indexing ingest <case> <run id> <reading.json> [--json]
   Validates and writes the reading of one scan; prints what was written (JSON).`,
-  sample: `usage: indexing sample <case> <run id> [--json]
-  Builds, once per run, the sample of its surname places.`,
   hints: `usage: indexing hints <case> [--kind given|patronymic|surname] [--json]
   Prints the dictionary and the names already read in the case (with --json: {"hints": text}).`,
   source: `usage: indexing source <case> <S…> [--json]
@@ -89,7 +84,7 @@ const COMMAND_HELP: Readonly<Record<string, string>> = {
   The same case (repository and call number) again gives the same ids with added: false; with
   another title, type or period it is refused.`,
   "run-report": `usage: indexing run-report <case> <run id> [--json]
-  Prints what the bank says about the run: counts, sample, error rate (YAML; with --json, JSON).`,
+  Prints what the bank says about the run: counts, error rate (YAML; with --json, JSON).`,
   households: `usage: indexing households <case> [--json]
   Gives a household to the persons of an old bank that has none.`,
   compact: `usage: indexing compact <case> <run id> <file> [--json]
@@ -117,13 +112,6 @@ function readJson(path: string): unknown {
 function requireArg(value: string | undefined, name: string): string {
   if (value === undefined) throw new Error(`missing ${name}`);
   return value;
-}
-
-function runIdOf(value: string | undefined): number {
-  const id = Number(requireArg(value, "run id"));
-  if (!Number.isInteger(id) || id < 1)
-    throw new Error(`run id must be a whole number: ${String(value)}`);
-  return id;
 }
 
 function main(argv: readonly string[], io: IndexingIo): number {
@@ -196,12 +184,10 @@ function main(argv: readonly string[], io: IndexingIo): number {
   const here = workspace();
   const location = localCase(caseDir, here, io.cwd);
   const db = openCaseDb(location.bank);
-  const seed = location.key;
   // The base dictionary: the snapshots of Predok kept in the case folder (`imennyk dictionary pull`).
   const base = (): ReturnType<typeof loadBase> => loadBase(caseSnapshotStore(location.dir));
   switch (command) {
     case "init":
-      db.prepare("insert or ignore into meta (key, value) values ('sample_seed', ?)").run(seed);
       print(`case database ready: ${location.bank}\n`, { bank: location.bank });
       return 0;
     case "scans": {
@@ -240,16 +226,6 @@ function main(argv: readonly string[], io: IndexingIo): number {
       );
       io.stdout(`${JSON.stringify(result)}\n`);
       warn(result.warnings);
-      return 0;
-    }
-    case "sample": {
-      const stored = selectRows(
-        db,
-        z.object({ value: z.string() }),
-        "select value from meta where key = 'sample_seed'",
-      )[0];
-      const ids = buildSample(db, stored?.value ?? seed, runIdOf(arg));
-      print(`sample: ${String(ids.length)} places\n`, { places: ids.length });
       return 0;
     }
     case "compact": {

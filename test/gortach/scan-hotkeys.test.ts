@@ -60,6 +60,12 @@ describe("hotkeyAction", () => {
     expect(hotkeyAction(press("Space", " "))).toBe("check");
     expect(hotkeyAction(press("Enter", "Enter"))).toBe("edit");
     expect(hotkeyAction(press("NumpadEnter", "Enter"))).toBe("edit");
+    expect(hotkeyAction(press("ArrowLeft", "ArrowLeft", { ctrlKey: true }))).toBe("prev-doubt");
+    expect(hotkeyAction(press("ArrowRight", "ArrowRight", { ctrlKey: true }))).toBe("next-doubt");
+    expect(hotkeyAction(press("ArrowRight", "ArrowRight", { metaKey: true }))).toBe("next-doubt");
+    expect(
+      hotkeyAction(press("ArrowRight", "ArrowRight", { ctrlKey: true, shiftKey: true })),
+    ).toBeNull();
     expect(hotkeyAction(press("Slash", "?", { shiftKey: true }))).toBe("help");
     expect(hotkeyAction(press("Slash", "/", { shiftKey: true }))).toBe("help");
     // «?» on the Ukrainian layout is Shift+7.

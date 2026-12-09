@@ -49,7 +49,7 @@ describe("migration 0020: verification", () => {
     expect(
       selectRows(db, z.object({ user_version: z.number() }), "pragma user_version")[0],
     ).toEqual({ user_version: SCHEMA_VERSION });
-    expect(SCHEMA_VERSION).toBe(20);
+    expect(SCHEMA_VERSION).toBe(21);
     expect(db.prepare("select * from person order by id").all()).toEqual(persons);
     expect(marks(db)).toEqual([]);
   });

@@ -776,7 +776,7 @@ function exportGlxReport(db, options = {}) {
         conclusions: notesOf([
           `\u041F\u043E\u0447\u0430\u0442\u043E\u043A: ${run.started_at}`,
           run.effort === null ? void 0 : `\u0420\u0456\u0432\u0435\u043D\u044C \u0437\u0443\u0441\u0438\u043B\u044C: ${run.effort}`,
-          run.sample_size === null ? void 0 : `\u0412\u0438\u0431\u0456\u0440\u043A\u0430: ${String(run.sample_size)}, \u043F\u043E\u043C\u0438\u043B\u043E\u043A: ${String(run.sample_errors ?? "")}`,
+          run.sample_size === null ? void 0 : `\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0435\u0439: ${String(run.sample_size)}, \u0432\u0438\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E: ${String(run.sample_errors ?? "")}`,
           run.wer === null ? void 0 : `\u0427\u0430\u0441\u0442\u043A\u0430 \u043F\u043E\u043C\u0438\u043B\u043E\u043A: ${String(run.wer)} %`,
           run.note ?? void 0
         ])

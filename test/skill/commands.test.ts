@@ -260,7 +260,6 @@ describe("commands of the command lines", () => {
         "indexing scans",
         "indexing run-start",
         "indexing ingest",
-        "indexing sample",
         "indexing hints",
         "indexing source",
         "indexing source-add",

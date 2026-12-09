@@ -1,9 +1,9 @@
 // The page of a scan: the image with the segments of its markup, the scans before and after it,
 // and beside it the panel of blocks (scan-blocks.ts) where a reviewer reads and fixes what was
-// read: names of persons, the text of a segment, the state of doubts and sample places, the mark
+// read: names of persons, the text of a segment, the state of doubts, the mark
 // «checked by a human». Forms post to Gortach; the script of the page sends them with fetch and
 // puts the block the server answers in place, so the scan stays where it was. Pure functions.
-import { reviewTone, type ReviewItem, type ReviewSet } from "../indexing/review.ts";
+import { reviewTone, type ReviewItem } from "../indexing/review.ts";
 import {
   defaultLayouts,
   type LayoutSummary,
@@ -109,16 +109,14 @@ const STYLE = `<style>
   .g-note { color: var(--muted); font-style: italic; }
   .g-p { margin: 6px 0 0; padding: 4px 8px; border-left: 4px solid var(--line); border-radius: 4px; cursor: default; }
   .g-p.v-1 { border-left-color: var(--leaf); background: var(--leaf-tint); }
-  .g-p.has-sample { border-left-color: var(--sky); background: var(--sky-tint); }
   .g-p.has-doubt { border-left-color: var(--amber); background: var(--amber-tint); }
-  .g-p.v-1.has-doubt, .g-p.v-1.has-sample { border-left-color: var(--leaf); background: var(--leaf-tint); }
+  .g-p.v-1.has-doubt { border-left-color: var(--leaf); background: var(--leaf-tint); }
   .g-p-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .g-p-name { font-weight: 600; color: inherit; }
   .g-chk { display: inline; margin: 0; }
   .g-chk input { width: 16px; height: 16px; accent-color: var(--leaf); vertical-align: -3px; }
   .g-tag { font-size: 12px; padding: 0 6px; border-radius: 99px; color: #fff; }
   .g-tag.doubt { background: var(--amber); }
-  .g-tag.sample { background: var(--sky); }
   .g-jumps { display: inline-flex; gap: 2px; align-items: center; font-size: 12px; color: var(--muted); }
   .g-jumps a, .g-jumps span.off { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; color: inherit; background: var(--card); }
   .g-jumps span.off { opacity: 0.4; }
@@ -453,11 +451,30 @@ document.addEventListener("DOMContentLoaded", () => {
   // The selected block, the blocks in reading order, the persons of a block (not of its lines).
   const selected = () => body.querySelector("[data-blk].sel");
   const personsOf = (blk) => [...blk.querySelectorAll(":scope > .g-p")];
+  // Past the first or the last block, the neighbour scan at its last or first block.
   const stepBlock = (by) => {
     const list = [...body.querySelectorAll("[data-blk]")];
     const cur = selected();
     const target = cur ? list[list.indexOf(cur) + by] : by > 0 ? list[0] : list[list.length - 1];
-    if (target) goBlock(target, "keep");
+    if (target) { goBlock(target, "keep"); return; }
+    const a = vp.querySelector(by > 0 ? "a.g-arrow[rel=next]" : "a.g-arrow[rel=prev]");
+    if (a) go(a.href + (by > 0 ? "#blk-first" : "#blk-last"));
+  };
+  // The blocks with an open doubt (of a person, or about a place), in reading order.
+  const doubtful = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.has-doubt, :scope > .g-it.open"));
+  // Ctrl+← / Ctrl+→: the previous or next block with an open doubt; past the ends of the scan, the
+  // nearest scan with one, at its last or first such block.
+  const stepDoubt = (by) => {
+    const list = doubtful();
+    const cur = selected();
+    const after = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const before = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+    const target = !cur
+      ? (by > 0 ? list[0] : list[list.length - 1])
+      : by > 0 ? list.find(after) : list.filter(before).pop();
+    if (target) { goBlock(target, "keep"); return; }
+    const href = by > 0 ? side.dataset.doubtNext : side.dataset.doubtPrev;
+    if (href) go(href + (by > 0 ? "#doubt-first" : "#doubt-last"));
   };
   // Space: every person of the block checked, or, when all are, none. One form after another: each
   // answer replaces the block.
@@ -539,6 +556,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       case "prev-block": stepBlock(-1); return true;
       case "next-block": stepBlock(1); return true;
+      case "prev-doubt": stepDoubt(-1); return true;
+      case "next-doubt": stepDoubt(1); return true;
       case "check": if (!selected()) return false; checkBlock(); return true;
       case "edit": if (!selected()) return false; editBlock(); return true;
       case "help": help(); return true;
@@ -552,7 +571,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (observer) observer.disconnect();
   observer = new ResizeObserver(() => { if (!touched) place(null); });
   observer.observe(vp);
-  const arrived = location.hash === "#todo-first" ? todos()[0] : location.hash === "#todo-last" ? todos().pop() : undefined;
+  const blocks = () => [...body.querySelectorAll("[data-blk]")];
+  const arrivals = { "#todo-first": () => todos()[0], "#todo-last": () => todos().pop(), "#blk-first": () => blocks()[0], "#blk-last": () => blocks().pop(), "#doubt-first": () => doubtful()[0], "#doubt-last": () => doubtful().pop() };
+  const arrived = arrivals[location.hash] ? arrivals[location.hash]() : undefined;
   if (arrived) goBlock(arrived, "home");
   else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
   else place(null);
@@ -668,6 +689,21 @@ function todoNav(ctx: PageContext, panel: ScanPanel): string {
   return `<span class="g-todo"${prev === "" ? "" : ` data-prev="${esc(prev)}"`}${next === "" ? "" : ` data-next="${esc(next)}"`}><button type="button" data-todo="prev" title="попередній неперевірений блок">‹</button><span>неперевірений</span><button type="button" data-todo="next" title="наступний неперевірений блок">›</button></span>`;
 }
 
+/**
+ * The addresses of the nearest scans before and after with an open doubt, for Ctrl+← and Ctrl+→
+ * (`data-doubt-prev`, `data-doubt-next`); nothing where there is none.
+ */
+function doubtScanData(ctx: PageContext, panel: ScanPanel): string {
+  return (["prev", "next"] as const)
+    .map((rel) => {
+      const scan = panel.doubtScans[rel];
+      return scan === null
+        ? ""
+        : ` data-doubt-${rel}="${esc(scanHref(ctx.caseName, scan.name, null, undefined, ctx.run))}"`;
+    })
+    .join("");
+}
+
 function neighbourLink(
   ctx: PageContext,
   view: ScanView,
@@ -733,15 +769,10 @@ function jumpLinks(ctx: PageContext, jumps: Jumps, label: string, what: string):
   return `${one("prev")}<span class="w">${esc(label)}</span>${one("next")}`;
 }
 
-const SET_LABELS: Readonly<Record<ReviewSet, string>> = { doubt: "сумнів", sample: "вибірка" };
-
 function itemHtml(ctx: PageContext, block: string, item: ReviewItem): string {
   const tone = reviewTone(item.status);
   const route = `items/${item.set}/${num(item.id)}`;
-  const title =
-    item.set === "doubt"
-      ? `сумнів · ${elementLabel(item.element)}`
-      : `вибірка ${num(item.rank ?? item.id)} · ${elementLabel(item.element)}`;
+  const title = `сумнів · ${elementLabel(item.element)}`;
   const facts = [
     item.variants === null ? "" : `варіанти: ${esc(item.variants)}`,
     item.agentNote === null ? "" : `агент: ${esc(item.agentNote)}`,
@@ -763,19 +794,15 @@ function itemHtml(ctx: PageContext, block: string, item: ReviewItem): string {
             `<button class="ok" name="status" value="confirmed">правильно</button>`,
           )
         : form(ctx, block, `${route}/reopen`, `<button>відкрити знову</button>`);
-  return `<div class="g-it${tone === null ? "" : ` tone-${tone}`}" id="i-${item.set}-${num(item.id)}">${esc(title)}: <span class="read">«${esc(item.readText ?? "—")}»</span>${facts.length === 0 ? "" : ` <span class="meta">${facts.join(" · ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
+  return `<div class="g-it${tone === null ? " open" : ` tone-${tone}`}" id="i-${item.set}-${num(item.id)}">${esc(title)}: <span class="read">«${esc(item.readText ?? "—")}»</span>${facts.length === 0 ? "" : ` <span class="meta">${facts.join(" · ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
 }
 
 function personHtml(ctx: PageContext, block: string, person: BlockPerson): string {
   const key = num(person.id);
-  const open = (set: ReviewSet): boolean =>
-    person.items.some((item) => item.set === set && item.status === "open");
-  const classes = [
-    "g-p",
-    person.verified ? "v-1" : "v-0",
-    open("doubt") ? "has-doubt" : "",
-    open("sample") ? "has-sample" : "",
-  ].filter((c) => c !== "");
+  const open = person.items.some((item) => item.status === "open");
+  const classes = ["g-p", person.verified ? "v-1" : "v-0", open ? "has-doubt" : ""].filter(
+    (c) => c !== "",
+  );
   const check = form(
     ctx,
     block,
@@ -783,17 +810,12 @@ function personHtml(ctx: PageContext, block: string, person: BlockPerson): strin
     `${hidden("on", "0")}<label title="перевірено людиною"><input type="checkbox" name="on" value="1" data-auto${person.verified ? " checked" : ""} aria-label="перевірено людиною"></label><noscript><button>зберегти</button></noscript>`,
     "g-chk",
   );
-  const tags = (["doubt", "sample"] as const)
-    .filter(open)
-    .map((set) => `<span class="g-tag ${set}">${SET_LABELS[set]}</span>`)
-    .join("");
-  // The jumps of a set only beside a person who has an item of it.
-  const has = (set: ReviewSet): boolean => person.items.some((item) => item.set === set);
-  const jumps = [
-    has("doubt") ? jumpLinks(ctx, person.jumps.doubt, "сумн.", "сумнівний") : "",
-    has("sample") ? jumpLinks(ctx, person.jumps.sample, "вибірка", "з вибірки") : "",
-  ].filter((j) => j !== "");
-  const arrows = jumps.length === 0 ? "" : `<span class="g-jumps">${jumps.join(" ")}</span>`;
+  const tags = open ? `<span class="g-tag doubt">сумнів</span>` : "";
+  // The jumps only beside a person who has a doubt.
+  const arrows =
+    person.items.length === 0
+      ? ""
+      : `<span class="g-jumps">${jumpLinks(ctx, person.jumps.doubt, "сумн.", "сумнівний")}</span>`;
   const field = (name: "given" | "patronymic" | "surname", label: string): string =>
     `<input name="${name}" value="${esc(person[name] ?? "")}" placeholder="${label}" aria-label="${label}" size="12">`;
   const editor = `<details class="g-edit"><summary title="правити ім'я">✎</summary>${form(
@@ -919,7 +941,7 @@ export function scanPage(data: ScanPageData): string {
     ${layoutPicker(ctx, view)}${noImage}
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
-      <aside class="g-scan-side" aria-label="Прочитане на скані">
+      <aside class="g-scan-side" aria-label="Прочитане на скані"${doubtScanData(ctx, panel)}>
         <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-keys-open" title="гарячі клавіші" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
         <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
       </aside>

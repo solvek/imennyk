@@ -92,7 +92,7 @@ describe("lists and cards", () => {
       const labels = [...nav.matchAll(/<a [^>]*>([^<]+)<\/a>/gu)].map((m) =>
         (m[1] ?? "").replace(/ \d+ \/ \d+$/u, ""),
       );
-      expect(labels).toEqual(["Скани", "Люди", "Події", "Зв'язки", "Місця", "Сумніви", "Вибірка"]);
+      expect(labels).toEqual(["Скани", "Люди", "Події", "Зв'язки", "Місця", "Сумніви"]);
     }
   });
 

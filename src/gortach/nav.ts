@@ -9,14 +9,13 @@ export function isBrowseSection(value: string | undefined): value is BrowseSecti
   return BROWSE_SECTIONS.some((section) => section === value);
 }
 
-const SECTION_LABELS: Readonly<Record<BrowseSection | "doubts" | "sample", string>> = {
+const SECTION_LABELS: Readonly<Record<BrowseSection | "doubts", string>> = {
   scans: "Скани",
   persons: "Люди",
   events: "Події",
   ties: "Зв'язки",
   places: "Місця",
   doubts: "Сумніви",
-  sample: "Вибірка",
 };
 
 function casePath(caseName: string): string {
@@ -75,13 +74,12 @@ export function searchForm(caseName?: string, text = ""): string {
 }
 
 /** The sections of a case in the order of the menu. */
-export const CASE_SECTIONS = [...BROWSE_SECTIONS, "doubts", "sample"] as const;
+export const CASE_SECTIONS = [...BROWSE_SECTIONS, "doubts"] as const;
 export type CaseSection = (typeof CASE_SECTIONS)[number];
 
-/** How much of the review is done, shown beside «Сумніви» and «Вибірка» on the review pages. */
+/** How much of the review is done, shown beside «Сумніви» on the review page. */
 export interface ReviewCounts {
   readonly doubts: { readonly reviewed: number; readonly total: number };
-  readonly sample: { readonly reviewed: number; readonly total: number };
   /** `?run=` of the links, when the case has several runs. */
   readonly query: string;
 }

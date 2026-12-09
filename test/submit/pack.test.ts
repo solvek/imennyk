@@ -12,7 +12,7 @@ import { makeBank, sql, tempDir } from "./fixtures.ts";
 
 const NOW = new Date("2026-11-30T12:00:00.123Z");
 const ACCEPT: Accept = {
-  bankVersions: [18, 19, 20],
+  bankVersions: [18, 19, 20, 21],
   maxBytes: 104857600,
   minSample: 50,
   maxWer: 5,
@@ -66,11 +66,14 @@ describe("pack", () => {
     expect(result.unverified).toEqual([]);
   });
 
-  it("leaves the marks «checked by a human» out of the package and in the bank", () => {
-    const path = bankIn({ version: 20 });
+  it("leaves the marks «checked» and «corrected by a human» out of the package and in the bank", () => {
+    const path = bankIn({ version: 21 });
     const bank = new DatabaseSync(path);
     bank.exec(
       "insert into verification (kind, entity_id, checked_at) values ('person', 1, '2026-11-30T10:00:00Z')",
+    );
+    bank.exec(
+      "insert into correction (kind, entity_id, corrected_at) values ('person', 1, '2026-11-30T10:00:00Z')",
     );
     bank.close();
     const before = readFileSync(path);
@@ -86,8 +89,9 @@ describe("pack", () => {
     const packed = new DatabaseSync(file, { readOnly: true });
     try {
       expect(packed.prepare("select count(*) as n from verification").get()).toEqual({ n: 0 });
+      expect(packed.prepare("select count(*) as n from correction").get()).toEqual({ n: 0 });
       expect(packed.prepare("select count(*) as n from person").get()).toEqual({ n: 2 });
-      expect(packed.prepare("pragma user_version").get()).toEqual({ user_version: 20 });
+      expect(packed.prepare("pragma user_version").get()).toEqual({ user_version: 21 });
     } finally {
       packed.close();
     }

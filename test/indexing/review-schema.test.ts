@@ -15,7 +15,6 @@ function seeded(): DatabaseSync {
     insert into person (id, run_id, scan_id, surname) values (1, 1, 1, 'Іваненко');
     insert into name_mention (id, run_id, scan_id, person_id, kind, text) values (1, 1, 1, 1, 'surname', 'Іваненко');
     insert into doubt (id, run_id, scan_id, element) values (1, 1, 1, 'surname');
-    insert into sample (id, run_id, name_mention_id, rank) values (1, 1, 1, 1);
   `);
   return db;
 }
@@ -57,21 +56,16 @@ describe("review columns", () => {
   it("has CHECK lists equal to the lists in enums.ts", () => {
     const db = seeded();
     expect(checkedList(db, "doubt", "status")).toEqual([...REVIEW_STATUSES]);
-    expect(checkedList(db, "sample", "status")).toEqual([...REVIEW_STATUSES]);
     expect(checkedList(db, "doubt", "element")).toEqual([...DOUBT_ELEMENTS]);
   });
 
-  it("restricts the states of doubts and of the sample to the lists in enums.ts", () => {
+  it("restricts the states of doubts to the list in enums.ts", () => {
     const db = seeded();
     for (const status of REVIEW_STATUSES) {
       expect(accepts(db, `update doubt set status = '${status}' where id = 1`)).toBe(true);
-      expect(
-        accepts(db, `update sample set status = '${status}', read_text = 'Іваненко' where id = 1`),
-      ).toBe(true);
     }
     for (const status of ["tie_added", "tie_deleted", "bogus"]) {
       expect(accepts(db, `update doubt set status = '${status}' where id = 1`)).toBe(false);
-      expect(accepts(db, `update sample set status = '${status}' where id = 1`)).toBe(false);
     }
   });
 
@@ -94,23 +88,6 @@ describe("review columns", () => {
     db.exec("insert into doubt (run_id, scan_id, element) values (1, 1, 'place')");
     const rows = db.prepare("select distinct status from doubt").all();
     expect(rows).toEqual([{ status: "open" }]);
-  });
-
-  it("needs the reading of a sample place before it leaves the open state", () => {
-    const db = seeded();
-    expect(accepts(db, "update sample set status = 'confirmed' where id = 1")).toBe(false);
-    expect(
-      accepts(db, "update sample set status = 'confirmed', read_text = 'Іваненко' where id = 1"),
-    ).toBe(true);
-  });
-
-  it("does not let the reading of a sample place change", () => {
-    const db = seeded();
-    db.exec("update sample set status = 'fixed', read_text = 'Іваненко' where id = 1");
-    expect(accepts(db, "update sample set read_text = 'Інший' where id = 1")).toBe(false);
-    expect(accepts(db, "update sample set read_text = 'Іваненко', note = 'n' where id = 1")).toBe(
-      true,
-    );
   });
 });
 

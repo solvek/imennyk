@@ -1,5 +1,5 @@
-// Review of a case by a human: doubts and places of the sample are one kind of item with one set
-// of states; only the error rate is specific to the sample.
+// Review of a case by a human: doubts are the review items, with one set of states; the error rate
+// of a run is counted from the persons a reviewer checked and, among them, those a reviewer corrected.
 import { readdirSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -7,12 +7,13 @@ import { inTransaction, selectRows } from "./db.ts";
 import { REVIEW_STATUSES } from "./enums.ts";
 import { framePixels } from "./markup.ts";
 import { namePart } from "./reading.ts";
-import { readRunErrorRate, writeRunErrorRate, type RunErrorRate } from "./run.ts";
-import { markVerified } from "./verification.ts";
+import { writeRunErrorRate, type RunErrorRate } from "./run.ts";
+import { markCorrected, markVerified } from "./verification.ts";
 
-export type ReviewSet = "doubt" | "sample";
+/** The kind of a review item: only doubts are left (the fixed sample is gone, migration 0021). */
+export type ReviewSet = "doubt";
 
-/** Address of one item: `doubt.id` or `sample.id`; both are unique in the whole database. */
+/** Address of one item: `doubt.id`. */
 export interface ItemRef {
   readonly set: ReviewSet;
   readonly id: number;
@@ -47,8 +48,6 @@ export function listCases(root: string): string[] {
 export interface ReviewItem {
   readonly set: ReviewSet;
   readonly id: number;
-  /** Place in the sample of its run (1…), or null for a doubt. */
-  readonly rank: number | null;
   readonly scan: string;
   readonly scanId: number;
   /** The segment the item points at, or null. */
@@ -67,7 +66,7 @@ export interface ReviewItem {
   } | null;
   readonly personId: number | null;
   readonly element: string;
-  /** What the agent read (for the sample, the snapshot once the place has been reviewed). */
+  /** What the agent read. */
   readonly readText: string | null;
   readonly variants: string | null;
   readonly agentNote: string | null;
@@ -78,6 +77,8 @@ export interface ReviewItem {
   readonly editable: boolean;
 }
 
+const personRunRow = z.object({ run_id: z.number() });
+
 export interface ItemFilter {
   readonly element?: string;
   readonly status?: string;
@@ -87,7 +88,6 @@ export interface ItemFilter {
 
 const itemRow = z.object({
   id: z.number(),
-  rank: z.number().nullable(),
   scan: z.string(),
   scan_id: z.number(),
   segment_id: z.number().nullable(),
@@ -110,7 +110,7 @@ const itemRow = z.object({
 });
 
 const DOUBT_SQL = `
-  select d.id, null as rank, s.name as scan, s.id as scan_id, d.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
+  select d.id, s.name as scan, s.id as scan_id, d.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
          d.person_id, d.run_id, d.element, d.read_text, d.variants, d.note as agent_note,
          d.status, d.resolution as note,
          case d.element when 'given' then p.given when 'patronymic' then p.patronymic
@@ -120,19 +120,6 @@ const DOUBT_SQL = `
     left join segment g on g.id = d.segment_id
     left join person p on p.id = d.person_id`;
 
-const SAMPLE_SQL = `
-  select sm.id, sm.rank, s.name as scan, s.id as scan_id, m.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
-         m.person_id, m.run_id, 'surname' as element, coalesce(sm.read_text, m.text) as read_text,
-         null as variants, null as agent_note, sm.status, sm.note, m.text as current_value
-    from sample sm
-    join name_mention m on m.id = sm.name_mention_id
-    join scan s on s.id = m.scan_id
-    left join segment g on g.id = m.segment_id`;
-
-function itemSql(set: ReviewSet): string {
-  return set === "doubt" ? DOUBT_SQL : SAMPLE_SQL;
-}
-
 function toStatus(value: string): ReviewStatus {
   const status = REVIEW_STATUSES.find((candidate) => candidate === value);
   if (status === undefined) throw new Error(`unknown review status «${value}»`);
@@ -140,11 +127,10 @@ function toStatus(value: string): ReviewStatus {
 }
 
 function toItem(set: ReviewSet, row: z.infer<typeof itemRow>): ReviewItem {
-  const editable = row.person_id !== null && (set === "sample" || isNameColumn(row.element));
+  const editable = row.person_id !== null && isNameColumn(row.element);
   return {
     set,
     id: row.id,
-    rank: row.rank,
     scan: row.scan,
     scanId: row.scan_id,
     segmentId: row.segment_id,
@@ -169,8 +155,8 @@ function toItem(set: ReviewSet, row: z.infer<typeof itemRow>): ReviewItem {
 }
 
 /**
- * Items of a set that belong to run `runId`, open ones first; `filter` narrows by element and by
- * state. Doubts go in the order they were found, places of the sample in the order of their rank.
+ * Items of a set that belong to run `runId`, open ones first, then in the order they were found;
+ * `filter` narrows by element and by state.
  */
 export function listItems(
   db: DatabaseSync,
@@ -178,33 +164,28 @@ export function listItems(
   runId: number,
   filter: ItemFilter = {},
 ): ReviewItem[] {
-  const orderColumn = set === "doubt" ? "d.id" : "sm.rank";
-  const statusColumn = set === "doubt" ? "d.status" : "sm.status";
-  const elementColumn = set === "doubt" ? "d.element" : "'surname'";
-  const runColumn = set === "doubt" ? "d.run_id" : "sm.run_id";
   const params: (string | number)[] = [runId];
-  const where: string[] = [`${runColumn} = ?`];
+  const where: string[] = ["d.run_id = ?"];
   if (filter.element !== undefined) {
-    where.push(`${elementColumn} = ?`);
+    where.push("d.element = ?");
     params.push(filter.element);
   }
   if (filter.status !== undefined) {
-    where.push(`${statusColumn} = ?`);
+    where.push("d.status = ?");
     params.push(filter.status);
   }
   if (filter.scanId !== undefined) {
     where.push("s.id = ?");
     params.push(filter.scanId);
   }
-  const sql = `${itemSql(set)}
+  const sql = `${DOUBT_SQL}
     where ${where.join(" and ")}
-    order by (${statusColumn} <> 'open'), ${orderColumn}`;
+    order by (d.status <> 'open'), d.id`;
   return selectRows(db, itemRow, sql, params).map((row) => toItem(set, row));
 }
 
 function getItem(db: DatabaseSync, ref: ItemRef): { item: ReviewItem; runId: number } {
-  const idColumn = ref.set === "doubt" ? "d.id" : "sm.id";
-  const row = selectRows(db, itemRow, `${itemSql(ref.set)} where ${idColumn} = ?`, [ref.id])[0];
+  const row = selectRows(db, itemRow, `${DOUBT_SQL} where d.id = ?`, [ref.id])[0];
   if (row === undefined) throw new Error(`no ${ref.set} ${String(ref.id)}`);
   return { item: toItem(ref.set, row), runId: row.run_id };
 }
@@ -251,15 +232,15 @@ export interface Progress {
 
 const progressRow = z.object({ element: z.string(), total: z.number(), reviewed: z.number() });
 
-/** How much of a set of run `runId` has been reviewed. */
-export function progress(db: DatabaseSync, set: ReviewSet, runId: number): Progress {
-  const sql =
-    set === "doubt"
-      ? `select element, count(*) as total, coalesce(sum(status <> 'open'), 0) as reviewed
-           from doubt where run_id = ? group by element order by element`
-      : `select 'surname' as element, count(*) as total, coalesce(sum(status <> 'open'), 0) as reviewed
-           from sample where run_id = ? having count(*) > 0`;
-  const byElement = selectRows(db, progressRow, sql, [runId]);
+/** How much of the doubts of run `runId` has been reviewed. */
+export function progress(db: DatabaseSync, runId: number): Progress {
+  const byElement = selectRows(
+    db,
+    progressRow,
+    `select element, count(*) as total, coalesce(sum(status <> 'open'), 0) as reviewed
+       from doubt where run_id = ? group by element order by element`,
+    [runId],
+  );
   return {
     total: byElement.reduce((sum, row) => sum + row.total, 0),
     reviewed: byElement.reduce((sum, row) => sum + row.reviewed, 0),
@@ -272,26 +253,14 @@ function cleanNote(note: string | undefined): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-/** Writes state and note; the snapshot of the reading of a sample place is taken first. */
+/** Writes state and note. */
 function writeStatus(
   db: DatabaseSync,
   ref: ItemRef,
   status: ReviewStatus,
   note: string | null,
 ): void {
-  if (ref.set === "doubt") {
-    db.prepare("update doubt set status = ?, resolution = ? where id = ?").run(
-      status,
-      note,
-      ref.id,
-    );
-    return;
-  }
-  db.prepare(
-    `update sample set read_text = coalesce(read_text, (select text from name_mention where id = name_mention_id))
-      where id = ?`,
-  ).run(ref.id);
-  db.prepare("update sample set status = ?, note = ? where id = ?").run(status, note, ref.id);
+  db.prepare("update doubt set status = ?, resolution = ? where id = ?").run(status, note, ref.id);
 }
 
 /** Marks an item as correct, or as unreadable / unknown, leaving the values as they are. */
@@ -311,39 +280,28 @@ export function setStatus(
 export function reopen(db: DatabaseSync, ref: ItemRef): void {
   inTransaction(db, () => {
     getItem(db, ref);
-    if (ref.set === "doubt") {
-      db.prepare("update doubt set status = 'open', resolution = null where id = ?").run(ref.id);
-    } else {
-      db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
-    }
+    writeStatus(db, ref, "open", null);
   });
 }
 
 const itemIdRow = z.object({ id: z.number() });
 
-/** The review items about a person in a given state: doubts about her and sample places of her name. */
+/** The doubts about a person in a given state. */
 function personItems(db: DatabaseSync, personId: number, status: ReviewStatus): ItemRef[] {
-  const doubts = selectRows(
+  return selectRows(
     db,
     itemIdRow,
     "select id from doubt where person_id = ? and status = ? order by id",
     [personId, status],
   ).map((row) => ({ set: "doubt" as const, id: row.id }));
-  const sample = selectRows(
-    db,
-    itemIdRow,
-    `select s.id from sample s join name_mention m on m.id = s.name_mention_id
-      where m.person_id = ? and s.status = ? order by s.id`,
-    [personId, status],
-  ).map((row) => ({ set: "sample" as const, id: row.id }));
-  return [...doubts, ...sample];
 }
 
 /**
  * A reviewer checks a person, or takes the check away, in one transaction. Checking says that all
- * read of her is right: the mark is set at `at` and her open doubts and sample places become
- * «confirmed». Taking it away drops the mark and opens again the items it confirmed (those in the
- * state «confirmed»); fixed or unreadable ones stay as they are. Returns the items changed.
+ * read of her is right: the mark is set at `at` and her open doubts become «confirmed». Taking it
+ * away drops the mark and opens again the doubts it confirmed (those in the state «confirmed»);
+ * fixed or unreadable ones stay as they are, and so does the mark «corrected». The error rate of
+ * her run is counted again. Returns the items changed.
  */
 export function checkPerson(
   db: DatabaseSync,
@@ -352,22 +310,22 @@ export function checkPerson(
   at: string,
 ): ItemRef[] {
   return inTransaction(db, () => {
-    const person = db.prepare("select 1 from person where id = ?").get(personId);
+    const person = selectRows(db, personRunRow, "select run_id from person where id = ?", [
+      personId,
+    ])[0];
     if (person === undefined) throw new Error(`no person ${String(personId)}`);
+    let changed: ItemRef[];
     if (on) {
       markVerified(db, "person", personId, at);
-      const open = personItems(db, personId, "open");
-      for (const ref of open) writeStatus(db, ref, "confirmed", null);
-      return open;
+      changed = personItems(db, personId, "open");
+      for (const ref of changed) writeStatus(db, ref, "confirmed", null);
+    } else {
+      db.prepare("delete from verification where kind = 'person' and entity_id = ?").run(personId);
+      changed = personItems(db, personId, "confirmed");
+      for (const ref of changed) writeStatus(db, ref, "open", null);
     }
-    db.prepare("delete from verification where kind = 'person' and entity_id = ?").run(personId);
-    const confirmed = personItems(db, personId, "confirmed");
-    for (const ref of confirmed) {
-      if (ref.set === "doubt")
-        db.prepare("update doubt set status = 'open', resolution = null where id = ?").run(ref.id);
-      else db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
-    }
-    return confirmed;
+    refreshRunErrorRate(db, person.run_id);
+    return changed;
   });
 }
 
@@ -380,20 +338,19 @@ function nameValue(value: string): string {
   return parsed.data;
 }
 
-/** One part of the name of a person to set; `item` is the doubt or sample place it answers. */
+/** One part of the name of a person to set; `item` is the doubt it answers. */
 export interface NameChange {
   readonly part: NameColumn;
   readonly value: string;
   readonly item?: ItemRef | undefined;
 }
 
-const personRunRow = z.object({ run_id: z.number() });
-
 /**
  * Sets parts of the name of a person by a reviewer: the person and every mention of that part in
- * the same run change together; a part that answers an item makes the item «fixed» (the reading of
- * a sample place is kept); the person is marked «checked by a human» at `at`. One transaction: a
- * value the reading would refuse, or an item of another person or part, changes nothing.
+ * the same run change together; a part that answers an item makes the item «fixed»; the person is
+ * marked «checked by a human» and «corrected by a human» at `at`, and the error rate of her run is
+ * counted again. One transaction: a value the reading would refuse, or an item of another person
+ * or part, changes nothing.
  */
 export function fixPersonNames(
   db: DatabaseSync,
@@ -410,8 +367,11 @@ export function fixPersonNames(
     const value = nameValue(change.value);
     if (change.item === undefined) return { ...change, value, found: undefined };
     const found = getItem(db, change.item);
-    const column = change.item.set === "sample" ? "surname" : found.item.element;
-    if (!found.item.editable || found.item.personId !== personId || column !== change.part) {
+    if (
+      !found.item.editable ||
+      found.item.personId !== personId ||
+      found.item.element !== change.part
+    ) {
       throw new Error("only the given name, patronymic and surname can be fixed by a value");
     }
     return { ...change, value, found };
@@ -419,9 +379,6 @@ export function fixPersonNames(
   inTransaction(db, () => {
     for (const change of planned) {
       const runId = change.found?.runId ?? person.run_id;
-      // The snapshot of a sample place has to be taken before the mention changes.
-      if (change.item?.set === "sample" && change.found !== undefined)
-        writeStatus(db, change.item, change.found.item.status, change.found.item.note);
       db.prepare(`update person set ${change.part} = ? where id = ?`).run(change.value, personId);
       db.prepare(
         "update name_mention set text = ? where person_id = ? and kind = ? and run_id = ?",
@@ -429,6 +386,8 @@ export function fixPersonNames(
       if (change.item !== undefined) writeStatus(db, change.item, "fixed", cleanNote(note));
     }
     markVerified(db, "person", personId, at);
+    if (planned.length > 0) markCorrected(db, "person", personId, at);
+    refreshRunErrorRate(db, person.run_id);
   });
 }
 
@@ -457,7 +416,7 @@ export function fixName(
 ): void {
   nameValue(value);
   const { item } = getItem(db, ref);
-  const column = ref.set === "sample" ? "surname" : item.element;
+  const column = item.element;
   if (!item.editable || item.personId === null || !isNameColumn(column)) {
     throw new Error("only the given name, patronymic and surname can be fixed by a value");
   }
@@ -482,51 +441,44 @@ export function setSegmentText(db: DatabaseSync, segmentId: number, text: string
   db.prepare("update segment set text = ? where id = ?").run(value, segmentId);
 }
 
-// ---- Error rate of the sample
+// ---- Error rate of a run
 
 export interface ErrorRate extends RunErrorRate {
   readonly runId: number;
 }
 
-/** Share of wrong places (fixed + unreadable) in the sample of run `runId`, to 0.1 %. */
-export function errorRate(db: DatabaseSync, runId: number): ErrorRate {
-  const rows = selectRows(
+const rateRow = z.object({ size: z.number(), errors: z.number() });
+
+/**
+ * The error rate of run `runId` by the review: of its persons a human checked, the share a human
+ * corrected, to 0.1 %; null while none is checked.
+ */
+export function errorRate(db: DatabaseSync, runId: number): ErrorRate | null {
+  const row = selectRows(
     db,
-    z.object({ status: z.string() }),
-    "select status from sample where run_id = ?",
+    rateRow,
+    `select count(*) as size, count(c.entity_id) as errors
+       from person p
+       join verification v on v.kind = 'person' and v.entity_id = p.id
+       left join correction c on c.kind = 'person' and c.entity_id = p.id
+      where p.run_id = ?`,
     [runId],
-  );
-  if (rows.length === 0) throw new Error("the sample is not built yet");
-  const errors = rows.filter((row) => reviewTone(row.status) === "error").length;
+  )[0];
+  if (row === undefined || row.size === 0) return null;
   return {
     runId,
-    size: rows.length,
-    errors,
-    percent: Math.round((errors / rows.length) * 1000) / 10,
+    size: row.size,
+    errors: row.errors,
+    percent: Math.round((row.errors / row.size) * 1000) / 10,
   };
 }
 
 /**
- * Makes every open place of the sample of run `runId` «correct», counts the rate and writes it
- * into the run in the bank, all in one transaction. Other runs are not touched.
+ * Counts the error rate of run `runId` again and writes it into the run (cleared while nobody is
+ * checked). One statement each: it joins the transaction of the caller. Other runs are not touched.
  */
-export function recordErrorRate(db: DatabaseSync, runId: number): ErrorRate {
-  return inTransaction(db, () => {
-    for (const item of listItems(db, "sample", runId, { status: "open" })) {
-      writeStatus(db, { set: "sample", id: item.id }, "confirmed", null);
-    }
-    const rate = errorRate(db, runId);
-    writeRunErrorRate(db, rate.runId, rate);
-    return rate;
-  });
-}
-
-/** The rate last written for run `runId`, if its sample is built and there is one. */
-export function recordedErrorRate(db: DatabaseSync, runId: number): RunErrorRate | null {
-  try {
-    errorRate(db, runId);
-  } catch {
-    return null;
-  }
-  return readRunErrorRate(db, runId);
+export function refreshRunErrorRate(db: DatabaseSync, runId: number): ErrorRate | null {
+  const rate = errorRate(db, runId);
+  writeRunErrorRate(db, runId, rate);
+  return rate;
 }

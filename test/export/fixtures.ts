@@ -178,7 +178,11 @@ export function fictionalBank(): DatabaseSync {
     run,
     scan,
   );
-  insert(db, "insert into sample (run_id, name_mention_id, rank) values (?, 1, 1)", run);
+  insert(
+    db,
+    "insert into correction (kind, entity_id, corrected_at) values ('person', ?, '2026-12-04T10:00:00Z')",
+    ivan,
+  );
   insert(
     db,
     "insert into ddb_map (kind, local_id, ddb_id) values ('person', ?, 700), ('place', ?, 800), ('event', ?, 900), ('segment', ?, 950), ('layout', ?, 960)",

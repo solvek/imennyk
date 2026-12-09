@@ -4,9 +4,8 @@ import {
   namePart
 } from "./chunk-K6U5KG4W.mjs";
 import {
-  readRunErrorRate,
   writeRunErrorRate
-} from "./chunk-2JJOF3UX.mjs";
+} from "./chunk-J7ZHYGOZ.mjs";
 import {
   REVIEW_STATUSES
 } from "./chunk-2ESISUFS.mjs";
@@ -45,7 +44,7 @@ var DEFAULT_PORT = 8090;
 var GORTACH_HELP = `usage: gortach [--root DIR] [--workspace DIR] [--port N] [--ssh USER@HOST]
   A local web application to look through the banks of the cases: scans with their markup,
   people, events (households and records), ties, places, search over all cases, and the review
-  of doubts and of the sample. It listens on 127.0.0.1 only and has no sign-in; from another
+  of doubts with the error rate of a run. It listens on 127.0.0.1 only and has no sign-in; from another
   machine reach it through an SSH tunnel (the command is printed on start).
   --root DIR        a folder whose sub-folders are cases (bank.sqlite and raw/ in each)
   --workspace DIR   the workspace (imennyk.yaml) when there is no --root; default: the one the
@@ -102,6 +101,12 @@ function verifiedAmong(db, kind, ids) {
   );
   return new Set(rows.map((row2) => row2.entity_id));
 }
+function markCorrected(db, kind, id, at) {
+  db.prepare(
+    `insert into correction (kind, entity_id, corrected_at) values (?, ?, ?)
+       on conflict (kind, entity_id) do nothing`
+  ).run(kind, id, at);
+}
 
 // src/indexing/review.ts
 var NAME_COLUMNS = ["given", "patronymic", "surname"];
@@ -113,9 +118,9 @@ function reviewTone(status) {
   if (status === "open") return null;
   return "error";
 }
+var personRunRow = external_exports.object({ run_id: external_exports.number() });
 var itemRow = external_exports.object({
   id: external_exports.number(),
-  rank: external_exports.number().nullable(),
   scan: external_exports.string(),
   scan_id: external_exports.number(),
   segment_id: external_exports.number().nullable(),
@@ -137,7 +142,7 @@ var itemRow = external_exports.object({
   current_value: external_exports.string().nullable()
 });
 var DOUBT_SQL = `
-  select d.id, null as rank, s.name as scan, s.id as scan_id, d.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
+  select d.id, s.name as scan, s.id as scan_id, d.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
          d.person_id, d.run_id, d.element, d.read_text, d.variants, d.note as agent_note,
          d.status, d.resolution as note,
          case d.element when 'given' then p.given when 'patronymic' then p.patronymic
@@ -146,28 +151,16 @@ var DOUBT_SQL = `
     join scan s on s.id = d.scan_id
     left join segment g on g.id = d.segment_id
     left join person p on p.id = d.person_id`;
-var SAMPLE_SQL = `
-  select sm.id, sm.rank, s.name as scan, s.id as scan_id, m.segment_id, s.url, s.width, s.height, g.x0, g.y0, g.x1, g.y1,
-         m.person_id, m.run_id, 'surname' as element, coalesce(sm.read_text, m.text) as read_text,
-         null as variants, null as agent_note, sm.status, sm.note, m.text as current_value
-    from sample sm
-    join name_mention m on m.id = sm.name_mention_id
-    join scan s on s.id = m.scan_id
-    left join segment g on g.id = m.segment_id`;
-function itemSql(set) {
-  return set === "doubt" ? DOUBT_SQL : SAMPLE_SQL;
-}
 function toStatus(value) {
   const status = REVIEW_STATUSES.find((candidate) => candidate === value);
   if (status === void 0) throw new Error(`unknown review status \xAB${value}\xBB`);
   return status;
 }
 function toItem(set, row2) {
-  const editable = row2.person_id !== null && (set === "sample" || isNameColumn(row2.element));
+  const editable = row2.person_id !== null && isNameColumn(row2.element);
   return {
     set,
     id: row2.id,
-    rank: row2.rank,
     scan: row2.scan,
     scanId: row2.scan_id,
     segmentId: row2.segment_id,
@@ -188,32 +181,27 @@ function toItem(set, row2) {
   };
 }
 function listItems(db, set, runId, filter = {}) {
-  const orderColumn = set === "doubt" ? "d.id" : "sm.rank";
-  const statusColumn = set === "doubt" ? "d.status" : "sm.status";
-  const elementColumn = set === "doubt" ? "d.element" : "'surname'";
-  const runColumn = set === "doubt" ? "d.run_id" : "sm.run_id";
   const params = [runId];
-  const where = [`${runColumn} = ?`];
+  const where = ["d.run_id = ?"];
   if (filter.element !== void 0) {
-    where.push(`${elementColumn} = ?`);
+    where.push("d.element = ?");
     params.push(filter.element);
   }
   if (filter.status !== void 0) {
-    where.push(`${statusColumn} = ?`);
+    where.push("d.status = ?");
     params.push(filter.status);
   }
   if (filter.scanId !== void 0) {
     where.push("s.id = ?");
     params.push(filter.scanId);
   }
-  const sql = `${itemSql(set)}
+  const sql = `${DOUBT_SQL}
     where ${where.join(" and ")}
-    order by (${statusColumn} <> 'open'), ${orderColumn}`;
+    order by (d.status <> 'open'), d.id`;
   return selectRows(db, itemRow, sql, params).map((row2) => toItem(set, row2));
 }
 function getItem(db, ref) {
-  const idColumn = ref.set === "doubt" ? "d.id" : "sm.id";
-  const row2 = selectRows(db, itemRow, `${itemSql(ref.set)} where ${idColumn} = ?`, [ref.id])[0];
+  const row2 = selectRows(db, itemRow, `${DOUBT_SQL} where d.id = ?`, [ref.id])[0];
   if (row2 === void 0) throw new Error(`no ${ref.set} ${String(ref.id)}`);
   return { item: toItem(ref.set, row2), runId: row2.run_id };
 }
@@ -239,11 +227,14 @@ function listRuns(db) {
   ).map((row2) => ({ id: row2.id, model: row2.model, note: row2.note, startedAt: row2.started_at }));
 }
 var progressRow = external_exports.object({ element: external_exports.string(), total: external_exports.number(), reviewed: external_exports.number() });
-function progress(db, set, runId) {
-  const sql = set === "doubt" ? `select element, count(*) as total, coalesce(sum(status <> 'open'), 0) as reviewed
-           from doubt where run_id = ? group by element order by element` : `select 'surname' as element, count(*) as total, coalesce(sum(status <> 'open'), 0) as reviewed
-           from sample where run_id = ? having count(*) > 0`;
-  const byElement = selectRows(db, progressRow, sql, [runId]);
+function progress(db, runId) {
+  const byElement = selectRows(
+    db,
+    progressRow,
+    `select element, count(*) as total, coalesce(sum(status <> 'open'), 0) as reviewed
+       from doubt where run_id = ? group by element order by element`,
+    [runId]
+  );
   return {
     total: byElement.reduce((sum, row2) => sum + row2.total, 0),
     reviewed: byElement.reduce((sum, row2) => sum + row2.reviewed, 0),
@@ -255,19 +246,7 @@ function cleanNote(note) {
   return trimmed === "" ? null : trimmed;
 }
 function writeStatus(db, ref, status, note) {
-  if (ref.set === "doubt") {
-    db.prepare("update doubt set status = ?, resolution = ? where id = ?").run(
-      status,
-      note,
-      ref.id
-    );
-    return;
-  }
-  db.prepare(
-    `update sample set read_text = coalesce(read_text, (select text from name_mention where id = name_mention_id))
-      where id = ?`
-  ).run(ref.id);
-  db.prepare("update sample set status = ?, note = ? where id = ?").run(status, note, ref.id);
+  db.prepare("update doubt set status = ?, resolution = ? where id = ?").run(status, note, ref.id);
 }
 function setStatus(db, ref, status, note) {
   inTransaction(db, () => {
@@ -278,48 +257,36 @@ function setStatus(db, ref, status, note) {
 function reopen(db, ref) {
   inTransaction(db, () => {
     getItem(db, ref);
-    if (ref.set === "doubt") {
-      db.prepare("update doubt set status = 'open', resolution = null where id = ?").run(ref.id);
-    } else {
-      db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
-    }
+    writeStatus(db, ref, "open", null);
   });
 }
 var itemIdRow = external_exports.object({ id: external_exports.number() });
 function personItems(db, personId, status) {
-  const doubts = selectRows(
+  return selectRows(
     db,
     itemIdRow,
     "select id from doubt where person_id = ? and status = ? order by id",
     [personId, status]
   ).map((row2) => ({ set: "doubt", id: row2.id }));
-  const sample = selectRows(
-    db,
-    itemIdRow,
-    `select s.id from sample s join name_mention m on m.id = s.name_mention_id
-      where m.person_id = ? and s.status = ? order by s.id`,
-    [personId, status]
-  ).map((row2) => ({ set: "sample", id: row2.id }));
-  return [...doubts, ...sample];
 }
 function checkPerson(db, personId, on, at) {
   return inTransaction(db, () => {
-    const person = db.prepare("select 1 from person where id = ?").get(personId);
+    const person = selectRows(db, personRunRow, "select run_id from person where id = ?", [
+      personId
+    ])[0];
     if (person === void 0) throw new Error(`no person ${String(personId)}`);
+    let changed;
     if (on) {
       markVerified(db, "person", personId, at);
-      const open = personItems(db, personId, "open");
-      for (const ref of open) writeStatus(db, ref, "confirmed", null);
-      return open;
+      changed = personItems(db, personId, "open");
+      for (const ref of changed) writeStatus(db, ref, "confirmed", null);
+    } else {
+      db.prepare("delete from verification where kind = 'person' and entity_id = ?").run(personId);
+      changed = personItems(db, personId, "confirmed");
+      for (const ref of changed) writeStatus(db, ref, "open", null);
     }
-    db.prepare("delete from verification where kind = 'person' and entity_id = ?").run(personId);
-    const confirmed = personItems(db, personId, "confirmed");
-    for (const ref of confirmed) {
-      if (ref.set === "doubt")
-        db.prepare("update doubt set status = 'open', resolution = null where id = ?").run(ref.id);
-      else db.prepare("update sample set status = 'open', note = null where id = ?").run(ref.id);
-    }
-    return confirmed;
+    refreshRunErrorRate(db, person.run_id);
+    return changed;
   });
 }
 function nameValue(value) {
@@ -329,7 +296,6 @@ function nameValue(value) {
   }
   return parsed.data;
 }
-var personRunRow = external_exports.object({ run_id: external_exports.number() });
 function fixPersonNames(db, personId, changes, at, note) {
   const person = selectRows(db, personRunRow, "select run_id from person where id = ?", [
     personId
@@ -339,8 +305,7 @@ function fixPersonNames(db, personId, changes, at, note) {
     const value = nameValue(change.value);
     if (change.item === void 0) return { ...change, value, found: void 0 };
     const found = getItem(db, change.item);
-    const column = change.item.set === "sample" ? "surname" : found.item.element;
-    if (!found.item.editable || found.item.personId !== personId || column !== change.part) {
+    if (!found.item.editable || found.item.personId !== personId || found.item.element !== change.part) {
       throw new Error("only the given name, patronymic and surname can be fixed by a value");
     }
     return { ...change, value, found };
@@ -348,8 +313,6 @@ function fixPersonNames(db, personId, changes, at, note) {
   inTransaction(db, () => {
     for (const change of planned) {
       const runId = change.found?.runId ?? person.run_id;
-      if (change.item?.set === "sample" && change.found !== void 0)
-        writeStatus(db, change.item, change.found.item.status, change.found.item.note);
       db.prepare(`update person set ${change.part} = ? where id = ?`).run(change.value, personId);
       db.prepare(
         "update name_mention set text = ? where person_id = ? and kind = ? and run_id = ?"
@@ -357,6 +320,8 @@ function fixPersonNames(db, personId, changes, at, note) {
       if (change.item !== void 0) writeStatus(db, change.item, "fixed", cleanNote(note));
     }
     markVerified(db, "person", personId, at);
+    if (planned.length > 0) markCorrected(db, "person", personId, at);
+    refreshRunErrorRate(db, person.run_id);
   });
 }
 function setSegmentText(db, segmentId, text) {
@@ -372,39 +337,30 @@ function setSegmentText(db, segmentId, text) {
   if (row2.text === value) throw new Error("the text is the same: nothing to change");
   db.prepare("update segment set text = ? where id = ?").run(value, segmentId);
 }
+var rateRow = external_exports.object({ size: external_exports.number(), errors: external_exports.number() });
 function errorRate(db, runId) {
-  const rows = selectRows(
+  const row2 = selectRows(
     db,
-    external_exports.object({ status: external_exports.string() }),
-    "select status from sample where run_id = ?",
+    rateRow,
+    `select count(*) as size, count(c.entity_id) as errors
+       from person p
+       join verification v on v.kind = 'person' and v.entity_id = p.id
+       left join correction c on c.kind = 'person' and c.entity_id = p.id
+      where p.run_id = ?`,
     [runId]
-  );
-  if (rows.length === 0) throw new Error("the sample is not built yet");
-  const errors = rows.filter((row2) => reviewTone(row2.status) === "error").length;
+  )[0];
+  if (row2 === void 0 || row2.size === 0) return null;
   return {
     runId,
-    size: rows.length,
-    errors,
-    percent: Math.round(errors / rows.length * 1e3) / 10
+    size: row2.size,
+    errors: row2.errors,
+    percent: Math.round(row2.errors / row2.size * 1e3) / 10
   };
 }
-function recordErrorRate(db, runId) {
-  return inTransaction(db, () => {
-    for (const item of listItems(db, "sample", runId, { status: "open" })) {
-      writeStatus(db, { set: "sample", id: item.id }, "confirmed", null);
-    }
-    const rate = errorRate(db, runId);
-    writeRunErrorRate(db, rate.runId, rate);
-    return rate;
-  });
-}
-function recordedErrorRate(db, runId) {
-  try {
-    errorRate(db, runId);
-  } catch {
-    return null;
-  }
-  return readRunErrorRate(db, runId);
+function refreshRunErrorRate(db, runId) {
+  const rate = errorRate(db, runId);
+  writeRunErrorRate(db, runId, rate);
+  return rate;
 }
 
 // src/gortach/browse.ts
@@ -1143,7 +1099,7 @@ function scanEntities(db, scanId) {
   }));
   return { persons, events };
 }
-function scanView(db, scanId, query2 = {}) {
+function scanView(db, scanId, query = {}) {
   const scan = selectRows(
     db,
     external_exports.object({
@@ -1162,17 +1118,17 @@ function scanView(db, scanId, query2 = {}) {
   let shown = fallback;
   let combined = true;
   let selected = null;
-  if (query2.segment !== void 0) {
-    const segment = segmentRow(db, query2.segment);
+  if (query.segment !== void 0) {
+    const segment = segmentRow(db, query.segment);
     const own = segment === void 0 ? void 0 : layouts.find((l) => l.id === segment.layout_id);
     if (own === void 0) throw new NotInBank();
     if (!fallback.includes(own)) {
       shown = [own];
       combined = false;
     }
-    selected = query2.segment;
-  } else if (query2.version !== void 0) {
-    const one = layouts.find((l) => l.version === query2.version);
+    selected = query.segment;
+  } else if (query.version !== void 0) {
+    const one = layouts.find((l) => l.version === query.version);
     if (one === void 0) throw new NotInBank();
     shown = [one];
     combined = false;
@@ -1457,8 +1413,7 @@ var SECTION_LABELS = {
   events: "\u041F\u043E\u0434\u0456\u0457",
   ties: "\u0417\u0432'\u044F\u0437\u043A\u0438",
   places: "\u041C\u0456\u0441\u0446\u044F",
-  doubts: "\u0421\u0443\u043C\u043D\u0456\u0432\u0438",
-  sample: "\u0412\u0438\u0431\u0456\u0440\u043A\u0430"
+  doubts: "\u0421\u0443\u043C\u043D\u0456\u0432\u0438"
 };
 function casePath(caseName) {
   return `/c/${encodeURIComponent(caseName)}`;
@@ -1476,15 +1431,15 @@ function scanHref(caseName, scanName, segment, version, run) {
   if (version !== void 0) params.set("layout", String(version));
   if (segment !== void 0 && segment !== null) params.set("seg", String(segment));
   if (run !== void 0 && run !== null) params.set("run", String(run));
-  const query2 = params.toString();
-  return `${scanPath(caseName, scanName)}${query2 === "" ? "" : `?${query2}`}`;
+  const query = params.toString();
+  return `${scanPath(caseName, scanName)}${query === "" ? "" : `?${query}`}`;
 }
 function searchForm(caseName, text = "") {
   const scope = caseName === void 0 ? "" : `<input type="hidden" name="case" value="${esc(caseName)}">`;
   const placeholder = caseName === void 0 ? "\u0448\u0443\u043A\u0430\u0442\u0438 \u0432 \u0443\u0441\u0456\u0445 \u0441\u043F\u0440\u0430\u0432\u0430\u0445" : "\u0448\u0443\u043A\u0430\u0442\u0438 \u0432 \u0446\u0456\u0439 \u0441\u043F\u0440\u0430\u0432\u0456";
   return `<form class="g-search" method="get" action="/search">${scope}<input type="search" name="q" value="${esc(text)}" placeholder="${placeholder}" aria-label="${placeholder}"><button>\u0437\u043D\u0430\u0439\u0442\u0438</button></form>`;
 }
-var CASE_SECTIONS = [...BROWSE_SECTIONS, "doubts", "sample"];
+var CASE_SECTIONS = [...BROWSE_SECTIONS, "doubts"];
 function caseNav(caseName, active, review) {
   const links = CASE_SECTIONS.map((section) => {
     const href = isBrowseSection(section) ? sectionHref(caseName, section) : `${casePath(caseName)}/${section}${review?.query ?? ""}`;
@@ -1532,9 +1487,7 @@ var STYLE = `<style>
   .g-items tr[data-href]:hover { background: var(--soft); }
   .g-items tr.tone-ok { background: var(--leaf-tint); box-shadow: inset 4px 0 var(--leaf); }
   .g-items tr.tone-error { background: var(--danger-tint); box-shadow: inset 4px 0 var(--danger); }
-  .g-record button { font: inherit; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
-  .g-record { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .g-record button { background: var(--grape); color: var(--on-grape); border-color: var(--grape); }
+  .g-rate { margin: 8px 0; font-weight: 600; }
   .g-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
   .g-back { font-size: 28px; line-height: 1; color: inherit; text-decoration: none; }
   .g-back:hover { color: var(--blue-d); }
@@ -1571,11 +1524,8 @@ var STATUS_LABELS = {
 function elementLabel(element) {
   return ELEMENT_LABELS[element] ?? element;
 }
-function routeOf(set) {
-  return set === "doubt" ? "doubts" : "sample";
-}
-function caseHref(caseName, set, query2 = "") {
-  return `/c/${encodeURIComponent(caseName)}/${routeOf(set)}${query2}`;
+function caseHref(caseName, query = "") {
+  return `/c/${encodeURIComponent(caseName)}/doubts${query}`;
 }
 function shell(title, body, head = "") {
   const bar = `<div class="g-bar"><a class="brand" href="${IMENNYK_URL}">${IMENNYK_MARK}\u0413\u043E\u0440\u0442\u0430\u0447-\u0412\u0438\u043F\u0440\u0430\u0432\u043B\u044F\u0447</a><a class="by" href="${PREDOK_URL}">by ${PREDOK_MARK}<b>predok<i>.ai</i></b></a></div>`;
@@ -1620,7 +1570,7 @@ function row(ctx, item) {
   const tone = reviewTone(item.status);
   const href = itemHref(ctx, item);
   const now = item.currentValue !== null && item.currentValue !== item.readText ? ` <span class="now">\u2192 ${esc(item.currentValue)}</span>` : "";
-  const label = item.set === "doubt" ? String(item.id) : String(item.rank ?? item.id);
+  const label = String(item.id);
   return `<tr id="i${String(item.id)}"${tone === null ? "" : ` class="tone-${tone}"`} data-href="${esc(href)}"><td class="n">${esc(label)}</td><td>${esc(elementLabel(item.element))}</td><td class="read"><a href="${esc(href)}">${esc(item.readText ?? "\u2014")}</a>${now}</td><td><a href="${esc(href)}">\u0441\u043A\u0430\u043D ${esc(item.scan)}</a></td><td>${esc(STATUS_LABELS[item.status])}</td></tr>`;
 }
 function itemList(ctx, items) {
@@ -1642,42 +1592,39 @@ function filterForm(data) {
   const statuses = REVIEW_STATUSES.map(
     (status) => `<option value="${status}"${data.filter.status === status ? " selected" : ""}>${STATUS_FILTER_LABELS[status]}</option>`
   ).join("");
-  return `<form class="g-filter" method="get" action="${esc(caseHref(data.caseName, "doubt"))}">
+  return `<form class="g-filter" method="get" action="${esc(caseHref(data.caseName))}">
     ${data.context.run === null ? "" : hidden("run", String(data.context.run))}
     <select name="element"><option value="">\u0443\u0441\u0456 \u0442\u0438\u043F\u0438</option>${elements}</select>
     <select name="status"><option value="">\u0443\u0441\u0456 \u0441\u0442\u0430\u043D\u0438</option>${statuses}</select>
     <button>\u043F\u043E\u043A\u0430\u0437\u0430\u0442\u0438</button></form>`;
 }
-function sampleHead(data) {
-  if (data.sample.total === 0) return `<p>\u0412\u0438\u0431\u0456\u0440\u043A\u0443 \u0431\u0443\u0434\u0443\u044E\u0442\u044C \u043F\u0456\u0441\u043B\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u043F\u0440\u043E\u0433\u043E\u043D\u0443.</p>`;
-  const recorded = data.recorded === null ? "\u0432\u0456\u0434\u0441\u043E\u0442\u043E\u043A \u0449\u0435 \u043D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043E" : `\u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043E: ${String(data.recorded.percent)} % (${String(data.recorded.errors)} \u0437 ${String(data.recorded.size)})`;
-  return `<form class="g-record" method="post" action="/c/${encodeURIComponent(data.caseName)}/sample/rate">
-      ${data.context.run === null ? "" : hidden("run", String(data.context.run))}<button>\u0417\u0430\u043F\u0438\u0441\u0430\u0442\u0438</button><span>\u0440\u043E\u0431\u0438\u0442\u044C \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0456 \u043C\u0456\u0441\u0446\u044F \xAB\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E\xBB \u0439 \u0437\u0430\u043F\u0438\u0441\u0443\u0454 \u0432\u0456\u0434\u0441\u043E\u0442\u043E\u043A \u043F\u043E\u043C\u0438\u043B\u043E\u043A \u0443 <code>run-*.yaml</code></span>
-      <span>${esc(recorded)}</span></form>`;
+function rateLine(data) {
+  const rate = data.recorded;
+  const text = rate === null ? "\u0412\u0456\u0434\u0441\u043E\u0442\u043E\u043A \u043F\u043E\u043C\u0438\u043B\u043E\u043A \u0440\u0430\u0445\u0443\u044E\u0442\u044C \u0456\u0437 \u043B\u044E\u0434\u0435\u0439, \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0445 \xAB\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E\xBB: \u043F\u043E\u043A\u0438 \u043D\u0456\u043A\u043E\u0433\u043E \u043D\u0435 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E." : `\u041F\u043E\u043C\u0438\u043B\u043A\u0438 \u043F\u0440\u043E\u0433\u043E\u043D\u0443: ${String(rate.percent)} % \u2014 \u0432\u0438\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E ${String(rate.errors)} \u0437 ${String(rate.size)} \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0445 \u043B\u044E\u0434\u0435\u0439.`;
+  return `<p class="g-rate">${esc(text)}</p>`;
 }
 function runPicker(data) {
   if (data.runs.length < 2) return "";
   const links = data.runs.map((run) => {
     const label = [`\u041F\u0440\u043E\u0433\u0456\u043D ${String(run.id)}`, run.model, run.note ?? ""].filter(Boolean).join(" \xB7 ");
-    return `<a href="${esc(caseHref(data.caseName, data.set, runQuery(run.id)))}"${run.id === data.run ? ' aria-current="page"' : ""} title="${esc(run.startedAt)}">${esc(label)}</a>`;
+    return `<a href="${esc(caseHref(data.caseName, runQuery(run.id)))}"${run.id === data.run ? ' aria-current="page"' : ""} title="${esc(run.startedAt)}">${esc(label)}</a>`;
   }).join("");
   return `<nav class="g-runs" aria-label="\u041F\u0440\u043E\u0433\u043E\u043D\u0438">${links}</nav>`;
 }
 function casePage(data) {
-  const active = data.set === "doubt" ? data.doubts : data.sample;
-  const head = data.set === "doubt" ? filterForm(data) : sampleHead(data);
+  const active = data.doubts;
   const wipe = data.rawCount === 0 ? "" : `<form class="g-wipe" method="post" action="/c/${encodeURIComponent(data.caseName)}/raw/wipe" onsubmit="return confirm('\u0412\u0438\u0442\u0435\u0440\u0442\u0438 \u0432\u0441\u0456 \u0441\u043A\u0430\u043D\u0438 (${String(data.rawCount)}) \u0437 raw/ \u0446\u0456\u0454\u0457 \u0441\u043F\u0440\u0430\u0432\u0438? \u0421\u043A\u0430\u0447\u0430\u0442\u0438 \u0457\u0445 \u0437\u043D\u043E\u0432\u0443 \u043C\u043E\u0436\u043D\u0430, \u0430\u043B\u0435 \u0446\u0435 \u0434\u043E\u0432\u0433\u043E.')"><button class="bad">\u0412\u0438\u0442\u0435\u0440\u0442\u0438 \u0441\u043A\u0430\u043D\u0438 (${String(data.rawCount)})</button></form>`;
   const counts = {
     doubts: data.doubts,
-    sample: data.sample,
     query: runQuery(data.context.run)
   };
   const body = `<div class="g-title">${BACK_TO_CASES}<h1>${esc(data.caseName)}</h1>${wipe}</div>
-    ${caseNav(data.caseName, routeOf(data.set), counts)}
+    ${caseNav(data.caseName, "doubts", counts)}
     ${runPicker(data)}
-    <h2>${data.set === "doubt" ? "\u0421\u0443\u043C\u043D\u0456\u0432\u0438" : "\u0412\u0438\u0431\u0456\u0440\u043A\u0430"}</h2>
+    <h2>\u0421\u0443\u043C\u043D\u0456\u0432\u0438</h2>
+    ${rateLine(data)}
     <div class="g-meter">${meter(active.reviewed, active.total)}</div>
-    ${head}
+    ${filterForm(data)}
     <p class="fine">\u041F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0430\u044E\u0442\u044C \u0456 \u0432\u0438\u043F\u0440\u0430\u0432\u043B\u044F\u044E\u0442\u044C \u043D\u0430 \u0441\u043A\u0430\u043D\u0456: \u043A\u043B\u0456\u043A \u043F\u043E \u0440\u044F\u0434\u043A\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0432\u0430\u0454 \u0441\u043A\u0430\u043D \u0456\u0437 \u0432\u0438\u0434\u0456\u043B\u0435\u043D\u0438\u043C \u043C\u0456\u0441\u0446\u0435\u043C.</p>
     ${itemList(data.context, data.items)}`;
   return shell(data.caseName, body, ROW_SCRIPT);
@@ -2055,13 +2002,13 @@ function searchPage(data) {
 
 // src/gortach/find.ts
 var FIND_LIMIT = 50;
-function findInCases(cases, query2) {
-  if (query2.text.trim() === "") return { hits: [], rebuilt: [] };
-  const result = searchCases(cases, query2.text, {
+function findInCases(cases, query) {
+  if (query.text.trim() === "") return { hits: [], rebuilt: [] };
+  const result = searchCases(cases, query.text, {
     build: "missing-or-stale",
-    kinds: query2.kind === void 0 ? void 0 : [query2.kind],
+    kinds: query.kind === void 0 ? void 0 : [query.kind],
     limit: FIND_LIMIT,
-    only: query2.case === void 0 ? void 0 : [query2.case]
+    only: query.case === void 0 ? void 0 : [query.case]
   });
   const segmentsByCase = /* @__PURE__ */ new Map();
   for (const hit of result.hits) {
@@ -2143,12 +2090,7 @@ var OPEN_SQL = {
   doubt: `select d.id as item, d.person_id as person, d.scan_id as scan,
                  coalesce(p.segment_id, d.segment_id) as segment
             from doubt d join person p on p.id = d.person_id
-           where d.run_id = ? and d.status = 'open'`,
-  sample: `select sm.id as item, m.person_id as person, m.scan_id as scan,
-                  coalesce(p.segment_id, m.segment_id) as segment
-             from sample sm join name_mention m on m.id = sm.name_mention_id
-             join person p on p.id = m.person_id
-            where sm.run_id = ? and sm.status = 'open'`
+           where d.run_id = ? and d.status = 'open'`
 };
 function keyOf(scanIndex, paths, scan, segment, person) {
   const path = segment === null ? void 0 : paths.get(segment);
@@ -2234,7 +2176,7 @@ function scanPanel(db, view, run) {
   }
   const rest = emptyBlock(null);
   const placeOf = (segment) => (segment === null ? void 0 : blockOf.get(segment)) ?? rest;
-  const items = run === null ? [] : [...listItems(db, "doubt", run, { scanId }), ...listItems(db, "sample", run, { scanId })];
+  const items = run === null ? [] : listItems(db, "doubt", run, { scanId });
   const itemsOf = /* @__PURE__ */ new Map();
   for (const item of items) {
     if (item.personId === null) {
@@ -2261,8 +2203,7 @@ function scanPanel(db, view, run) {
     persons.map((p) => p.id)
   );
   const open = {
-    doubt: run === null ? [] : openItems(db, "doubt", run, order, scanIndex),
-    sample: run === null ? [] : openItems(db, "sample", run, order, scanIndex)
+    doubt: run === null ? [] : openItems(db, "doubt", run, order, scanIndex)
   };
   const personPaths = segmentPaths(
     db,
@@ -2283,7 +2224,7 @@ function scanPanel(db, view, run) {
       segment: own,
       verified: verified.has(p.id),
       items: itemsOf.get(p.id) ?? [],
-      jumps: { doubt: jumpsFor(open.doubt, p.id, key), sample: jumpsFor(open.sample, p.id, key) }
+      jumps: { doubt: jumpsFor(open.doubt, p.id, key) }
     });
   }
   for (const t of selectRows(
@@ -2318,7 +2259,25 @@ function scanPanel(db, view, run) {
     blocks,
     rest: hasAnything(rest) ? rest : null,
     prev: neighbour(db, order[at - 1]),
-    next: at === -1 ? null : neighbour(db, order[at + 1])
+    next: at === -1 ? null : neighbour(db, order[at + 1]),
+    doubtScans: run === null ? { prev: null, next: null } : doubtScans(db, run, order, at)
+  };
+}
+var doubtScanRow = external_exports.object({ scan: external_exports.number() });
+function doubtScans(db, run, order, at) {
+  const withDoubts = new Set(
+    selectRows(
+      db,
+      doubtScanRow,
+      "select distinct scan_id as scan from doubt where run_id = ? and status = 'open'",
+      [run]
+    ).map((row2) => row2.scan)
+  );
+  if (at === -1) return { prev: null, next: null };
+  const has = (scan) => withDoubts.has(scan.id);
+  return {
+    prev: order.slice(0, at).findLast(has) ?? null,
+    next: order.slice(at + 1).find(has) ?? null
   };
 }
 function findBlock(panel, segment) {
@@ -2340,6 +2299,8 @@ function hotkeyAction(e) {
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl) {
     if (e.code === "Slash" && !e.shiftKey) return "invert";
+    if (e.code === "ArrowLeft" && !e.shiftKey) return "prev-doubt";
+    if (e.code === "ArrowRight" && !e.shiftKey) return "next-doubt";
     if (e.code === "KeyK") return e.shiftKey ? "more-contrast" : "brighter";
     if (e.code === "KeyJ") return e.shiftKey ? "less-contrast" : "darker";
     return null;
@@ -2466,8 +2427,10 @@ var HOTKEYS = [
   { keys: "Shift + D", what: "\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F" },
   { keys: "\u2190", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0441\u043A\u0430\u043D" },
   { keys: "\u2192", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0441\u043A\u0430\u043D" },
-  { keys: "\u2191", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A" },
-  { keys: "\u2193", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A" },
+  { keys: "\u2191", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A (\u0437 \u043F\u0435\u0440\u0448\u043E\u0433\u043E \u2014 \u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u0431\u043B\u043E\u043A \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430)" },
+  { keys: "\u2193", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A (\u0437 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u2014 \u043F\u0435\u0440\u0448\u0438\u0439 \u0431\u043B\u043E\u043A \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430)" },
+  { keys: "Ctrl + \u2190", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A \u0456\u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u0441\u0443\u043C\u043D\u0456\u0432\u043E\u043C, \u0445\u043E\u0447 \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456" },
+  { keys: "Ctrl + \u2192", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A \u0456\u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u0441\u0443\u043C\u043D\u0456\u0432\u043E\u043C, \u0445\u043E\u0447 \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456" },
   { keys: "Space", what: "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E: \u0443\u0441\u0456 \u043B\u044E\u0434\u0438 \u0431\u043B\u043E\u043A\u0443 (\u0430\u0431\u043E \u0437\u043D\u044F\u0442\u0438 \u0437 \u0443\u0441\u0456\u0445)" },
   {
     keys: "Enter",
@@ -2539,16 +2502,14 @@ var STYLE3 = `<style>
   .g-note { color: var(--muted); font-style: italic; }
   .g-p { margin: 6px 0 0; padding: 4px 8px; border-left: 4px solid var(--line); border-radius: 4px; cursor: default; }
   .g-p.v-1 { border-left-color: var(--leaf); background: var(--leaf-tint); }
-  .g-p.has-sample { border-left-color: var(--sky); background: var(--sky-tint); }
   .g-p.has-doubt { border-left-color: var(--amber); background: var(--amber-tint); }
-  .g-p.v-1.has-doubt, .g-p.v-1.has-sample { border-left-color: var(--leaf); background: var(--leaf-tint); }
+  .g-p.v-1.has-doubt { border-left-color: var(--leaf); background: var(--leaf-tint); }
   .g-p-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .g-p-name { font-weight: 600; color: inherit; }
   .g-chk { display: inline; margin: 0; }
   .g-chk input { width: 16px; height: 16px; accent-color: var(--leaf); vertical-align: -3px; }
   .g-tag { font-size: 12px; padding: 0 6px; border-radius: 99px; color: #fff; }
   .g-tag.doubt { background: var(--amber); }
-  .g-tag.sample { background: var(--sky); }
   .g-jumps { display: inline-flex; gap: 2px; align-items: center; font-size: 12px; color: var(--muted); }
   .g-jumps a, .g-jumps span.off { display: inline-block; min-width: 18px; text-align: center; border: 1px solid var(--line); border-radius: 4px; text-decoration: none; color: inherit; background: var(--card); }
   .g-jumps span.off { opacity: 0.4; }
@@ -2882,11 +2843,30 @@ document.addEventListener("DOMContentLoaded", () => {
   // The selected block, the blocks in reading order, the persons of a block (not of its lines).
   const selected = () => body.querySelector("[data-blk].sel");
   const personsOf = (blk) => [...blk.querySelectorAll(":scope > .g-p")];
+  // Past the first or the last block, the neighbour scan at its last or first block.
   const stepBlock = (by) => {
     const list = [...body.querySelectorAll("[data-blk]")];
     const cur = selected();
     const target = cur ? list[list.indexOf(cur) + by] : by > 0 ? list[0] : list[list.length - 1];
-    if (target) goBlock(target, "keep");
+    if (target) { goBlock(target, "keep"); return; }
+    const a = vp.querySelector(by > 0 ? "a.g-arrow[rel=next]" : "a.g-arrow[rel=prev]");
+    if (a) go(a.href + (by > 0 ? "#blk-first" : "#blk-last"));
+  };
+  // The blocks with an open doubt (of a person, or about a place), in reading order.
+  const doubtful = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.has-doubt, :scope > .g-it.open"));
+  // Ctrl+\u2190 / Ctrl+\u2192: the previous or next block with an open doubt; past the ends of the scan, the
+  // nearest scan with one, at its last or first such block.
+  const stepDoubt = (by) => {
+    const list = doubtful();
+    const cur = selected();
+    const after = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const before = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+    const target = !cur
+      ? (by > 0 ? list[0] : list[list.length - 1])
+      : by > 0 ? list.find(after) : list.filter(before).pop();
+    if (target) { goBlock(target, "keep"); return; }
+    const href = by > 0 ? side.dataset.doubtNext : side.dataset.doubtPrev;
+    if (href) go(href + (by > 0 ? "#doubt-first" : "#doubt-last"));
   };
   // Space: every person of the block checked, or, when all are, none. One form after another: each
   // answer replaces the block.
@@ -2968,6 +2948,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       case "prev-block": stepBlock(-1); return true;
       case "next-block": stepBlock(1); return true;
+      case "prev-doubt": stepDoubt(-1); return true;
+      case "next-doubt": stepDoubt(1); return true;
       case "check": if (!selected()) return false; checkBlock(); return true;
       case "edit": if (!selected()) return false; editBlock(); return true;
       case "help": help(); return true;
@@ -2981,7 +2963,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (observer) observer.disconnect();
   observer = new ResizeObserver(() => { if (!touched) place(null); });
   observer.observe(vp);
-  const arrived = location.hash === "#todo-first" ? todos()[0] : location.hash === "#todo-last" ? todos().pop() : undefined;
+  const blocks = () => [...body.querySelectorAll("[data-blk]")];
+  const arrivals = { "#todo-first": () => todos()[0], "#todo-last": () => todos().pop(), "#blk-first": () => blocks()[0], "#blk-last": () => blocks().pop(), "#doubt-first": () => doubtful()[0], "#doubt-last": () => doubtful().pop() };
+  const arrived = arrivals[location.hash] ? arrivals[location.hash]() : undefined;
   if (arrived) goBlock(arrived, "home");
   else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
   else place(null);
@@ -3045,6 +3029,12 @@ function todoNav(ctx, panel) {
   const next = href(panel.next);
   return `<span class="g-todo"${prev === "" ? "" : ` data-prev="${esc(prev)}"`}${next === "" ? "" : ` data-next="${esc(next)}"`}><button type="button" data-todo="prev" title="\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439 \u0431\u043B\u043E\u043A">\u2039</button><span>\u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439</span><button type="button" data-todo="next" title="\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u043D\u0435\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u0438\u0439 \u0431\u043B\u043E\u043A">\u203A</button></span>`;
 }
+function doubtScanData(ctx, panel) {
+  return ["prev", "next"].map((rel) => {
+    const scan = panel.doubtScans[rel];
+    return scan === null ? "" : ` data-doubt-${rel}="${esc(scanHref(ctx.caseName, scan.name, null, void 0, ctx.run))}"`;
+  }).join("");
+}
 function neighbourLink(ctx, view, scan, rel) {
   const arrow = rel === "prev" ? "\u2190" : "\u2192";
   const title = rel === "prev" ? "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0441\u043A\u0430\u043D" : "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0441\u043A\u0430\u043D";
@@ -3096,11 +3086,10 @@ function jumpLinks(ctx, jumps, label, what) {
   };
   return `${one("prev")}<span class="w">${esc(label)}</span>${one("next")}`;
 }
-var SET_LABELS = { doubt: "\u0441\u0443\u043C\u043D\u0456\u0432", sample: "\u0432\u0438\u0431\u0456\u0440\u043A\u0430" };
 function itemHtml(ctx, block, item) {
   const tone = reviewTone(item.status);
   const route = `items/${item.set}/${num2(item.id)}`;
-  const title = item.set === "doubt" ? `\u0441\u0443\u043C\u043D\u0456\u0432 \xB7 ${elementLabel(item.element)}` : `\u0432\u0438\u0431\u0456\u0440\u043A\u0430 ${num2(item.rank ?? item.id)} \xB7 ${elementLabel(item.element)}`;
+  const title = `\u0441\u0443\u043C\u043D\u0456\u0432 \xB7 ${elementLabel(item.element)}`;
   const facts2 = [
     item.variants === null ? "" : `\u0432\u0430\u0440\u0456\u0430\u043D\u0442\u0438: ${esc(item.variants)}`,
     item.agentNote === null ? "" : `\u0430\u0433\u0435\u043D\u0442: ${esc(item.agentNote)}`,
@@ -3113,17 +3102,14 @@ function itemHtml(ctx, block, item) {
     `${route}/status`,
     `<button class="ok" name="status" value="confirmed">\u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E</button>`
   ) : form(ctx, block, `${route}/reopen`, `<button>\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0437\u043D\u043E\u0432\u0443</button>`);
-  return `<div class="g-it${tone === null ? "" : ` tone-${tone}`}" id="i-${item.set}-${num2(item.id)}">${esc(title)}: <span class="read">\xAB${esc(item.readText ?? "\u2014")}\xBB</span>${facts2.length === 0 ? "" : ` <span class="meta">${facts2.join(" \xB7 ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
+  return `<div class="g-it${tone === null ? " open" : ` tone-${tone}`}" id="i-${item.set}-${num2(item.id)}">${esc(title)}: <span class="read">\xAB${esc(item.readText ?? "\u2014")}\xBB</span>${facts2.length === 0 ? "" : ` <span class="meta">${facts2.join(" \xB7 ")}</span>`}<div class="meta">${state}</div>${actions}</div>`;
 }
 function personHtml(ctx, block, person) {
   const key = num2(person.id);
-  const open = (set) => person.items.some((item) => item.set === set && item.status === "open");
-  const classes = [
-    "g-p",
-    person.verified ? "v-1" : "v-0",
-    open("doubt") ? "has-doubt" : "",
-    open("sample") ? "has-sample" : ""
-  ].filter((c) => c !== "");
+  const open = person.items.some((item) => item.status === "open");
+  const classes = ["g-p", person.verified ? "v-1" : "v-0", open ? "has-doubt" : ""].filter(
+    (c) => c !== ""
+  );
   const check = form(
     ctx,
     block,
@@ -3131,13 +3117,8 @@ function personHtml(ctx, block, person) {
     `${hidden2("on", "0")}<label title="\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E"><input type="checkbox" name="on" value="1" data-auto${person.verified ? " checked" : ""} aria-label="\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E"></label><noscript><button>\u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438</button></noscript>`,
     "g-chk"
   );
-  const tags = ["doubt", "sample"].filter(open).map((set) => `<span class="g-tag ${set}">${SET_LABELS[set]}</span>`).join("");
-  const has = (set) => person.items.some((item) => item.set === set);
-  const jumps = [
-    has("doubt") ? jumpLinks(ctx, person.jumps.doubt, "\u0441\u0443\u043C\u043D.", "\u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0438\u0439") : "",
-    has("sample") ? jumpLinks(ctx, person.jumps.sample, "\u0432\u0438\u0431\u0456\u0440\u043A\u0430", "\u0437 \u0432\u0438\u0431\u0456\u0440\u043A\u0438") : ""
-  ].filter((j) => j !== "");
-  const arrows = jumps.length === 0 ? "" : `<span class="g-jumps">${jumps.join(" ")}</span>`;
+  const tags = open ? `<span class="g-tag doubt">\u0441\u0443\u043C\u043D\u0456\u0432</span>` : "";
+  const arrows = person.items.length === 0 ? "" : `<span class="g-jumps">${jumpLinks(ctx, person.jumps.doubt, "\u0441\u0443\u043C\u043D.", "\u0441\u0443\u043C\u043D\u0456\u0432\u043D\u0438\u0439")}</span>`;
   const field = (name, label) => `<input name="${name}" value="${esc(person[name] ?? "")}" placeholder="${label}" aria-label="${label}" size="12">`;
   const editor = `<details class="g-edit"><summary title="\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043C'\u044F">\u270E</summary>${form(
     ctx,
@@ -3215,7 +3196,7 @@ function scanPage(data) {
     ${layoutPicker(ctx, view)}${noImage}
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
-      <aside class="g-scan-side" aria-label="\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456">
+      <aside class="g-scan-side" aria-label="\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456"${doubtScanData(ctx, panel)}>
         <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-keys-open" title="\u0433\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C">\u27E9</button></div>
         <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
       </aside>
@@ -3254,7 +3235,6 @@ async function readForm(req) {
 }
 function setOf(route) {
   if (route === "doubts") return "doubt";
-  if (route === "sample") return "sample";
   return null;
 }
 function whole(value) {
@@ -3279,14 +3259,6 @@ function chooseRun(runs, value) {
 }
 function shownRun(runs, run) {
   return runs.length > 1 ? run : null;
-}
-function query(filter, run) {
-  const params = new URLSearchParams();
-  if (run !== null) params.set("run", String(run));
-  if (filter.element !== void 0) params.set("element", filter.element);
-  if (filter.status !== void 0) params.set("status", filter.status);
-  const text = params.toString();
-  return text === "" ? "" : `?${text}`;
 }
 async function startGortach(options) {
   const server = createServer((req, res) => {
@@ -3351,7 +3323,7 @@ async function handle(options, req, res) {
     if (raw.readOnly === true)
       throw new Error("\u0421\u043A\u0430\u043D\u0438 \u0446\u0456\u0454\u0457 \u0441\u043F\u0440\u0430\u0432\u0438 \u043B\u0435\u0436\u0430\u0442\u044C \u0443 \u0442\u0435\u0446\u0456 \u043B\u044E\u0434\u0438\u043D\u0438 (scans.yaml): \u0413\u043E\u0440\u0442\u0430\u0447 \u0457\u0445 \u043D\u0435 \u0432\u0438\u0442\u0438\u0440\u0430\u0454.");
     wipeRaw(raw);
-    redirect(res, caseHref(caseName, "doubt"));
+    redirect(res, caseHref(caseName));
     return;
   }
   if (section === "scans" && method === "POST") {
@@ -3409,10 +3381,6 @@ async function handle(options, req, res) {
   try {
     if (method === "GET" && rest.length === 0) {
       send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
-    } else if (method === "POST") {
-      const form2 = await readForm(req);
-      const back = act(db, caseName, set, rest, form2);
-      redirect(res, back);
     } else {
       throw new NotFound();
     }
@@ -3421,7 +3389,7 @@ async function handle(options, req, res) {
   }
 }
 function showCase(db, raw, caseName, set, params) {
-  const filter = set === "doubt" ? filterOf(params, "") : {};
+  const filter = filterOf(params, "");
   const runs = listRuns(db);
   const run = chooseRun(runs, params.get("run"));
   const runId = run ?? 0;
@@ -3431,27 +3399,17 @@ function showCase(db, raw, caseName, set, params) {
     runs,
     run,
     items: listItems(db, set, runId, filter),
-    doubts: progress(db, "doubt", runId),
-    sample: progress(db, "sample", runId),
+    doubts: progress(db, runId),
     filter,
     // The scans in a folder of the person are not wiped: no button for them.
     rawCount: raw.readOnly === true ? 0 : raw.list().length,
-    recorded: recordedErrorRate(db, runId),
+    recorded: errorRate(db, runId),
     context: {
       caseName,
       filter,
       run: shownRun(runs, run)
     }
   });
-}
-function act(db, caseName, set, rest, form2) {
-  const filter = filterOf(form2, "f_");
-  const runs = listRuns(db);
-  const run = chooseRun(runs, form2.get("run"));
-  if (run === null) throw new NotFound();
-  if (set !== "sample" || rest.length !== 1 || rest[0] !== "rate") throw new NotFound();
-  recordErrorRate(db, run);
-  return caseHref(caseName, set, query(filter, shownRun(runs, run)));
 }
 var personOnScanRow = external_exports.object({
   scan_id: external_exports.number(),
@@ -3460,19 +3418,16 @@ var personOnScanRow = external_exports.object({
   surname: external_exports.string().nullable()
 });
 function nameChanges(db, personId, person, run, form2) {
-  const items = run === null ? [] : [
-    ...listItems(db, "doubt", run, { scanId: person.scan_id }),
-    ...listItems(db, "sample", run, { scanId: person.scan_id })
-  ].filter((item) => item.personId === personId && item.editable);
+  const items = run === null ? [] : listItems(db, "doubt", run, { scanId: person.scan_id }).filter(
+    (item) => item.personId === personId && item.editable
+  );
   const changes = [];
   for (const part of NAME_COLUMNS) {
     const sent = form2.get(part);
     if (sent === null) continue;
     const value = sent.trim();
     if (value === (person[part] ?? "")) continue;
-    const answered = items.filter(
-      (item) => (item.set === "sample" ? "surname" : item.element) === part
-    );
+    const answered = items.filter((item) => item.element === part);
     if (answered.length === 0) changes.push({ part, value });
     for (const item of answered)
       changes.push({ part, value, item: { set: item.set, id: item.id } });
@@ -3494,8 +3449,8 @@ function movedScan(db, caseName, text, params) {
   if (id === void 0) return null;
   const row2 = selectRows(db, scanNameRow, "select id, name from scan where id = ?", [id])[0];
   if (row2 === void 0) return null;
-  const query2 = params.toString();
-  return `${scanPath(caseName, row2.name)}${query2 === "" ? "" : `?${query2}`}`;
+  const query = params.toString();
+  return `${scanPath(caseName, row2.name)}${query === "" ? "" : `?${query}`}`;
 }
 function scanAct(db, raw, caseName, rest, form2, at, fragment) {
   const [scanText, kind, idText, action, ...more] = rest;
@@ -3529,7 +3484,7 @@ function scanAct(db, raw, caseName, rest, form2, at, fragment) {
       break;
     }
     case "items": {
-      const set = idText === "doubt" || idText === "sample" ? idText : void 0;
+      const set = idText === "doubt" ? idText : void 0;
       const verb = more[0];
       if (set === void 0 || run === null) throw new NotFound();
       const ref = { set, id };

@@ -91,6 +91,25 @@ describe("mergeBanks", () => {
     expect(checked.map((r) => r.surname)).toEqual(["Іваненко", "Мельник"]);
   });
 
+  it("moves the marks «corrected by a human» with their persons", () => {
+    const dir = mkdtempSync(join(tmpdir(), "merge-"));
+    bank(join(dir, "a.sqlite"), "a_1", ["Іваненко", "Петренко"]);
+    bank(join(dir, "b.sqlite"), "b_1", ["Коваль", "Мельник"]);
+    const source = openCaseDb(join(dir, "b.sqlite"));
+    source.exec(
+      "insert into correction (kind, entity_id, corrected_at) values ('person', 2, '2026-12-04T10:00:00Z')",
+    );
+    source.close();
+    const target = openCaseDb(join(dir, "a.sqlite"));
+    expect(mergeBanks(target, join(dir, "b.sqlite")).added.correction).toBe(1);
+    const corrected = selectRows(
+      target,
+      z.object({ surname: z.string() }),
+      "select p.surname from correction c join person p on p.id = c.entity_id order by p.id",
+    );
+    expect(corrected.map((r) => r.surname)).toEqual(["Мельник"]);
+  });
+
   it("refuses scans that are in the target already", () => {
     const dir = mkdtempSync(join(tmpdir(), "merge-"));
     bank(join(dir, "a.sqlite"), "same", ["Іваненко"]);

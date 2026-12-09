@@ -74,11 +74,7 @@ export const BANK_COVERAGE: Readonly<Record<string, Coverage>> = {
   run: {
     status: "partial",
     where:
-      "research logs: model, time, effort, sample; the session and the procedure hash are lost",
-  },
-  sample: {
-    status: "lost",
-    where: "the sample of review (ranks and statuses) has no place in GLX",
+      "research logs: model, time, effort, error rate; the session and the procedure hash are lost",
   },
   scan: {
     status: "exported",
@@ -90,6 +86,11 @@ export const BANK_COVERAGE: Readonly<Record<string, Coverage>> = {
       "citation with the text, media with a rectangle (pixels); the polygon, the order and the tree go to the notes",
   },
   source: { status: "exported", where: "sources" },
+  correction: {
+    status: "lost",
+    where:
+      "the marks «corrected by a human» of Gortach stay in the bank: they are not data of the case",
+  },
   verification: {
     status: "lost",
     where:
@@ -1025,7 +1026,7 @@ export function exportGlxReport(db: DatabaseSync, options: GlxOptions = {}): Glx
           run.effort === null ? undefined : `Рівень зусиль: ${run.effort}`,
           run.sample_size === null
             ? undefined
-            : `Вибірка: ${String(run.sample_size)}, помилок: ${String(run.sample_errors ?? "")}`,
+            : `Перевірено людей: ${String(run.sample_size)}, виправлено: ${String(run.sample_errors ?? "")}`,
           run.wer === null ? undefined : `Частка помилок: ${String(run.wer)} %`,
           run.note ?? undefined,
         ]),

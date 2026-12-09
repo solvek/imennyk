@@ -1,5 +1,5 @@
 // The scan page of Gortach as data and as HTML: blocks in reading order, neighbour scans, the
-// jumps to the next open doubt or sample place, the default scale and the fullscreen controls.
+// jumps to the next open doubt, the default scale and the fullscreen controls.
 // Fictional people and scans only.
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -201,7 +201,7 @@ describe("the second round of the scan page", () => {
     const html = page(db, ids.scans.n1);
     const father = html.slice(html.indexOf(`id="p${String(ids.persons.father)}"`));
     expect(father).toMatch(/Іван Ковальчук<\/a><details class="g-edit">/u);
-    // The father has a doubt: the doubt jumps; nobody has a sample place: no sample jumps.
+    // The father has a doubt: the doubt jumps; there is no sample any more.
     expect(father.slice(0, father.indexOf("</div></div>"))).toContain(">сумн.<");
     expect(html).not.toContain(">вибірка<");
     const child = html.slice(html.indexOf(`id="p${String(ids.persons.child)}"`));
@@ -214,9 +214,14 @@ describe("the second round of the scan page", () => {
     expect(html).toMatch(
       /<span class="g-todo" data-prev="\/c\/case\/scans\/n_1" data-next="\/c\/case\/scans\/n_3"><button type="button" data-todo="prev"/u,
     );
+    // The scan before has the open doubt of the father: Ctrl+← leads there.
+    expect(html).toMatch(
+      /<aside class="g-scan-side"[^>]* data-doubt-prev="\/c\/case\/scans\/n_1"/u,
+    );
+    expect(html).not.toContain("data-doubt-next=");
     const first = page(db, ids.scans.n1);
     expect(first).toMatch(/<span class="g-todo" data-next="[^"]+"><button/u);
-    expect(first).toContain('location.hash === "#todo-first"');
+    expect(first).toContain('"#todo-first": () => todos()[0]');
   });
 
   it("puts the arrows of the neighbour scans over the scan, and zooms with the wheel alone", () => {
@@ -233,6 +238,12 @@ describe("the second round of the scan page", () => {
     expect(html).toContain("scan.replaceChildren(");
     expect(html).toContain('history.pushState(null, "", href)');
     expect(html).toContain('if (href) go(href + (forward ? "#todo-first" : "#todo-last"))');
+    // ↑ / ↓ past the first or last block: the neighbour scan at its last or first block.
+    expect(html).toContain('if (a) go(a.href + (by > 0 ? "#blk-first" : "#blk-last"))');
+    expect(html).toContain('"#blk-first": () => blocks()[0], "#blk-last": () => blocks().pop()');
+    // Ctrl+← / Ctrl+→: the blocks with an open doubt, then the nearest scan with one.
+    expect(html).toContain('case "next-doubt": stepDoubt(1); return true;');
+    expect(html).toContain('if (href) go(href + (by > 0 ? "#doubt-first" : "#doubt-last"))');
     expect(html).toContain("колесо — масштаб");
   });
 });
@@ -260,7 +271,7 @@ describe("the default scale", () => {
   });
 });
 
-// --- Jumps to the next open doubt or sample place -----------------------------------------------
+// --- Jumps to the next open doubt ----------------------------------------------------------------
 
 const box = (y: number) => ({ x: 10, y, w: 100, h: 15 });
 
@@ -349,6 +360,26 @@ describe("the jumps between open items", () => {
     expect(only).toEqual({ prev: null, next: null });
     const none = personOn(db, scanId("2"), two, "Петро").jumps;
     expect(none.doubt.next?.scan.name).toBe("3");
-    expect(none.sample).toEqual({ prev: null, next: null });
+    expect(Object.keys(none)).toEqual(["doubt"]);
+  });
+
+  it("names the nearest scans with an open doubt of the run for Ctrl+arrows", () => {
+    const { db, scanId, one, two } = jumpCase();
+    const near = (scan: string, run: number) =>
+      scanPanel(db, scanView(db, scanId(scan)), run).doubtScans;
+    // The order of the list of scans is «2», «3», «10».
+    expect(near("3", one)).toEqual({
+      prev: { id: scanId("2"), name: "2" },
+      next: { id: scanId("10"), name: "10" },
+    });
+    expect(near("2", one).prev).toBeNull();
+    db.prepare("update doubt set status = 'confirmed' where scan_id = ? and run_id = ?").run(
+      scanId("10"),
+      one,
+    );
+    expect(near("3", one).next).toBeNull();
+    // Run 2 has its only open doubt on «3».
+    expect(near("2", two)).toEqual({ prev: null, next: { id: scanId("3"), name: "3" } });
+    expect(near("10", two)).toEqual({ prev: { id: scanId("3"), name: "3" }, next: null });
   });
 });

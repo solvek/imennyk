@@ -14,8 +14,7 @@ import {
   type NameChange,
   listRuns,
   progress,
-  recordErrorRate,
-  recordedErrorRate,
+  errorRate,
   reopen,
   setStatus,
   type ItemFilter,
@@ -110,7 +109,6 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
 
 function setOf(route: string | undefined): ReviewSet | null {
   if (route === "doubts") return "doubt";
-  if (route === "sample") return "sample";
   return null;
 }
 
@@ -141,15 +139,6 @@ function chooseRun(runs: readonly RunSummary[], value: string | null | undefined
 /** The run is named in links and forms only when the case has several. */
 function shownRun(runs: readonly RunSummary[], run: number | null): number | null {
   return runs.length > 1 ? run : null;
-}
-
-function query(filter: ItemFilter, run: number | null): string {
-  const params = new URLSearchParams();
-  if (run !== null) params.set("run", String(run));
-  if (filter.element !== undefined) params.set("element", filter.element);
-  if (filter.status !== undefined) params.set("status", filter.status);
-  const text = params.toString();
-  return text === "" ? "" : `?${text}`;
 }
 
 /** Starts the server; every request opens the database of the case and closes it again. */
@@ -226,7 +215,7 @@ async function handle(
     if (raw.readOnly === true)
       throw new Error("Скани цієї справи лежать у теці людини (scans.yaml): Гортач їх не витирає.");
     wipeRaw(raw);
-    redirect(res, caseHref(caseName, "doubt"));
+    redirect(res, caseHref(caseName));
     return;
   }
   if (section === "scans" && method === "POST") {
@@ -287,10 +276,6 @@ async function handle(
   try {
     if (method === "GET" && rest.length === 0) {
       send(res, 200, TEXT, showCase(db, raw, caseName, set, url.searchParams));
-    } else if (method === "POST") {
-      const form = await readForm(req);
-      const back = act(db, caseName, set, rest, form);
-      redirect(res, back);
     } else {
       throw new NotFound();
     }
@@ -306,7 +291,7 @@ function showCase(
   set: ReviewSet,
   params: URLSearchParams,
 ): string {
-  const filter = set === "doubt" ? filterOf(params, "") : {};
+  const filter = filterOf(params, "");
   const runs = listRuns(db);
   const run = chooseRun(runs, params.get("run"));
   // A case without runs has nothing to show: no run has the id 0.
@@ -317,38 +302,17 @@ function showCase(
     runs,
     run,
     items: listItems(db, set, runId, filter),
-    doubts: progress(db, "doubt", runId),
-    sample: progress(db, "sample", runId),
+    doubts: progress(db, runId),
     filter,
     // The scans in a folder of the person are not wiped: no button for them.
     rawCount: raw.readOnly === true ? 0 : raw.list().length,
-    recorded: recordedErrorRate(db, runId),
+    recorded: errorRate(db, runId),
     context: {
       caseName,
       filter,
       run: shownRun(runs, run),
     },
   });
-}
-
-/**
- * The one action of a review list: «Записати» of the sample. The items themselves are reviewed in
- * the blocks of their scan (see {@link scanAct}).
- */
-function act(
-  db: DatabaseSync,
-  caseName: string,
-  set: ReviewSet,
-  rest: readonly string[],
-  form: URLSearchParams,
-): string {
-  const filter = filterOf(form, "f_");
-  const runs = listRuns(db);
-  const run = chooseRun(runs, form.get("run"));
-  if (run === null) throw new NotFound();
-  if (set !== "sample" || rest.length !== 1 || rest[0] !== "rate") throw new NotFound();
-  recordErrorRate(db, run);
-  return caseHref(caseName, set, query(filter, shownRun(runs, run)));
 }
 
 type ScanAnswer =
@@ -373,10 +337,9 @@ function nameChanges(
   const items =
     run === null
       ? []
-      : [
-          ...listItems(db, "doubt", run, { scanId: person.scan_id }),
-          ...listItems(db, "sample", run, { scanId: person.scan_id }),
-        ].filter((item) => item.personId === personId && item.editable);
+      : listItems(db, "doubt", run, { scanId: person.scan_id }).filter(
+          (item) => item.personId === personId && item.editable,
+        );
   const changes: NameChange[] = [];
   for (const part of NAME_COLUMNS) {
     const sent = form.get(part);
@@ -384,9 +347,7 @@ function nameChanges(
     const value = sent.trim();
     // Saving a part as it is changes nothing: only a different value is a fix.
     if (value === (person[part] ?? "")) continue;
-    const answered = items.filter(
-      (item) => (item.set === "sample" ? "surname" : item.element) === part,
-    );
+    const answered = items.filter((item) => item.element === part);
     if (answered.length === 0) changes.push({ part, value });
     for (const item of answered)
       changes.push({ part, value, item: { set: item.set, id: item.id } });
@@ -477,7 +438,7 @@ function scanAct(
       break;
     }
     case "items": {
-      const set = idText === "doubt" || idText === "sample" ? idText : undefined;
+      const set = idText === "doubt" ? idText : undefined;
       const verb = more[0];
       if (set === undefined || run === null) throw new NotFound();
       const ref = { set, id } as const;

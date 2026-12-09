@@ -200,13 +200,26 @@ function databaseBeforeSamplePerRun() {
   return { db, scan, run1, run2, before };
 }
 
+/**
+ * Migrates `db` up to the migration whose file starts with `last`: the tests of the sample (0009)
+ * look at a table that migration 0021 drops.
+ */
+function migrateUpTo(db: DatabaseSync, last: string): void {
+  const dir = mkdtempSync(join(tmpdir(), `indexing-${last}-`));
+  for (const file of readdirSync(MIGRATIONS).filter((name) => name.slice(0, 4) <= last)) {
+    copyFileSync(join(MIGRATIONS, file), join(dir, file));
+  }
+  migrate(db, dir);
+  rmSync(dir, { recursive: true });
+}
+
 describe("migration 0009: the sample belongs to a run", () => {
   it("keeps every place of a reviewed sample as it was", () => {
     const { db, before } = databaseBeforeSamplePerRun();
     expect(
       selectRows(db, z.object({ user_version: z.number() }), "pragma user_version")[0],
     ).toEqual({ user_version: 8 });
-    migrate(db);
+    migrateUpTo(db, "0020");
     expect(before).toHaveLength(4);
     expect(selectRows(db, sampleRow, `select ${SAMPLE_COLUMNS} from sample order by id`)).toEqual(
       before,
@@ -215,7 +228,7 @@ describe("migration 0009: the sample belongs to a run", () => {
 
   it("takes the run of a place from its mention", () => {
     const { db, run1, run2 } = databaseBeforeSamplePerRun();
-    migrate(db);
+    migrateUpTo(db, "0020");
     const rows = selectRows(
       db,
       z.object({ id: z.number(), run_id: z.number(), mention_run: z.number() }),
@@ -228,7 +241,7 @@ describe("migration 0009: the sample belongs to a run", () => {
 
   it("allows the same rank in different runs and refuses it twice in one run", () => {
     const { db, scan, run1, run2 } = databaseBeforeSamplePerRun();
-    migrate(db);
+    migrateUpTo(db, "0020");
     const insert = db.prepare(
       "insert into sample (run_id, name_mention_id, rank) values (?, ?, ?)",
     );
@@ -240,7 +253,7 @@ describe("migration 0009: the sample belongs to a run", () => {
 
   it("refuses a place whose run is not the run of its mention", () => {
     const { db, scan, run1, run2 } = databaseBeforeSamplePerRun();
-    migrate(db);
+    migrateUpTo(db, "0020");
     const mention = addMention(db, scan, run1, "Прізвище");
     expect(() => {
       db.prepare("insert into sample (run_id, name_mention_id, rank) values (?, ?, 9)").run(
@@ -252,7 +265,7 @@ describe("migration 0009: the sample belongs to a run", () => {
 
   it("still never changes the first reading of a place", () => {
     const { db } = databaseBeforeSamplePerRun();
-    migrate(db);
+    migrateUpTo(db, "0020");
     expect(() => {
       db.prepare("update sample set read_text = 'Нове' where id = 2").run();
     }).toThrow(/does not change/);
@@ -268,7 +281,7 @@ describe("migration 0009: the sample belongs to a run", () => {
 
   it("leaves a consistent database", () => {
     const { db } = databaseBeforeSamplePerRun();
-    migrate(db);
+    migrateUpTo(db, "0020");
     expect(selectRows(db, z.record(z.string(), z.unknown()), "pragma foreign_key_check")).toEqual(
       [],
     );

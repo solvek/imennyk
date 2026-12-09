@@ -14,8 +14,7 @@ import {
   listItems,
   listRuns,
   progress,
-  recordErrorRate,
-  recordedErrorRate,
+  refreshRunErrorRate,
   reopen,
   reviewTone,
   setSegmentText,
@@ -26,8 +25,12 @@ import {
   type ReviewSet,
 } from "../../src/indexing/review.ts";
 import { startRun, writeRunErrorRate, runSummary } from "../../src/indexing/run.ts";
-import { buildSample } from "../../src/indexing/sample.ts";
-import { clearVerified, setVerified, verifiedAmong } from "../../src/indexing/verification.ts";
+import {
+  clearVerified,
+  correctedAmong,
+  setVerified,
+  verifiedAmong,
+} from "../../src/indexing/verification.ts";
 
 const box = (y: number) => ({ x: 10, y, w: 100, h: 15 });
 /** When the reviewer acts: a fixed time, never the clock. */
@@ -38,7 +41,7 @@ interface Fixture {
   readonly run: number;
 }
 
-/** Two scans, two households, six doubts and a sample of four surnames; all names invented. */
+/** Two scans, two households and six doubts; all names invented. */
 function fixture(): Fixture {
   const db = openCaseDb(":memory:");
   db.exec(`
@@ -84,7 +87,6 @@ function fixture(): Fixture {
     ],
     doubts: [{ element: "given", person: "x", read: "Ганна", box: box(30) }],
   });
-  buildSample(db, "seed", run, 4);
   return { db, run };
 }
 
@@ -109,12 +111,11 @@ function personField(db: DatabaseSync, personId: number, column: string): unknow
   return db.prepare(`select ${column} as v from person where id = ?`).get(personId)?.v;
 }
 
-const SETS: readonly ReviewSet[] = ["doubt", "sample"];
+const SETS: readonly ReviewSet[] = ["doubt"];
 
-/** A name item that can be fixed: a surname doubt, or the first place of the sample. */
+/** A name item that can be fixed: a surname doubt. */
 function nameRef(db: DatabaseSync, set: ReviewSet): ItemRef {
-  if (set === "doubt") return { set, id: doubtOf(db, "surname", "Тарас") };
-  return { set, id: 1 };
+  return { set, id: doubtOf(db, "surname", "Тарас") };
 }
 
 describe("listCases", () => {
@@ -161,16 +162,6 @@ describe("listItems and progress", () => {
     expect(items[0]?.scanFile).toBe("n_1.jpg");
   });
 
-  it("describes places of the sample by their mention", () => {
-    const { db, run } = fixture();
-    const items = listItems(db, "sample", run);
-    expect(items).toHaveLength(4);
-    expect(items.map((item) => item.id)).toEqual([1, 2, 3, 4]);
-    expect(items.every((item) => item.element === "surname" && item.editable)).toBe(true);
-    expect(items[0]?.scanFile).toMatch(/^n_[12]\.jpg$/);
-    expect(items[0]?.box).toMatchObject({ w: 100, h: 15 });
-  });
-
   it("filters by element and state", () => {
     const { db, run } = fixture();
     expect(listItems(db, "doubt", run, { element: "given" })).toHaveLength(2);
@@ -182,7 +173,7 @@ describe("listItems and progress", () => {
   it("counts progress overall and by element", () => {
     const { db, run } = fixture();
     setStatus(db, { set: "doubt", id: placeDoubt(db) }, "confirmed");
-    const result = progress(db, "doubt", run);
+    const result = progress(db, run);
     expect(result).toMatchObject({ total: 6, reviewed: 1 });
     expect(result.byElement.map((row) => row.element)).toEqual([
       "given",
@@ -195,13 +186,12 @@ describe("listItems and progress", () => {
       total: 1,
       reviewed: 1,
     });
-    expect(progress(db, "sample", run)).toMatchObject({ total: 4, reviewed: 0 });
   });
 
-  it("has no progress for a case without a sample", () => {
+  it("has no progress for a run without doubts", () => {
     const db = openCaseDb(":memory:");
     const run = startRun(db, { startedAt: "2026-10-22T10:00:00Z", model: "test-model" });
-    expect(progress(db, "sample", run)).toEqual({ total: 0, reviewed: 0, byElement: [] });
+    expect(progress(db, run)).toEqual({ total: 0, reviewed: 0, byElement: [] });
   });
 });
 
@@ -291,8 +281,8 @@ describe("fixName limits", () => {
   it("refuses an item that does not exist", () => {
     const { db } = fixture();
     expect(() => {
-      fixName(db, { set: "sample", id: 99 }, "Х", AT);
-    }).toThrow(/no sample 99/);
+      fixName(db, { set: "doubt", id: 99 }, "Х", AT);
+    }).toThrow(/no doubt 99/);
   });
 });
 
@@ -326,31 +316,6 @@ describe.each(SETS)("setStatus and reopen in the %s set", (set) => {
   });
 });
 
-describe("the reading of a sample place", () => {
-  const place = (db: DatabaseSync, run: number) =>
-    listItems(db, "sample", run).find((item) => item.id === 1);
-
-  it("stays the first reading through fix, reopen and review", () => {
-    const { db, run } = fixture();
-    const ref = { set: "sample", id: 1 } as const;
-    const original = place(db, run)?.readText;
-    expect(original).toBeDefined();
-    fixName(db, ref, "Тимощукъ", AT);
-    expect(place(db, run)?.readText).toBe(original);
-    reopen(db, ref);
-    setStatus(db, ref, "confirmed");
-    expect(place(db, run)).toMatchObject({ readText: original, currentValue: "Тимощукъ" });
-    expect(db.prepare("select read_text from sample where id = 1").get()?.read_text).toBe(original);
-  });
-
-  it("is not stored for a place nobody reviewed", () => {
-    const { db } = fixture();
-    expect(
-      db.prepare("select count(*) as n from sample where read_text is not null").get()?.n,
-    ).toBe(0);
-  });
-});
-
 describe("reviewTone", () => {
   it.each([
     ["open", null],
@@ -363,8 +328,8 @@ describe("reviewTone", () => {
 });
 
 describe("error rate", () => {
-  /** 3 fixed and 1 unreadable of 20: the example of the spec. */
-  function twenty(): Fixture {
+  /** A run of 20 persons with a surname each, and none checked. */
+  function twenty(): Fixture & { persons: number[] } {
     const db = openCaseDb(":memory:");
     db.exec("insert into scan (name, url, width, height) values ('n_1', 'u', 5000, 5000)");
     const run = startRun(db, { startedAt: "2026-10-22T10:00:00Z", model: "test-model" });
@@ -383,73 +348,76 @@ describe("error rate", () => {
         },
       ],
     });
-    buildSample(db, "seed", run, 20);
-    return { db, run };
+    const persons = db
+      .prepare("select id from person order by id")
+      .all()
+      .map((row) => Number(row.id));
+    return { db, run, persons };
   }
 
-  it("counts fixed and unreadable places of the whole sample", () => {
+  const at = (list: readonly number[], i: number): number => {
+    const value = list[i];
+    if (value === undefined) throw new Error(`no person ${String(i)}`);
+    return value;
+  };
+
+  it("is none while nobody of the run is checked", () => {
     const { db, run } = twenty();
-    fixName(db, { set: "sample", id: 1 }, "А", AT);
-    fixName(db, { set: "sample", id: 2 }, "Б", AT);
-    fixName(db, { set: "sample", id: 3 }, "В", AT);
-    setStatus(db, { set: "sample", id: 4 }, "unknown");
-    setStatus(db, { set: "sample", id: 5 }, "confirmed");
-    expect(errorRate(db, run)).toEqual({ runId: run, size: 20, errors: 4, percent: 20 });
+    expect(errorRate(db, run)).toBeNull();
+    expect(runSummary(db, run).errorRate).toBeNull();
+  });
+
+  it("counts the corrected among the checked persons and writes it into the run at once", () => {
+    const { db, run, persons } = twenty();
+    for (let i = 0; i < 3; i += 1) fixPersonName(db, at(persons, i), "surname", "Нове", AT);
+    for (let i = 3; i < 20; i += 1) checkPerson(db, at(persons, i), true, AT);
+    expect(errorRate(db, run)).toEqual({ runId: run, size: 20, errors: 3, percent: 15 });
+    expect(runSummary(db, run)).toMatchObject({
+      model: "test-model",
+      errorRate: { size: 20, errors: 3, percent: 15 },
+    });
   });
 
   it("rounds to 0.1", () => {
-    const { db, run } = twenty();
-    db.exec("delete from sample where rank > 3");
-    setStatus(db, { set: "sample", id: 1 }, "unknown");
-    expect(errorRate(db, run).percent).toBe(33.3);
+    const { db, run, persons } = twenty();
+    fixPersonName(db, at(persons, 0), "surname", "Нове", AT);
+    checkPerson(db, at(persons, 1), true, AT);
+    checkPerson(db, at(persons, 2), true, AT);
+    expect(runSummary(db, run).errorRate).toEqual({ size: 3, errors: 1, percent: 33.3 });
   });
 
-  it("refuses a run that has no sample, whatever the other runs have", () => {
-    const empty = openCaseDb(":memory:");
-    const emptyRun = startRun(empty, { startedAt: "2026-10-22T10:00:00Z", model: "test-model" });
-    expect(() => errorRate(empty, emptyRun)).toThrow(/not built/);
-    const { db, run } = twenty();
-    const second = startRun(db, { startedAt: "2026-10-23T10:00:00Z", model: "other" });
-    expect(() => errorRate(db, second)).toThrow(/not built/);
-    expect(errorRate(db, run).size).toBe(20);
+  it("does not count a person whose check was taken away, and counts her fix again on a new check", () => {
+    const { db, run, persons } = twenty();
+    fixPersonName(db, at(persons, 0), "surname", "Нове", AT);
+    checkPerson(db, at(persons, 1), true, AT);
+    checkPerson(db, at(persons, 0), false, AT);
+    expect(runSummary(db, run).errorRate).toEqual({ size: 1, errors: 0, percent: 0 });
+    checkPerson(db, at(persons, 0), true, AT);
+    expect(runSummary(db, run).errorRate).toEqual({ size: 2, errors: 1, percent: 50 });
+    checkPerson(db, at(persons, 0), false, AT);
+    checkPerson(db, at(persons, 1), false, AT);
+    expect(runSummary(db, run).errorRate).toBeNull();
   });
 
-  it("records: open places become correct, the rate goes into the run of the bank", () => {
-    const { db, run } = twenty();
-    fixName(db, { set: "sample", id: 1 }, "А", AT);
-    fixName(db, { set: "sample", id: 2 }, "Б", AT);
-    fixName(db, { set: "sample", id: 3 }, "В", AT);
-    setStatus(db, { set: "sample", id: 4 }, "unknown");
-    const rate = recordErrorRate(db, run);
-    expect(rate).toMatchObject({ size: 20, errors: 4, percent: 20 });
-    expect(listItems(db, "sample", run, { status: "confirmed" })).toHaveLength(16);
-    expect(listItems(db, "sample", run, { status: "open" })).toHaveLength(0);
-    expect(runSummary(db, run)).toMatchObject({
-      model: "test-model",
-      errorRate: { size: 20, errors: 4, percent: 20 },
-    });
-    expect(recordedErrorRate(db, run)).toEqual({ size: 20, errors: 4, percent: 20 });
+  it("does not take saving the name as it is for a correction", () => {
+    const { db, run, persons } = twenty();
+    fixPersonNames(db, at(persons, 0), [], AT);
+    expect(runSummary(db, run).errorRate).toEqual({ size: 1, errors: 0, percent: 0 });
+    expect(correctedAmong(db, "person", persons).size).toBe(0);
   });
 
-  it("records again after one more fix: 25 %", () => {
-    const { db, run } = twenty();
-    for (const rank of [1, 2, 3])
-      fixName(db, { set: "sample", id: rank }, `Нове${String(rank)}`, AT);
-    setStatus(db, { set: "sample", id: 4 }, "unknown");
-    recordErrorRate(db, run);
-    fixName(db, { set: "sample", id: 5 }, "Інше", AT);
-    expect(recordErrorRate(db, run)).toMatchObject({ errors: 5, percent: 25 });
-    expect(recordedErrorRate(db, run)).toEqual({ size: 20, errors: 5, percent: 25 });
-  });
-
-  it("has no recorded rate before recording", () => {
-    const { db, run } = twenty();
-    expect(recordedErrorRate(db, run)).toBeNull();
+  it("is counted again by refreshRunErrorRate after a change made outside the review", () => {
+    const { db, run, persons } = twenty();
+    checkPerson(db, at(persons, 0), true, AT);
+    db.exec("delete from verification");
+    expect(runSummary(db, run).errorRate).toEqual({ size: 1, errors: 0, percent: 0 });
+    expect(refreshRunErrorRate(db, run)).toBeNull();
+    expect(runSummary(db, run).errorRate).toBeNull();
   });
 });
 
 describe("several runs in one case", () => {
-  /** The fixture, and a second run that read the first scan again: 2 doubts and a sample of 3. */
+  /** The fixture, and a second run that read the first scan again: 3 persons and 2 doubts. */
   function twoRuns(): { db: DatabaseSync; first: number; second: number } {
     const { db, run: first } = fixture();
     const second = startRun(db, {
@@ -475,7 +443,6 @@ describe("several runs in one case", () => {
         { element: "given", person: "b", read: "Марко", box: box(30) },
       ],
     });
-    buildSample(db, "seed", second, 3);
     return { db, first, second };
   }
 
@@ -492,30 +459,22 @@ describe("several runs in one case", () => {
     ]);
   });
 
-  it("keeps items and progress of every run apart, with ranks counted in each sample", () => {
+  it("keeps items and progress of every run apart", () => {
     const { db, first, second } = twoRuns();
     expect(listItems(db, "doubt", first)).toHaveLength(6);
     expect(listItems(db, "doubt", second)).toHaveLength(2);
-    expect(listItems(db, "sample", first).map((item) => item.rank)).toEqual([1, 2, 3, 4]);
-    expect(listItems(db, "sample", second).map((item) => item.rank)).toEqual([1, 2, 3]);
-    const ids = [...listItems(db, "sample", first), ...listItems(db, "sample", second)].map(
-      (item) => item.id,
-    );
-    expect(new Set(ids).size).toBe(7);
 
     const doubt = listItems(db, "doubt", second)[0];
     expect(doubt).toBeDefined();
     if (doubt === undefined) return;
     setStatus(db, { set: "doubt", id: doubt.id }, "confirmed");
-    expect(progress(db, "doubt", first)).toMatchObject({ total: 6, reviewed: 0 });
-    expect(progress(db, "doubt", second)).toMatchObject({ total: 2, reviewed: 1 });
-    expect(progress(db, "sample", first)).toMatchObject({ total: 4, reviewed: 0 });
-    expect(progress(db, "sample", second)).toMatchObject({ total: 3, reviewed: 0 });
+    expect(progress(db, first)).toMatchObject({ total: 6, reviewed: 0 });
+    expect(progress(db, second)).toMatchObject({ total: 2, reviewed: 1 });
   });
 
   it("does not find an item through another run", () => {
     const { db, first, second } = twoRuns();
-    for (const set of ["doubt", "sample"] as const) {
+    for (const set of SETS) {
       const ofFirst = listItems(db, set, first)[0];
       const ofSecond = listItems(db, set, second)[0];
       expect(ofFirst).toBeDefined();
@@ -527,28 +486,21 @@ describe("several runs in one case", () => {
     }
   });
 
-  it("counts the error rate of each run on its own sample", () => {
-    const { db, first, second } = twoRuns();
-    const ofSecond = listItems(db, "sample", second)[0];
-    if (ofSecond === undefined) throw new Error("no place in the sample of the second run");
-    setStatus(db, { set: "sample", id: ofSecond.id }, "unknown");
-    expect(errorRate(db, first)).toEqual({ runId: first, size: 4, errors: 0, percent: 0 });
-    expect(errorRate(db, second)).toEqual({ runId: second, size: 3, errors: 1, percent: 33.3 });
-  });
-
-  it("records the rate of one run without touching the other run", () => {
+  it("counts the error rate of each run from its own persons, touching no other run", () => {
     const { db, first, second } = twoRuns();
     const firstBefore = runSummary(db, first);
-    const ofSecond = listItems(db, "sample", second)[0];
-    if (ofSecond === undefined) throw new Error("no place in the sample of the second run");
-    fixName(db, { set: "sample", id: ofSecond.id }, "Нове", AT);
-
-    expect(recordErrorRate(db, second)).toMatchObject({ runId: second, errors: 1 });
-    expect(listItems(db, "sample", second, { status: "open" })).toHaveLength(0);
-    expect(listItems(db, "sample", first, { status: "open" })).toHaveLength(4);
+    const ofSecond = db
+      .prepare("select id from person where run_id = ? order by id")
+      .all(second)
+      .map((row) => Number(row.id));
+    const [a, b] = ofSecond;
+    if (a === undefined || b === undefined) throw new Error("no persons in the second run");
+    fixPersonName(db, a, "surname", "Нове", AT);
+    checkPerson(db, b, true, AT);
+    expect(errorRate(db, first)).toBeNull();
+    expect(errorRate(db, second)).toEqual({ runId: second, size: 2, errors: 1, percent: 50 });
     expect(runSummary(db, first)).toEqual(firstBefore);
-    expect(recordedErrorRate(db, first)).toBeNull();
-    expect(recordedErrorRate(db, second)).toEqual({ size: 3, errors: 1, percent: 33.3 });
+    expect(runSummary(db, second).errorRate).toEqual({ size: 2, errors: 1, percent: 50 });
   });
 });
 
@@ -581,6 +533,34 @@ function marks(db: DatabaseSync): unknown[] {
     .all()
     .map((row) => ({ ...row }));
 }
+
+describe("the mark «corrected by a human»", () => {
+  it("is set with the check by a fix of a name, and stays when the check is taken away", () => {
+    const { db } = fixture();
+    const ref = { set: "doubt", id: doubtOf(db, "surname", "Тарас") } as const;
+    const taras = findItem(db, ref, 1)?.personId ?? 0;
+    fixName(db, ref, "Петренків", AT);
+    expect(correctedAmong(db, "person", [taras])).toEqual(new Set([taras]));
+    expect(verifiedAmong(db, "person", [taras])).toEqual(new Set([taras]));
+    checkPerson(db, taras, false, "2026-12-05T10:00:00Z");
+    expect(correctedAmong(db, "person", [taras])).toEqual(new Set([taras]));
+    fixPersonName(db, taras, "given", "Тарасъ", "2026-12-06T10:00:00Z");
+    expect(
+      db.prepare("select corrected_at from correction where entity_id = ?").get(taras)
+        ?.corrected_at,
+    ).toBe(AT);
+  });
+
+  it("is not set by a fix that is refused, nor by a check", () => {
+    const { db } = fixture();
+    const ivan = id(db, "select id from person where given = 'Іван'");
+    expect(() => {
+      fixPersonName(db, ivan, "surname", "Шев…", AT);
+    }).toThrow();
+    checkPerson(db, ivan, true, AT);
+    expect(correctedAmong(db, "person", [ivan])).toEqual(new Set());
+  });
+});
 
 describe("the mark «checked by a human»", () => {
   it("is set by a fix of an item in the same transaction as the value", () => {
@@ -762,33 +742,19 @@ describe("checkPerson", () => {
       .prepare("select status from doubt where person_id = ? order by id")
       .all(personId)
       .map((row) => row.status),
-    sample: db
-      .prepare(
-        `select s.status from sample s join name_mention m on m.id = s.name_mention_id
-          where m.person_id = ? order by s.id`,
-      )
-      .all(personId)
-      .map((row) => row.status),
   });
 
   it("confirms the open items of a person with the mark, and opens them again without it", () => {
     const { db } = fixture();
     const petro = personOf(db, "Петро");
-    expect(statuses(db, petro)).toEqual({ doubts: ["open"], sample: ["open"] });
+    expect(statuses(db, petro)).toEqual({ doubts: ["open"] });
     const changed = checkPerson(db, petro, true, AT);
-    expect(changed.map((ref) => ref.set)).toEqual(["doubt", "sample"]);
-    expect(statuses(db, petro)).toEqual({ doubts: ["confirmed"], sample: ["confirmed"] });
+    expect(changed.map((ref) => ref.set)).toEqual(["doubt"]);
+    expect(statuses(db, petro)).toEqual({ doubts: ["confirmed"] });
     expect(verifiedAmong(db, "person", [petro])).toEqual(new Set([petro]));
-    // The reading of the sample place is kept, as a state given by hand keeps it.
-    expect(
-      db
-        .prepare(
-          "select read_text from sample s join name_mention m on m.id = s.name_mention_id where m.person_id = ?",
-        )
-        .get(petro)?.read_text,
-    ).toBe("Петренко");
+    expect(correctedAmong(db, "person", [petro])).toEqual(new Set());
     checkPerson(db, petro, false, AT);
-    expect(statuses(db, petro)).toEqual({ doubts: ["open"], sample: ["open"] });
+    expect(statuses(db, petro)).toEqual({ doubts: ["open"] });
     expect(verifiedAmong(db, "person", [petro])).toEqual(new Set());
   });
 

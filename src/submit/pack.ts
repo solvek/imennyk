@@ -75,14 +75,18 @@ function snapshot(bankPath: string, scratchDir: string): { bytes: Uint8Array; fi
   const copy = new DatabaseSync(file);
   try {
     copy.exec("pragma journal_mode = delete");
-    // The marks «checked by a human» (bank v20) stay in the bank: Predok gets the case without them.
-    const marks = copy
-      .prepare("select 1 from sqlite_master where type = 'table' and name = 'verification'")
-      .get();
-    if (marks !== undefined) {
-      copy.exec("delete from verification");
-      copy.exec("vacuum");
+    // The marks «checked by a human» (bank v20) and «corrected by a human» (v21) stay in the bank:
+    // Predok gets the case without them.
+    let cleared = false;
+    for (const table of ["verification", "correction"]) {
+      const marks = copy
+        .prepare("select 1 from sqlite_master where type = 'table' and name = ?")
+        .get(table);
+      if (marks === undefined) continue;
+      copy.exec(`delete from ${table}`);
+      cleared = true;
     }
+    if (cleared) copy.exec("vacuum");
   } finally {
     copy.close();
   }

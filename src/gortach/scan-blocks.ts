@@ -1,6 +1,7 @@
 // The panel beside a scan: one block per record or line of the markup with everything read there —
 // its text, persons (with the mark «checked by a human», their review items and the way to the
-// next doubt or sample place), ties and events — and the scans before and after this one. Plain
+// next doubt), ties and events — the scans before and after this one, and the nearest scans with an
+// open doubt. Plain
 // data from an open bank; HTML is in browse-pages.ts. Read only.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -35,9 +36,9 @@ export interface BlockPerson extends PersonRef {
   /** The person's own segment, when it is shown on this page. */
   readonly segment: number | null;
   readonly verified: boolean;
-  /** The doubts and sample places of the chosen run about this person on this scan. */
+  /** The doubts of the chosen run about this person on this scan. */
   readonly items: readonly ReviewItem[];
-  /** The open doubt and sample place of another person before and after this one. */
+  /** The open doubt of another person before and after this one. */
   readonly jumps: Readonly<Record<ReviewSet, Jumps>>;
 }
 
@@ -76,6 +77,8 @@ export interface ScanPanel {
   readonly rest: ScanBlock | null;
   readonly prev: Neighbour | null;
   readonly next: Neighbour | null;
+  /** The nearest scans before and after this one with an open doubt of the chosen run. */
+  readonly doubtScans: { readonly prev: ScanRef | null; readonly next: ScanRef | null };
 }
 
 interface MutableBlock {
@@ -165,11 +168,6 @@ const OPEN_SQL: Readonly<Record<ReviewSet, string>> = {
                  coalesce(p.segment_id, d.segment_id) as segment
             from doubt d join person p on p.id = d.person_id
            where d.run_id = ? and d.status = 'open'`,
-  sample: `select sm.id as item, m.person_id as person, m.scan_id as scan,
-                  coalesce(p.segment_id, m.segment_id) as segment
-             from sample sm join name_mention m on m.id = sm.name_mention_id
-             join person p on p.id = m.person_id
-            where sm.run_id = ? and sm.status = 'open'`,
 };
 
 /** The key of a place: scan in the order of the list, then the reading on it, then the person. */
@@ -293,10 +291,7 @@ export function scanPanel(db: DatabaseSync, view: ScanView, run: number | null):
     (segment === null ? undefined : blockOf.get(segment)) ?? rest;
 
   // Review items of the chosen run on this scan.
-  const items =
-    run === null
-      ? []
-      : [...listItems(db, "doubt", run, { scanId }), ...listItems(db, "sample", run, { scanId })];
+  const items = run === null ? [] : listItems(db, "doubt", run, { scanId });
   const itemsOf = new Map<number, ReviewItem[]>();
   for (const item of items) {
     if (item.personId === null) {
@@ -326,7 +321,6 @@ export function scanPanel(db: DatabaseSync, view: ScanView, run: number | null):
   );
   const open: Readonly<Record<ReviewSet, OpenItem[]>> = {
     doubt: run === null ? [] : openItems(db, "doubt", run, order, scanIndex),
-    sample: run === null ? [] : openItems(db, "sample", run, order, scanIndex),
   };
   const personPaths = segmentPaths(
     db,
@@ -347,7 +341,7 @@ export function scanPanel(db: DatabaseSync, view: ScanView, run: number | null):
       segment: own,
       verified: verified.has(p.id),
       items: itemsOf.get(p.id) ?? [],
-      jumps: { doubt: jumpsFor(open.doubt, p.id, key), sample: jumpsFor(open.sample, p.id, key) },
+      jumps: { doubt: jumpsFor(open.doubt, p.id, key) },
     });
   }
 
@@ -388,6 +382,35 @@ export function scanPanel(db: DatabaseSync, view: ScanView, run: number | null):
     rest: hasAnything(rest) ? rest : null,
     prev: neighbour(db, order[at - 1]),
     next: at === -1 ? null : neighbour(db, order[at + 1]),
+    doubtScans: run === null ? { prev: null, next: null } : doubtScans(db, run, order, at),
+  };
+}
+
+const doubtScanRow = z.object({ scan: z.number() });
+
+/**
+ * The nearest scans before and after the scan at `at` in `order` with an open doubt of run `run`
+ * (a doubt about a person or about a place); null where there is none.
+ */
+function doubtScans(
+  db: DatabaseSync,
+  run: number,
+  order: readonly ScanRef[],
+  at: number,
+): ScanPanel["doubtScans"] {
+  const withDoubts = new Set(
+    selectRows(
+      db,
+      doubtScanRow,
+      "select distinct scan_id as scan from doubt where run_id = ? and status = 'open'",
+      [run],
+    ).map((row) => row.scan),
+  );
+  if (at === -1) return { prev: null, next: null };
+  const has = (scan: ScanRef): boolean => withDoubts.has(scan.id);
+  return {
+    prev: order.slice(0, at).findLast(has) ?? null,
+    next: order.slice(at + 1).find(has) ?? null,
   };
 }
 

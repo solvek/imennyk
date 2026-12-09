@@ -16,7 +16,7 @@ import "./chunk-K6U5KG4W.mjs";
 import {
   runSummary,
   startRun
-} from "./chunk-2JJOF3UX.mjs";
+} from "./chunk-J7ZHYGOZ.mjs";
 import "./chunk-2ESISUFS.mjs";
 import {
   caseSnapshotStore
@@ -51,7 +51,7 @@ import { execFileSync } from "node:child_process";
 // src/indexing/command.ts
 var import_yaml = __toESM(require_dist(), 1);
 import { parseArgs } from "node:util";
-import { createHash as createHash2 } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // src/indexing/dump.ts
@@ -154,7 +154,7 @@ var MAP_KIND_TABLE = {
   segment: "segment"
 };
 var VERIFICATION_KIND_TABLE = { person: "person" };
-var BY_KIND = /* @__PURE__ */ new Set(["ddb_map", "verification"]);
+var BY_KIND = /* @__PURE__ */ new Set(["ddb_map", "verification", "correction"]);
 var nameRow = external_exports.object({ name: external_exports.string() });
 var columnRow = external_exports.object({ name: external_exports.string(), pk: external_exports.number() });
 var foreignKeyRow = external_exports.object({ from: external_exports.string(), table: external_exports.string() });
@@ -231,10 +231,6 @@ function mergeAttached(db) {
       const parent = parents.get(column);
       const shift = parent === void 0 ? void 0 : offset.get(parent);
       if (shift !== void 0) return `${quoted} + ${String(shift)}`;
-      if (table === "sample" && column === "rank") {
-        const base = scalar(db, "select coalesce(max(rank), 0) as n from main.sample");
-        return `${quoted} + ${String(base)}`;
-      }
       return quoted;
     });
     const verb = table === "dict_entry" ? "insert or ignore" : "insert";
@@ -264,6 +260,14 @@ function mergeAttached(db) {
     ).run(offset.get(table) ?? 0, kind);
   }
   added.verification = scalar(db, "select count(*) as n from main.verification") - marksBefore;
+  const fixesBefore = scalar(db, "select count(*) as n from main.correction");
+  for (const [kind, table] of Object.entries(VERIFICATION_KIND_TABLE)) {
+    db.prepare(
+      `insert into main.correction (kind, entity_id, corrected_at)
+       select kind, entity_id + ?, corrected_at from src.correction where kind = ?`
+    ).run(offset.get(table) ?? 0, kind);
+  }
+  added.correction = scalar(db, "select count(*) as n from main.correction") - fixesBefore;
   const broken = db.prepare("pragma foreign_key_check").all();
   if (broken.length > 0) throw new Error(`merge left ${String(broken.length)} broken references`);
   return { added, skipped };
@@ -324,50 +328,6 @@ function mergeShared(db, table, refColumns, added, skipped, refMap) {
   added[table] = count;
   if (count < rows.length) skipped[table] = rows.length - count;
   return idMap;
-}
-
-// src/indexing/sample.ts
-import { createHash } from "node:crypto";
-
-// src/indexing/constants.ts
-var SAMPLE_SIZE = 20;
-
-// src/indexing/sample.ts
-var idRow = external_exports.object({ id: external_exports.number() });
-function hashOf(seed, runId, id) {
-  return createHash("sha256").update(`${seed}:${String(runId)}:${String(id)}`).digest("hex");
-}
-function sampleMentions(db, runId) {
-  return selectRows(
-    db,
-    external_exports.object({ name_mention_id: external_exports.number() }),
-    "select name_mention_id from sample where run_id = ? order by rank",
-    [runId]
-  ).map((row) => row.name_mention_id);
-}
-function buildSample(db, seed, runId, size = SAMPLE_SIZE) {
-  if (selectRows(db, idRow, "select id from run where id = ?", [runId]).length === 0) {
-    throw new Error(`unknown run ${String(runId)}`);
-  }
-  const existing = sampleMentions(db, runId);
-  if (existing.length > 0) return existing;
-  const candidates = selectRows(
-    db,
-    idRow,
-    "select id from name_mention where kind = 'surname' and run_id = ? and segment_id in (select id from segment where polygon is not null)",
-    [runId]
-  );
-  if (candidates.length === 0) {
-    throw new Error(`run ${String(runId)} has no surname with a box to build a sample from`);
-  }
-  const picked = candidates.map((row) => ({ id: row.id, hash: hashOf(seed, runId, row.id) })).toSorted((a, b) => a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : a.id - b.id).slice(0, size);
-  inTransaction(db, () => {
-    const insert = db.prepare(
-      "insert into sample (run_id, name_mention_id, rank) values (?, ?, ?)"
-    );
-    picked.forEach((item, i) => insert.run(runId, item.id, i + 1));
-  });
-  return picked.map((item) => item.id);
 }
 
 // src/read/image.ts
@@ -469,7 +429,6 @@ var USAGE = `usage: indexing <command> <case> [options]
                                       the size and MD5 come from the file of the scan (raw/, scans.yaml)
   run-start --model M [--session S] [--effort E] [--sha SHA] [--note N]   print the run id
   ingest <run id> <reading.json>      write the reading of one scan
-  sample <run id>                     build (once per run) and print the sample of its surname places
   hints [--kind given|patronymic|surname]   print the dictionary and the names already read in this case
                                       (under it the snapshots of Predok in <case>/dictionaries/, if any)
   source <S\u2026>                         add a source of the dictionary snapshots of the case (and its
@@ -497,8 +456,6 @@ var COMMAND_HELP = {
   Starts a run and prints its id. Needs the operator (see \`indexing operator\`).`,
   ingest: `usage: indexing ingest <case> <run id> <reading.json> [--json]
   Validates and writes the reading of one scan; prints what was written (JSON).`,
-  sample: `usage: indexing sample <case> <run id> [--json]
-  Builds, once per run, the sample of its surname places.`,
   hints: `usage: indexing hints <case> [--kind given|patronymic|surname] [--json]
   Prints the dictionary and the names already read in the case (with --json: {"hints": text}).`,
   source: `usage: indexing source <case> <S\u2026> [--json]
@@ -520,7 +477,7 @@ var COMMAND_HELP = {
   The same case (repository and call number) again gives the same ids with added: false; with
   another title, type or period it is refused.`,
   "run-report": `usage: indexing run-report <case> <run id> [--json]
-  Prints what the bank says about the run: counts, sample, error rate (YAML; with --json, JSON).`,
+  Prints what the bank says about the run: counts, error rate (YAML; with --json, JSON).`,
   households: `usage: indexing households <case> [--json]
   Gives a household to the persons of an old bank that has none.`,
   compact: `usage: indexing compact <case> <run id> <file> [--json]
@@ -536,12 +493,6 @@ function readJson(path) {
 function requireArg(value, name) {
   if (value === void 0) throw new Error(`missing ${name}`);
   return value;
-}
-function runIdOf(value) {
-  const id = Number(requireArg(value, "run id"));
-  if (!Number.isInteger(id) || id < 1)
-    throw new Error(`run id must be a whole number: ${String(value)}`);
-  return id;
 }
 function main(argv, io) {
   const { positionals, values } = parseArgs({
@@ -618,11 +569,9 @@ function main(argv, io) {
   const here = workspace();
   const location = localCase(caseDir, here, io.cwd);
   const db = openCaseDb(location.bank);
-  const seed = location.key;
   const base = () => loadBase(caseSnapshotStore(location.dir));
   switch (command) {
     case "init":
-      db.prepare("insert or ignore into meta (key, value) values ('sample_seed', ?)").run(seed);
       print(`case database ready: ${location.bank}
 `, { bank: location.bank });
       return 0;
@@ -630,7 +579,7 @@ function main(argv, io) {
       const scans = completeScans(
         readJson(requireArg(arg, "scans.json")),
         caseRaw(location.dir, location.raw),
-        (bytes) => createHash2("md5").update(bytes).digest("hex")
+        (bytes) => createHash("md5").update(bytes).digest("hex")
       );
       const added = addScans(db, scans);
       print(`added ${String(added)} scans
@@ -665,17 +614,6 @@ function main(argv, io) {
       io.stdout(`${JSON.stringify(result)}
 `);
       warn(result.warnings);
-      return 0;
-    }
-    case "sample": {
-      const stored = selectRows(
-        db,
-        external_exports.object({ value: external_exports.string() }),
-        "select value from meta where key = 'sample_seed'"
-      )[0];
-      const ids = buildSample(db, stored?.value ?? seed, runIdOf(arg));
-      print(`sample: ${String(ids.length)} places
-`, { places: ids.length });
       return 0;
     }
     case "compact": {

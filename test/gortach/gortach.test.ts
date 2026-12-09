@@ -23,7 +23,7 @@ function dbPath(name = CASE): string {
   return join(root, name, "bank.sqlite");
 }
 
-function build(name: string, withSample: boolean): void {
+function build(name: string): void {
   mkdirSync(join(root, name), { recursive: true });
   const db = openCaseDb(dbPath(name));
   db.exec(
@@ -53,28 +53,12 @@ function build(name: string, withSample: boolean): void {
       { element: "place", place: "v", read: "Селець", box: box(5) },
     ],
   });
-  if (withSample) {
-    // The three places of the surname «Петренко»: the head's comes last because the tests change
-    // it through a doubt, and the tests name the places by rank.
-    const insert = db.prepare(
-      "insert into sample (run_id, name_mention_id, rank) values (?, ?, ?)",
-    );
-    const [head, spouse, child] = db
-      .prepare(
-        "select id from name_mention where kind = 'surname' and text = 'Петренко' order by id",
-      )
-      .all()
-      .map((row) => Number(row.id));
-    [spouse, child, head].forEach((mention, i) => {
-      if (mention !== undefined) insert.run(run, mention, i + 1);
-    });
-  }
   db.close();
 }
 
 const RUNS_CASE = "case-runs";
 
-/** A case with two runs on one scan: 3 + 3 doubts, a sample of 3 places and one of 2 places. */
+/** A case with two runs on one scan: 3 + 3 doubts; two persons of the first run checked, one corrected. */
 function buildRuns(name: string): void {
   mkdirSync(join(root, name), { recursive: true });
   const db = openCaseDb(dbPath(name));
@@ -82,12 +66,11 @@ function buildRuns(name: string): void {
     "insert into scan (name, url, width, height) values ('n_1', 'https://example.org/n_1', 2000, 2000)",
   );
   const readings = [
-    { startedAt: "2026-10-22T10:00:00Z", model: "model-one", prefix: "Перший", sampleSize: 3 },
+    { startedAt: "2026-10-22T10:00:00Z", model: "model-one", prefix: "Перший" },
     {
       startedAt: "2026-10-23T10:00:00Z",
       model: "model-two",
       prefix: "Другий",
-      sampleSize: 2,
       note: "second parish",
     },
   ];
@@ -116,33 +99,29 @@ function buildRuns(name: string): void {
         { element: "surname", person: "c", read: `${reading.prefix}3`, box: box(50) },
       ],
     });
-    const insert = db.prepare(
-      "insert into sample (run_id, name_mention_id, rank) values (?, ?, ?)",
-    );
-    db.prepare("select id from name_mention where kind = 'surname' and run_id = ? order by id")
-      .all(run)
-      .slice(0, reading.sampleSize)
-      .forEach((row, i) => insert.run(run, Number(row.id), i + 1));
   }
-  // One place of the first run has been reviewed.
-  db.exec(
-    "update sample set status = 'confirmed', read_text = 'Перший1' where run_id = 1 and rank = 1",
-  );
+  // Two persons of the first run have been checked, one of them corrected: 1 of 2.
+  db.exec(`
+    insert into verification (kind, entity_id, checked_at)
+      select 'person', id, '2026-12-01T00:00:00Z' from person where run_id = 1 and given in ('Тарас', 'Марія');
+    insert into correction (kind, entity_id, corrected_at)
+      select 'person', id, '2026-12-01T00:00:00Z' from person where run_id = 1 and given = 'Тарас';
+  `);
   db.close();
 }
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "gortach-"));
-  build(CASE, true);
+  build(CASE);
   buildRuns(RUNS_CASE);
-  build("case-b", false);
-  build("case-c", false);
+  build("case-b");
+  build("case-c");
   mkdirSync(join(root, "case-c", "raw", "keep-folder"), { recursive: true });
   for (const name of ["n_1.jpg", "n_2.jpg", "n_3.jpg"]) {
     writeFileSync(join(root, "case-c", "raw", name), "fake-jpeg");
   }
   // case-d keeps its scans in a folder of the person, named as FamilySearch names them.
-  build("case-d", false);
+  build("case-d");
   const person = mkdtempSync(join(tmpdir(), "gortach-person-"));
   writeFileSync(join(person, "004567890_n_1.jpg"), "person-jpeg");
   writeFileSync(join(root, "case-d", "scans.yaml"), `folder: ${person}\nname: '^\\d+_(.+)$'\n`);
@@ -316,11 +295,11 @@ const segmentOf = (given: string): number =>
 const marks = (name = CASE): Record<string, unknown>[] =>
   rows("select kind, entity_id, checked_at from verification order by entity_id", name);
 
-describe("the lists of doubts and of the sample", () => {
+describe("the list of doubts", () => {
   it("lists the doubts with progress and percent, without scan images or fix forms", async () => {
     const html = await (await get(`/c/${CASE}/doubts`)).text();
     expect(html).toContain("Сумніви 0 / 4");
-    expect(html).toContain("Вибірка 0 / 3");
+    expect(html).not.toContain("Вибірка");
     expect(html).toContain("0 %");
     expect(html.match(/<tr id="i/g)).toHaveLength(4);
     expect(html).not.toContain("<img");
@@ -359,17 +338,11 @@ describe("the lists of doubts and of the sample", () => {
     expect(none.match(/<tr id="i/g)).toBeNull();
   });
 
-  it("tells that the sample is built after the run", async () => {
-    const html = await (await get("/c/case-b/sample")).text();
-    expect(html).toContain("Вибірку будують після завершення прогону");
+  it("tells how the error rate is counted while nobody is checked, and has no sample", async () => {
+    const html = await (await get("/c/case-b/doubts")).text();
+    expect(html).toContain("поки нікого не перевірено");
     expect(html).not.toContain("Записати");
-  });
-
-  it("shows the sample with a record button", async () => {
-    const html = await (await get(`/c/${CASE}/sample`)).text();
-    expect(html).toContain("Записати");
-    expect(html).toContain("відсоток ще не записано");
-    expect(html.match(/<tr id="i/g)).toHaveLength(3);
+    expect((await get(`/c/${CASE}/sample`)).status).toBe(404);
   });
 
   it("answers «not found» for the old card addresses", async () => {
@@ -397,19 +370,16 @@ describe("the blocks of a scan", () => {
     expect(html).not.toContain("не знаю");
   });
 
-  it("marks persons with an open doubt or sample place and leaves the others plain", async () => {
+  it("marks persons with an open doubt and leaves the others plain", async () => {
     const html = await (await get(SCAN)).text();
     expect(html).toMatch(
       new RegExp(`class="g-p v-0 has-doubt[^"]*" id="p${String(personId("Тарас"))}"`, "u"),
     );
     expect(html).toMatch(
-      new RegExp(
-        `class="g-p v-0 has-doubt has-sample" id="p${String(personId("Соломонія"))}"`,
-        "u",
-      ),
+      new RegExp(`class="g-p v-0 has-doubt" id="p${String(personId("Соломонія"))}"`, "u"),
     );
     expect(html).toContain('<span class="g-tag doubt">сумнів</span>');
-    expect(html).toContain('<span class="g-tag sample">вибірка</span>');
+    expect(html).not.toContain("вибірка");
   });
 });
 
@@ -481,19 +451,18 @@ describe("actions in a block", () => {
     expect(marks().some((m) => m.entity_id === Number(id))).toBe(false);
   });
 
-  /** The states of the doubts and sample places of a person. */
+  /** The states of the doubts of a person. */
   const itemStates = (id: number): { kind: string; status: string }[] =>
-    rows(
-      `select 'doubt' as kind, status from doubt where person_id = ${String(id)}
-       union all select 'sample', s.status from sample s
-         join name_mention m on m.id = s.name_mention_id where m.person_id = ${String(id)}`,
-    ).map((row) => ({ kind: String(row.kind), status: String(row.status) }));
+    rows(`select 'doubt' as kind, status from doubt where person_id = ${String(id)}`).map(
+      (row) => ({ kind: String(row.kind), status: String(row.status) }),
+    );
+  const corrected = (): unknown[] =>
+    rows("select entity_id from correction order by entity_id").map((row) => row.entity_id);
 
   it("saves a name as it is: the name stays, the person is checked like by the check box", async () => {
     const id = personId("Петро");
     const person = rows(`select given, patronymic, surname from person where id = ${String(id)}`);
-    const read = rows("select id, read_text from sample order by id");
-    expect(itemStates(id).some((item) => item.status === "open")).toBe(true);
+    expect(marks().some((m) => m.entity_id === id)).toBe(false);
     const response = await act(`persons/${String(id)}/name`, {
       blk: String(segmentOf("Петро")),
       given: "Петро",
@@ -508,33 +477,32 @@ describe("actions in a block", () => {
     expect(marks()).toContainEqual({ kind: "person", entity_id: id, checked_at: NOW });
     expect(itemStates(id).filter((item) => item.status === "open")).toEqual([]);
     expect(itemStates(id).some((item) => item.status === "confirmed")).toBe(true);
-    // A sample place confirmed keeps the surname as read: only its state changed.
-    expect(rows("select id from sample order by id")).toEqual(read.map((r) => ({ id: r.id })));
+    // Saved as it is: checked, but not corrected.
+    expect(corrected()).not.toContain(id);
   });
 
   it("a fix closes the other open items of the person as right", async () => {
     const id = personId("Соломонія");
-    expect(itemStates(id).filter((item) => item.status === "open").length).toBeGreaterThan(1);
+    // Her doubt is about the given name; the fix is of the surname.
+    expect(itemStates(id)).toEqual([{ kind: "doubt", status: "open" }]);
     const response = await act(`persons/${String(id)}/name`, {
       blk: String(segmentOf("Соломонія")),
-      given: "Соломонїя",
+      surname: "Петренкова",
     });
     expect(response.status).toBe(200);
-    expect(itemStates(id).filter((item) => item.status === "open")).toEqual([]);
+    expect(itemStates(id)).toEqual([{ kind: "doubt", status: "confirmed" }]);
+    expect(corrected()).toContain(id);
     expect(marks()).toContainEqual({ kind: "person", entity_id: id, checked_at: NOW });
   });
 
-  it("fixes the surname of a sample place and colours it red", async () => {
-    const id = personId("Петро");
-    await act(`persons/${String(id)}/name`, {
-      blk: String(segmentOf("Петро")),
-      surname: "Тимощукъ",
-    });
-    const list = await (await get(`/c/${CASE}/sample`)).text();
-    expect(rows("select status, read_text from sample where rank = 2")).toEqual([
-      { status: "fixed", read_text: "Петренко" },
+  it("counts the error rate from the checked persons at once, with no button", async () => {
+    // Тарас and Соломонія were corrected, Петро saved as he is: 2 of 3.
+    expect(rows("select wer, sample_errors, sample_size from run")).toEqual([
+      { wer: 66.7, sample_errors: 2, sample_size: 3 },
     ]);
-    expect(rowOf(list, 2)).toContain("tone-error");
+    const html = await (await get(`/c/${CASE}/doubts`)).text();
+    expect(html).toContain("Помилки прогону: 66.7 % — виправлено 2 з 3 перевірених людей.");
+    expect(html).not.toContain("Записати");
   });
 
   it("sets and takes away the mark by hand, closing and opening her items, not changing her", async () => {
@@ -589,23 +557,13 @@ describe("actions in a block", () => {
     expect(marks()).toEqual(before.marks);
   });
 
-  it("records the error rate: open places turn green and the metafile is written", async () => {
-    expect((await post(`/c/${CASE}/sample/rate`)).status).toBe(303);
-    expect(rows("select distinct status from sample order by status")).toEqual([
-      { status: "confirmed" },
-      { status: "fixed" },
-    ]);
-    const html = await (await get(`/c/${CASE}/sample`)).text();
-    expect(rowOf(html, 1)).toContain("tone-ok");
-    expect(rowOf(html, 2)).toContain("tone-error");
-    // The head's surname was fixed in his block: the doubt and his sample place both are «fixed».
-    expect(rowOf(html, 3)).toContain("tone-error");
+  it("drops a person whose check was taken away from the error rate, and has no record button", async () => {
+    // Петро lost his check above: 2 corrected of 2 checked.
     expect(rows("select wer, sample_errors, sample_size from run")).toEqual([
-      { wer: 66.7, sample_errors: 2, sample_size: 3 },
+      { wer: 100, sample_errors: 2, sample_size: 2 },
     ]);
-    expect(html).toContain("записано: 66.7 % (2 з 3)");
-    expect(html).toContain("3 / 3");
-    expect(html).toContain("100 %");
+    expect((await post(`/c/${CASE}/sample/rate`)).status).toBe(404);
+    expect((await post(`/c/${CASE}/doubts/rate`)).status).toBe(404);
   });
 
   it("answers «not found» for what is not on this scan or not there at all", async () => {
@@ -629,60 +587,39 @@ describe("actions in a block", () => {
 
 describe("several runs in one case", () => {
   it("shows no run picker and no run in the links when the case has one run", async () => {
-    for (const path of [`/c/${CASE}/doubts`, `/c/${CASE}/sample`]) {
-      const html = await (await get(path)).text();
-      expect(html).not.toContain('class="g-runs"');
-      expect(html).not.toContain("run=");
-      expect(html).not.toContain('name="run"');
-    }
+    const html = await (await get(`/c/${CASE}/doubts`)).text();
+    expect(html).not.toContain('class="g-runs"');
+    expect(html).not.toContain("run=");
+    expect(html).not.toContain('name="run"');
   });
 
   it("offers every run and shows the latest one by default", async () => {
-    const html = await (await get(`/c/${RUNS_CASE}/sample`)).text();
+    const html = await (await get(`/c/${RUNS_CASE}/doubts`)).text();
     expect(html).toContain('class="g-runs"');
-    expect(html).toContain(`/c/${RUNS_CASE}/sample?run=1`);
-    expect(html).toContain(`/c/${RUNS_CASE}/sample?run=2`);
-    expect(html).toMatch(/aria-current="page"[^>]*>Прогін 2 · model-two · second parish/);
-    expect(html).toContain("Вибірка 0 / 2");
-    expect(html).toContain("Сумніви 0 / 3");
+    expect(html).toContain(`/c/${RUNS_CASE}/doubts?run=1`);
     expect(html).toContain(`/c/${RUNS_CASE}/doubts?run=2`);
+    expect(html).toMatch(/aria-current="page"[^>]*>Прогін 2 · model-two · second parish/);
+    expect(html).toContain("Сумніви 0 / 3");
+    expect(html).toContain("поки нікого не перевірено");
   });
 
   it("shows the progress of the run that was asked for", async () => {
-    const html = await (await get(`/c/${RUNS_CASE}/sample?run=1`)).text();
+    const html = await (await get(`/c/${RUNS_CASE}/doubts?run=1`)).text();
     expect(html).toMatch(/aria-current="page"[^>]*>Прогін 1 · model-one/);
-    expect(html).toContain("Вибірка 1 / 3");
+    expect(html).toContain("Помилки прогону: 50 % — виправлено 1 з 2 перевірених людей.");
     expect(html).toContain("Перший");
     expect(html).not.toContain("Другий");
-    expect(html).toContain(`/c/${RUNS_CASE}/doubts?run=1`);
-  });
-
-  it("numbers the places of every sample from 1", async () => {
-    const html = await (await get(`/c/${RUNS_CASE}/sample?run=2`)).text();
-    const ranks = [...html.matchAll(/<tr id="i\d+"[^>]*><td class="n">(\d+)<\/td>/gu)].map(
-      (m) => m[1],
-    );
-    expect(ranks).toEqual(["1", "2"]);
+    expect(html).toContain(`<input type="hidden" name="run" value="1">`);
   });
 
   it("answers «not found» for a run that does not exist", async () => {
-    expect((await get(`/c/${RUNS_CASE}/sample?run=9`)).status).toBe(404);
+    expect((await get(`/c/${RUNS_CASE}/doubts?run=9`)).status).toBe(404);
     expect((await get(`/c/${RUNS_CASE}/doubts?run=abc`)).status).toBe(404);
     expect((await post(`/c/${RUNS_CASE}/sample/rate`, { run: "9" })).status).toBe(404);
   });
 
   it("does not act on an item of another run and leaves the database as it was", async () => {
-    const foreign = rows("select id from sample where run_id = 1 order by rank", RUNS_CASE);
-    const id = Number(foreign[0]?.id);
-    const before = rows("select * from sample order by id", RUNS_CASE);
     const blk = "rest";
-    const response = await act(
-      `items/sample/${String(id)}/status`,
-      { blk, run: "2", status: "unknown" },
-      true,
-      RUNS_CASE,
-    );
-    expect(response.status).toBe(404);
     const doubt = Number(rows("select id from doubt where run_id = 1", RUNS_CASE)[0]?.id);
     expect(
       (
@@ -694,7 +631,6 @@ describe("several runs in one case", () => {
         )
       ).status,
     ).toBe(404);
-    expect(rows("select * from sample order by id", RUNS_CASE)).toEqual(before);
     expect(rows("select status from doubt where run_id = 1", RUNS_CASE)).toEqual([
       { status: "open" },
       { status: "open" },
@@ -722,23 +658,25 @@ describe("several runs in one case", () => {
     ]);
   });
 
-  it("records the error rate of the chosen run only", async () => {
-    const response = await post(`/c/${RUNS_CASE}/sample/rate`, { run: "2" });
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(`/c/${RUNS_CASE}/sample?run=2`);
+  it("counts the error rate of the run of the person only", async () => {
+    const id = Number(
+      rows("select id from person where run_id = 2 and given = 'Тарас'", RUNS_CASE)[0]?.id,
+    );
+    const segment = Number(
+      rows(`select segment_id from person where id = ${String(id)}`, RUNS_CASE)[0]?.segment_id,
+    );
+    const response = await act(
+      `persons/${String(id)}/check`,
+      { blk: String(segment), run: "2", on: "1" },
+      true,
+      RUNS_CASE,
+    );
+    expect(response.status).toBe(200);
     expect(
-      rows(
-        "select run_id, status, count(*) as n from sample group by run_id, status order by run_id, status",
-        RUNS_CASE,
-      ),
+      rows("select id, wer, sample_errors, sample_size from run order by id", RUNS_CASE),
     ).toEqual([
-      { run_id: 1, status: "confirmed", n: 1 },
-      { run_id: 1, status: "open", n: 2 },
-      { run_id: 2, status: "confirmed", n: 2 },
-    ]);
-    expect(rows("select id, wer, sample_size from run order by id", RUNS_CASE)).toEqual([
-      { id: 1, wer: null, sample_size: null },
-      { id: 2, wer: 0, sample_size: 2 },
+      { id: 1, wer: null, sample_errors: null, sample_size: null },
+      { id: 2, wer: 0, sample_errors: 0, sample_size: 1 },
     ]);
   });
 });

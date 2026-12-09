@@ -49,14 +49,18 @@ const runRow = z.object({
 });
 const countRow = z.object({ n: z.number() });
 
-/** The result of checking the sample of a run: wrong places among all, and their share in %. */
+/**
+ * How well a run read, by the review: of the persons of the run a human checked (`size`), those a
+ * human corrected (`errors`), and their share in %. Kept in `run.sample_size`, `sample_errors` and
+ * `wer` (names of the time of the fixed sample, which Predok reads).
+ */
 export interface RunErrorRate {
   readonly size: number;
   readonly errors: number;
   readonly percent: number;
 }
 
-/** What the bank says about a run: who read, how much, and how well (once the sample is checked). */
+/** What the bank says about a run: who read, how much, and how well (once a person of it is checked). */
 export interface RunSummary {
   readonly model: string;
   readonly session: string | null;
@@ -69,7 +73,7 @@ export interface RunSummary {
   /** Scans the run wrote anything on. */
   readonly scansProcessed: number;
   readonly doubts: number;
-  /** Null until the sample of the run is checked. */
+  /** Null until a person of the run is checked. */
   readonly errorRate: RunErrorRate | null;
 }
 
@@ -113,18 +117,25 @@ export function runSummary(db: DatabaseSync, runId: number): RunSummary {
   };
 }
 
-/** Writes the error rate of run `runId` into the bank; the rest of the run does not change. */
-export function writeRunErrorRate(db: DatabaseSync, runId: number, rate: RunErrorRate): void {
+/**
+ * Writes the error rate of run `runId` into the bank, or clears it for null; the rest of the run
+ * does not change.
+ */
+export function writeRunErrorRate(
+  db: DatabaseSync,
+  runId: number,
+  rate: RunErrorRate | null,
+): void {
   loadRun(db, runId);
   db.prepare("update run set wer = ?, sample_errors = ?, sample_size = ? where id = ?").run(
-    rate.percent,
-    rate.errors,
-    rate.size,
+    rate?.percent ?? null,
+    rate?.errors ?? null,
+    rate?.size ?? null,
     runId,
   );
 }
 
-/** The error rate recorded for run `runId`, or null when its sample is not checked yet. */
+/** The error rate recorded for run `runId`, or null when none of its persons is checked yet. */
 export function readRunErrorRate(db: DatabaseSync, runId: number): RunErrorRate | null {
   return errorRateOf(loadRun(db, runId));
 }

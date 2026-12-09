@@ -74,19 +74,15 @@ function runSummary(db, runId) {
 function writeRunErrorRate(db, runId, rate) {
   loadRun(db, runId);
   db.prepare("update run set wer = ?, sample_errors = ?, sample_size = ? where id = ?").run(
-    rate.percent,
-    rate.errors,
-    rate.size,
+    rate?.percent ?? null,
+    rate?.errors ?? null,
+    rate?.size ?? null,
     runId
   );
-}
-function readRunErrorRate(db, runId) {
-  return errorRateOf(loadRun(db, runId));
 }
 
 export {
   startRun,
   runSummary,
-  writeRunErrorRate,
-  readRunErrorRate
+  writeRunErrorRate
 };

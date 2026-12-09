@@ -7,7 +7,7 @@ export const DEFAULT_PORT = 8090;
 export const GORTACH_HELP = `usage: gortach [--root DIR] [--workspace DIR] [--port N] [--ssh USER@HOST]
   A local web application to look through the banks of the cases: scans with their markup,
   people, events (households and records), ties, places, search over all cases, and the review
-  of doubts and of the sample. It listens on 127.0.0.1 only and has no sign-in; from another
+  of doubts with the error rate of a run. It listens on 127.0.0.1 only and has no sign-in; from another
   machine reach it through an SSH tunnel (the command is printed on start).
   --root DIR        a folder whose sub-folders are cases (bank.sqlite and raw/ in each)
   --workspace DIR   the workspace (imennyk.yaml) when there is no --root; default: the one the

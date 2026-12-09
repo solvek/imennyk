@@ -205,7 +205,7 @@ describe("migration of a v18 bank", () => {
     run(db, "insert into ddb_map values ('person', 2, 9002)");
     run(db, "insert into sample (id, run_id, name_mention_id, rank) values (1, 1, 1, 1)");
 
-    migrate(db);
+    migrate(db, migrationsUpTo(20));
     const rows = <T extends z.ZodType>(schema: T, sql: string): z.infer<T>[] =>
       selectRows(db, schema, sql);
     expect(

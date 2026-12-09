@@ -1,6 +1,6 @@
 // Merges one bank into another: one archival case is one bank, so parishes read into
 // separate banks are put together afterwards. Ids of the source are shifted past those of the
-// target; every reference (foreign keys, `ddb_map`, `verification`, sample ranks) shifts with them.
+// target; every reference (foreign keys, `ddb_map`, `verification`, `correction`) shifts with them.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { inTransaction, selectRows } from "./db.ts";
@@ -25,11 +25,11 @@ const MAP_KIND_TABLE: Readonly<Record<string, string>> = {
   segment: "segment",
 };
 
-/** `verification.kind` → the table whose ids it holds. */
+/** `verification.kind` and `correction.kind` → the table whose ids they hold. */
 const VERIFICATION_KIND_TABLE: Readonly<Record<string, string>> = { person: "person" };
 
 /** Tables that point at entities by a kind and a local id instead of a foreign key. */
-const BY_KIND = new Set(["ddb_map", "verification"]);
+const BY_KIND = new Set(["ddb_map", "verification", "correction"]);
 
 const nameRow = z.object({ name: z.string() });
 const columnRow = z.object({ name: z.string(), pk: z.number() });
@@ -125,10 +125,6 @@ function mergeAttached(db: DatabaseSync): MergeResult {
       const parent = parents.get(column);
       const shift = parent === undefined ? undefined : offset.get(parent);
       if (shift !== undefined) return `${quoted} + ${String(shift)}`;
-      if (table === "sample" && column === "rank") {
-        const base = scalar(db, "select coalesce(max(rank), 0) as n from main.sample");
-        return `${quoted} + ${String(base)}`;
-      }
       return quoted;
     });
     const verb = table === "dict_entry" ? "insert or ignore" : "insert";
@@ -162,6 +158,16 @@ function mergeAttached(db: DatabaseSync): MergeResult {
     ).run(offset.get(table) ?? 0, kind);
   }
   added.verification = scalar(db, "select count(*) as n from main.verification") - marksBefore;
+
+  // correction: the marks of «corrected by a human» shift the same way.
+  const fixesBefore = scalar(db, "select count(*) as n from main.correction");
+  for (const [kind, table] of Object.entries(VERIFICATION_KIND_TABLE)) {
+    db.prepare(
+      `insert into main.correction (kind, entity_id, corrected_at)
+       select kind, entity_id + ?, corrected_at from src.correction where kind = ?`,
+    ).run(offset.get(table) ?? 0, kind);
+  }
+  added.correction = scalar(db, "select count(*) as n from main.correction") - fixesBefore;
 
   const broken = db.prepare("pragma foreign_key_check").all();
   if (broken.length > 0) throw new Error(`merge left ${String(broken.length)} broken references`);

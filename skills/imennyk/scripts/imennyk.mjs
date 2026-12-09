@@ -1388,11 +1388,14 @@ function snapshot(bankPath, scratchDir) {
   const copy = new DatabaseSync(file);
   try {
     copy.exec("pragma journal_mode = delete");
-    const marks = copy.prepare("select 1 from sqlite_master where type = 'table' and name = 'verification'").get();
-    if (marks !== void 0) {
-      copy.exec("delete from verification");
-      copy.exec("vacuum");
+    let cleared = false;
+    for (const table of ["verification", "correction"]) {
+      const marks = copy.prepare("select 1 from sqlite_master where type = 'table' and name = ?").get(table);
+      if (marks === void 0) continue;
+      copy.exec(`delete from ${table}`);
+      cleared = true;
     }
+    if (cleared) copy.exec("vacuum");
   } finally {
     copy.close();
   }

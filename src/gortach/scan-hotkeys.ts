@@ -22,6 +22,8 @@ export type HotkeyAction =
   | "next-scan"
   | "prev-block"
   | "next-block"
+  | "prev-doubt"
+  | "next-doubt"
   | "check"
   | "edit"
   | "help";
@@ -45,6 +47,8 @@ export function hotkeyAction(e: KeyPress): HotkeyAction | null {
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl) {
     if (e.code === "Slash" && !e.shiftKey) return "invert";
+    if (e.code === "ArrowLeft" && !e.shiftKey) return "prev-doubt";
+    if (e.code === "ArrowRight" && !e.shiftKey) return "next-doubt";
     if (e.code === "KeyK") return e.shiftKey ? "more-contrast" : "brighter";
     if (e.code === "KeyJ") return e.shiftKey ? "less-contrast" : "darker";
     return null;
@@ -214,8 +218,10 @@ export const HOTKEYS: readonly { readonly keys: string; readonly what: string }[
   { keys: "Shift + D", what: "завантажити зображення" },
   { keys: "←", what: "попередній скан" },
   { keys: "→", what: "наступний скан" },
-  { keys: "↑", what: "попередній блок" },
-  { keys: "↓", what: "наступний блок" },
+  { keys: "↑", what: "попередній блок (з першого — останній блок попереднього скана)" },
+  { keys: "↓", what: "наступний блок (з останнього — перший блок наступного скана)" },
+  { keys: "Ctrl + ←", what: "попередній блок із відкритим сумнівом, хоч на іншому скані" },
+  { keys: "Ctrl + →", what: "наступний блок із відкритим сумнівом, хоч на іншому скані" },
   { keys: "Space", what: "перевірено людиною: усі люди блоку (або зняти з усіх)" },
   {
     keys: "Enter",
