@@ -124,8 +124,8 @@ describe("the request of a scan", () => {
 
   it("puts the preface, the recipe, the rules of the case and the dictionaries into the instructions", () => {
     expect(system.startsWith(CONFESSION_BATCH_PREFACE)).toBe(true);
-    expect(system).toContain("# Рецепт форми\n\n# Сповідні відомості\nрецепт");
-    expect(system).toContain("# Правила цієї справи\n\nправила справи");
+    expect(system).toContain("# Form recipe\n\n# Сповідні відомості\nрецепт");
+    expect(system).toContain("# Rules of this case\n\nправила справи");
     expect(system).toContain("Сидоренко, Мельникъ");
     expect(system).toContain("# Імена\n\nИванъ|m|120");
   });
@@ -174,9 +174,9 @@ describe("the request of a scan", () => {
     const texts = blocks.flatMap((b) => (b.type === "text" ? [b.text] : []));
     expect(texts[0]).toContain("cols L 1150 2050; cols R 3700 4650");
     expect(texts[0]).toContain("year 1912");
-    expect(texts.some((t) => t.startsWith("Вирізка L-1:") && t.includes("#11 y 1000–1090"))).toBe(
+    expect(texts.some((t) => t.startsWith("Crop L-1:") && t.includes("#11 y 1000–1090"))).toBe(
       true,
     );
-    expect(texts.at(-1)).toBe("Поверни файл компактної нотації скана «100» і нічого більше.");
+    expect(texts.at(-1)).toBe("Return the compact notation file of scan «100» and nothing else.");
   });
 });

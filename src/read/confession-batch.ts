@@ -7,6 +7,7 @@
 import type { BatchCreateParams } from "@anthropic-ai/sdk/resources/messages/batches";
 import type { ContentBlockParam } from "@anthropic-ai/sdk/resources/messages/messages";
 import type { MarkupLine } from "../indexing/reading-segments.ts";
+import { ANSWER_LANGUAGE } from "./language.ts";
 
 /** Effort levels of the Messages API. */
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
@@ -286,26 +287,28 @@ export function customIdOf(scan: string): string {
 }
 
 /** What the reader is told before the recipe: how this request differs from a session with tools. */
-export const CONFESSION_BATCH_PREFACE = `Ти читаєш один скан сповідної відомості (розворот книги) і повертаєш лише файл компактної нотації цього скана: без пояснень, без markdown і без огорож \`\`\`.
+export const CONFESSION_BATCH_PREFACE = `You read one scan of a confession register (a spread of the book) and return only the compact notation file of this scan: no explanations, no markdown, no \`\`\` fences.
 
-Інструментів у тебе немає: усе потрібне — у цьому запиті. Команди з рецепта нижче (crops.mjs, surn.mjs, indexing.mjs, markup.mjs) не для тебе: замість смуг і вирізок — зображення запиту, замість словників парафії — списки в кінці.
+${ANSWER_LANGUAGE}
 
-Зображення запиту:
-- Смуги L1–L3 і R1–R3 — уся сторінка зверху вниз, зменшено. Червона лінійка на лівому полі — y у пікселях цілого скана (риска кожні 50, число кожні 100). Зі смуг бери будову таблиці: розділи, заголовки сіл, номери дворів, лічильники чоловіків і жінок, вік, позначки.
-- Вирізки колонки імен L-1, L-2 … і R-1 … — збільшено, з тією самою лінійкою. Синє число на правому полі — id рядка розмітки моделі на цій висоті (рядки перелічено й у тексті перед вирізкою). Імена, по батькові, прізвища й формули спорідненості читай із вирізок, а не зі смуг.
+You have no tools: everything you need is in this request. The commands of the recipe below (crops.mjs, surn.mjs, indexing.mjs, markup.mjs) are not for you: the images of the request replace strips and crops, the lists at the end replace the parish dictionaries.
 
-Файл:
-- Перші рядки — \`scan <ім'я скана>\` і \`year <рік>\`, як дано в запиті, далі \`cols L x0 x1\` і \`cols R x0 x1\` — точно ті числа, що дано в запиті (якщо їх не дано, визнач межі колонки імен за смугами).
-- Скан читається окремо від сусідніх. Те, що тягнеться з попереднього скана, пиши знаком \`-\`: \`place -\` і \`section -\` перед першим двором, коли на цьому скані перед ним немає заголовка села чи розділу; \`cont -\` (або \`cont - spouse\`, коли дружина голови вже записана на попередньому скані) замість \`cont <скан> <двір>\`, коли перші рядки сторінки — члени двору без голови.
-- Лічильники: першому чоловікові й першій жінці кожної сторінки став номер явно (поле serial), далі поле порожнє; в кінці кожної сторінки — \`printed <ч> <ж>\` з останніми номерами сторінки. Номер пропущено чи повторено писарем — номер тієї особи явно і нотатка.
-- \`y\` рядка особи — з лінійки, на висоті рядка. Коли на цій висоті є рядок моделі (синє число), допиши його id: \`1203#5123;H;m;…\`. Рядок моделі не на тій висоті — не пиши \`#\`.
-- Після кожної особи — рядок \`= <текст колонки імен цього рядка літера в літеру>\`: формула спорідненості, ім'я, по батькові, прізвище, скорочення й знаки повтору, як написано; без лічильників, віку й позначок. Нерозібране слово в тексті — \`…\`.
-- Заголовки сіл і розділів, підсумки, підписи, примітки на полях — \`line <y> <текст як написано>\` (\`line <y>@<x0>-<x1> …\` для тексту поза колонкою імен, \`line #<id> …\` для рядка моделі).
-- Сторінка без списку (титул, засвідчення, порожня) — лише \`scan\`, \`year\` і \`snote\` з її змістом: титул дослівно, підсумок — усі числа таблиці й підписи, порожня — «порожня».
-- Сумнів \`!\` іде лише одразу після рядка особи (і після її \`=\`) і лише про слово, що стоїть у полі цієї особи: ім'я, по батькові чи прізвище. Порожнього поля сумнів не стосується: слово, якого не розібрано зовсім, — порожнє поле, а видимі літери — у нотатці особи. Сумніву про назву села чи заголовок немає: назву пиши, як прочитав.
-- Текст \`=\` і поля особи — одне прочитання: якщо в полі є слово, у тексті на його місці те саме слово, як написано (скорочене — скороченим), а не \`…\`; \`…\` — лише там, де й поле порожнє.
-- Однакове прізвище в сусідніх дворах (батько, сини, брати) пиши однаково, якщо літери це дозволяють; інакше — сумнів із другим написанням.
-- Нічого не домислюй: чого не видно, того в файлі немає.`;
+Images of the request:
+- Strips L1–L3 and R1–R3: the whole page top to bottom, scaled down. The red ruler on the left margin is y in pixels of the whole scan (a tick every 50, a number every 100). Take the structure of the table from the strips: sections, village headings, household numbers, counters of men and women, ages, marks.
+- Crops of the name column L-1, L-2 … and R-1 …: enlarged, with the same ruler. A blue number on the right margin is the id of the model's markup line at that height (the lines are also listed in the text before the crop). Read given names, patronymics, surnames and kinship formulas from the crops, not from the strips.
+
+The file:
+- The first lines are \`scan <scan name>\` and \`year <year>\` as given in the request, then \`cols L x0 x1\` and \`cols R x0 x1\` with exactly the numbers given in the request (if none are given, find the bounds of the name column from the strips).
+- The scan is read apart from its neighbours. What carries over from the previous scan is written as \`-\`: \`place -\` and \`section -\` before the first household when this scan has no village or section heading before it; \`cont -\` (or \`cont - spouse\` when the head's wife is already written on the previous scan) instead of \`cont <scan> <household>\` when the first rows of the page are household members without the head.
+- Counters: give the first man and the first woman of every page their number explicitly (the serial field), leave the field empty after them; at the end of every page write \`printed <m> <f>\` with the last numbers of the page. A number the scribe skipped or repeated: that person's number explicitly and a note.
+- \`y\` of a person row is from the ruler, at the height of the row. When a model line (a blue number) is at that height, add its id: \`1203#5123;H;m;…\`. No model line at that height: no \`#\`.
+- After every person, a row \`= <the text of this row's name column, letter for letter>\`: kinship formula, given name, patronymic, surname, abbreviations and repeat marks as written; no counters, ages or marks. A word not made out is \`…\` in the text.
+- Village and section headings, totals, signatures, margin notes: \`line <y> <text as written>\` (\`line <y>@<x0>-<x1> …\` for text outside the name column, \`line #<id> …\` for a model line).
+- A page without a list (title, attestation, empty): only \`scan\`, \`year\` and \`snote\` with its content: a title verbatim, a summary with all numbers of the table and the signatures, an empty page «порожня».
+- A doubt \`!\` comes only right after a person row (and after its \`=\`) and only about a word in a field of that person: given name, patronymic or surname. A doubt never concerns an empty field: a word not made out at all is an empty field, and its visible letters go into the person's note. There is no doubt about a village name or a heading: write the name as you read it.
+- The \`=\` text and the person's fields are one reading: if a field has a word, the text has the same word in its place as written (abbreviated if abbreviated), not \`…\`; \`…\` only where the field is empty too.
+- Write the same surname in neighbouring households (father, sons, brothers) the same way if the letters allow it; otherwise a doubt with the second spelling.
+- Invent nothing: what is not visible is not in the file.`;
 
 export interface BatchDictionaries {
   /** Surnames known in the case and the place. */
@@ -320,15 +323,15 @@ export function batchInstructions(input: {
   readonly notes?: string;
   readonly dictionaries: BatchDictionaries;
 }): string {
-  const parts = [CONFESSION_BATCH_PREFACE, `# Рецепт форми\n\n${input.recipe.trim()}`];
+  const parts = [CONFESSION_BATCH_PREFACE, `# Form recipe\n\n${input.recipe.trim()}`];
   if (input.notes !== undefined && input.notes.trim() !== "") {
-    parts.push(`# Правила цієї справи\n\n${input.notes.trim()}`);
+    parts.push(`# Rules of this case\n\n${input.notes.trim()}`);
   }
   const { surnames, lists } = input.dictionaries;
   parts.push(
     surnames.length === 0
-      ? "# Прізвища справи\n\nСловник прізвищ ще порожній."
-      : `# Прізвища справи\n\nПрізвища, уже відомі в справі й місцевості. Написане інакше, але дуже схоже на одне з них за одну-дві літери, — найімовірніше, помилка читання: перечитай вирізку. Під словник не підганяй: у селі бувають схожі різні прізвища.\n\n${surnames.join(", ")}`,
+      ? "# Surnames of the case\n\nThe surname dictionary is still empty."
+      : `# Surnames of the case\n\nSurnames already known in the case and the area. A word read differently but very close to one of them, by a letter or two, is most likely a misreading: read the crop again. Do not force a word to fit the dictionary: a village has similar but different surnames.\n\n${surnames.join(", ")}`,
   );
   for (const list of lists) {
     if (list.lines.length === 0) continue;
@@ -367,28 +370,28 @@ export function scanContent(input: {
     })
     .filter((line) => line !== undefined);
   const head = [
-    `Скан «${input.scan}», ${String(input.width)}×${String(input.height)} пікселів.`,
+    `Scan «${input.scan}», ${String(input.width)}×${String(input.height)} pixels.`,
     input.year === undefined
-      ? "Рік документа візьми з титулу."
-      : `Рік: year ${String(input.year)}.`,
-    `Сторінки: ${input.pages.map((p) => `${p.name} x ${range(p.x0, p.x1)}`).join(", ")}.`,
+      ? "Take the year of the document from its title."
+      : `Year: year ${String(input.year)}.`,
+    `Pages: ${input.pages.map((p) => `${p.name} x ${range(p.x0, p.x1)}`).join(", ")}.`,
     cols.length === 0
-      ? "Межі колонки імен не дано: визнач їх за смугами й напиши cols для кожної сторінки."
-      : `Колонка імен (напиши ці рядки у файлі): ${cols.join("; ")}.`,
+      ? "The bounds of the name column are not given: find them from the strips and write cols for every page."
+      : `Name column (write these lines in the file): ${cols.join("; ")}.`,
     input.modelLines === 0
-      ? "Розмітки моделі в цього скана немає: #id не пиши."
-      : `Розмітка моделі: ${String(input.modelLines)} рядків; їхні id — сині числа на правому полі вирізок.`,
+      ? "This scan has no model markup: write no #id."
+      : `Model markup: ${String(input.modelLines)} lines; their ids are the blue numbers on the right margin of the crops.`,
   ].join("\n");
   const content: ContentBlockParam[] = [{ type: "text", text: head }];
   for (const { crop, bytes } of input.images) {
-    const where = `x ${range(crop.x, crop.x + crop.w)}, y ${range(crop.y, crop.y + crop.h)}, масштаб ${String(Math.round(crop.scale * 100))} %`;
+    const where = `x ${range(crop.x, crop.x + crop.w)}, y ${range(crop.y, crop.y + crop.h)}, scale ${String(Math.round(crop.scale * 100))} %`;
     const caption =
       crop.kind === "strip"
-        ? `Смуга ${crop.name}: сторінка ${crop.page}, ${where}.`
-        : `Вирізка ${crop.name}: колонка імен сторінки ${crop.page}, ${where}.${
+        ? `Strip ${crop.name}: page ${crop.page}, ${where}.`
+        : `Crop ${crop.name}: name column of page ${crop.page}, ${where}.${
             crop.lines.length === 0
               ? ""
-              : ` Рядки моделі: ${crop.lines.map((l) => `#${String(l.id)} y ${range(l.y0, l.y1)} x ${range(l.x0, l.x1)}`).join("; ")}.`
+              : ` Model lines: ${crop.lines.map((l) => `#${String(l.id)} y ${range(l.y0, l.y1)} x ${range(l.x0, l.x1)}`).join("; ")}.`
           }`;
     content.push(
       { type: "text", text: caption },
@@ -404,7 +407,7 @@ export function scanContent(input: {
   }
   content.push({
     type: "text",
-    text: `Поверни файл компактної нотації скана «${input.scan}» і нічого більше.`,
+    text: `Return the compact notation file of scan «${input.scan}» and nothing else.`,
   });
   return content;
 }

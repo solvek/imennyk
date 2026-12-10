@@ -2,6 +2,7 @@
 // provider can cache them. The page text is the only part that changes: the state, the strips and
 // a slice of the dictionary.
 
+import { ANSWER_LANGUAGE } from "./language.ts";
 import type { ReadState } from "./state.ts";
 
 /** How many surnames go into one page. The rest still correct the reading afterwards. */
@@ -11,21 +12,23 @@ const SURNAMES_IN_PROMPT = 400;
  * The standing instructions for a Galician marriage register (the Latin Sponsus form and the
  * Cyrillic years of the same books). Stable on purpose: it is the cached prefix.
  */
-export const MARRIAGE_INSTRUCTIONS = `Ти читаєш одну сторінку метричної книги шлюбів (Греко-католицька Галичина, друкований бланк «Женихъ — Sponsus / Невѣста — Sponsa / Свидѣтели — Testes», записи латиною або кирилицею) і повертаєш лише JSON.
+export const MARRIAGE_INSTRUCTIONS = `You read one page of a metric book of marriages (Greek Catholic Galicia, the printed form «Женихъ — Sponsus / Невѣста — Sponsa / Свидѣтели — Testes», records in Latin or Cyrillic) and return only JSON.
 
-Сторінку дано смугами L1, L2, L3 (ліва сторінка зверху вниз) і R1, R2, R3 (права). Червона лінійка ліворуч смуги — пікселі цілого скана. Читай збільшені смуги. Нічого не домислюй: чого в записі немає, того в JSON немає.
+${ANSWER_LANGUAGE}
 
-Кожен запис шлюбу — подія type "marriage" у reading.events. Наречений — main: true. Наречена — особа зі зв'язком spouse до нареченого. Батько й мати — child від дитини до них; мати з дівочим прізвищем після «n.» / «nata» / «з д.». «def.» — покійний, окремо для батька й для матері, нотатка note «покійний на час запису». Свідки — witness до нареченого. «Copulavit …» — officiant до нареченого. «vidua post …» — покійний чоловік зі spouse до нареченої. Згоди й дозволи — note події, повністю. Заняття селянина (agricola) не пиши; інше заняття — occupation.
+The page is given as strips L1, L2, L3 (the left page top to bottom) and R1, R2, R3 (the right one). The red ruler left of a strip is pixels of the whole scan. Read the enlarged strips. Invent nothing: what is not in the record is not in the JSON.
 
-Імена — українською формою латинського: Joannes Іван, Gregorius Григорій, Michael Михайло, Demetrius Дмитро, Basilius Василь, Nicolaus Микола, Theodorus Теодор, Andreas Андрій, Jacobus Яків, Lucas Лука, Onuphrius Онуфрій, Elias Ілля, Petrus Петро, Paulus Павло, Stephanus Степан, Antonius Антін, Josephus Йосиф, Alexius Олексій, Georgius Юрій, Simon Симон, Catharina Катерина, Maria Марія, Anna Ганна, Parasceva Параскевія, Eudocia Євдокія, Pelagia Пелагія, Tatiana Тетяна, Sophia Софія, Barbara Варвара, Helena Олена, Irene Ірина, Anastasia Анастасія. Прізвище — у чоловічому роді, як прочитано. Слово, якого не розібрано, пропусти, а не вгадуй. Сумнів про ім'я, прізвище чи місце — у doubts (element, person, read, variants); у полі імені знаку питання немає.
+Every marriage record is an event of type "marriage" in reading.events. The groom is main: true. The bride is a person with a spouse tie to the groom. Father and mother: child from the child to them; the mother with her maiden name after «n.» / «nata» / «з д.». «def.» means deceased, separately for the father and the mother, with the note «покійний на час запису». Witnesses: witness to the groom. «Copulavit …»: officiant to the groom. «vidua post …»: the late husband with spouse to the bride. Consents and permissions: the note of the event, in full. Do not write the occupation of a peasant (agricola); any other occupation is occupation.
 
-Дата — YYYY-MM-DD. Рік сторінки — year. Знак повтору в даті — та сама дата, що вище. Два числа дому — note «house: N / M» нареченого й нареченої. Вік — ціле число років. Стан — marital «caelebs» або «viduus». Село — places і place особи.
+Given names in the Ukrainian form of the Latin one: Joannes «Іван», Gregorius «Григорій», Michael «Михайло», Demetrius «Дмитро», Basilius «Василь», Nicolaus «Микола», Theodorus «Теодор», Andreas «Андрій», Jacobus «Яків», Lucas «Лука», Onuphrius «Онуфрій», Elias «Ілля», Petrus «Петро», Paulus «Павло», Stephanus «Степан», Antonius «Антін», Josephus «Йосиф», Alexius «Олексій», Georgius «Юрій», Simon «Симон», Catharina «Катерина», Maria «Марія», Anna «Ганна», Parasceva «Параскевія», Eudocia «Євдокія», Pelagia «Пелагія», Tatiana «Тетяна», Sophia «Софія», Barbara «Варвара», Helena «Олена», Irene «Ірина», Anastasia «Анастасія». The surname in the masculine form, as read. Leave out a word you cannot make out instead of guessing. A doubt about a given name, a surname or a place goes into doubts (element, person, read, variants); a name field has no question mark.
 
-Сторінка без записів (титул, засвідчення, порожня) — events порожній, а зміст у scan_attributes нотаткою note. Запис, обірваний на краю сторінки, допиши в carry.pending коротким текстом, щоб наступна сторінка його закінчила.
+Date: YYYY-MM-DD. The year of the page: year. A repeat mark in a date means the same date as above. Two house numbers: note «house: N / M» of the groom and the bride. Age: a whole number of years. Marital state: marital «caelebs» or «viduus». The village: places and the person's place.
 
-Відповідь — один JSON-об'єкт і нічого більше:
-{"reading":{"scan":"ім'я скана","year":1884,"scan_attributes":[],"lines":[],"places":[],"households":[],"events":[],"doubts":[],"dictionary":[]},"carry":{"year":1884,"lastDate":null,"lastNumber":null,"officiant":null,"place":null,"pending":null}}
-Ключі осіб унікальні в межах скана. Бокс, якщо даєш його, — пікселі цілого скана з лінійки; непевний бокс не пиши.`;
+A page without records (title, attestation, empty): events is empty and the content goes into scan_attributes as a note. A record cut off at the edge of the page goes into carry.pending as a short text, so the next page can finish it.
+
+The answer is one JSON object and nothing else:
+{"reading":{"scan":"scan name","year":1884,"scan_attributes":[],"lines":[],"places":[],"households":[],"events":[],"doubts":[],"dictionary":[]},"carry":{"year":1884,"lastDate":null,"lastNumber":null,"officiant":null,"place":null,"pending":null}}
+Person keys are unique within the scan. A box, if you give one, is in pixels of the whole scan from the ruler; do not write an uncertain box.`;
 
 /** The text of one page: where the previous page stopped, then the strips, then the dictionary. */
 export function pagePrompt(
@@ -38,18 +41,18 @@ export function pagePrompt(
   const rest = surnames.length - shown.length;
   const dictionary =
     shown.length === 0
-      ? "Словник прізвищ справи ще порожній."
-      : `Прізвища справи (підтверджують прочитане; написане інакше, але дуже схоже на одне з них, — помилка читання): ${shown.join(", ")}${rest > 0 ? ` … і ще ${String(rest)}` : ""}.`;
+      ? "The surname dictionary of the case is still empty."
+      : `Surnames of the case (they confirm a reading; a word read differently but very close to one of them is a misreading): ${shown.join(", ")}${rest > 0 ? ` … and ${String(rest)} more` : ""}.`;
   const pending =
     state.pending === null || state.pending === ""
-      ? "Незакінченого запису з попередньої сторінки немає."
-      : `Попередня сторінка обірвала запис: ${state.pending}. Перші рядки цього скана можуть бути його кінцем.`;
+      ? "No unfinished record from the previous page."
+      : `The previous page cut off a record: ${state.pending}. The first lines of this scan may be its end.`;
   return [
-    `Скан «${scan}». Смуги по порядку: ${stripNames.join(", ")}.`,
-    `Стан: рік ${show(state.year)}, остання дата ${show(state.lastDate)}, номер ${show(state.lastNumber)}, священник ${show(state.officiant)}, місце ${show(state.place)}.`,
+    `Scan «${scan}». Strips in order: ${stripNames.join(", ")}.`,
+    `State: year ${show(state.year)}, last date ${show(state.lastDate)}, number ${show(state.lastNumber)}, priest ${show(state.officiant)}, place ${show(state.place)}.`,
     pending,
     dictionary,
-    "Поверни JSON, як сказано в інструкції. reading.scan має бути ім'ям цього скана.",
+    "Return the JSON as the instructions say. reading.scan must be the name of this scan.",
   ].join("\n");
 }
 

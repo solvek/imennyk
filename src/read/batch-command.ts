@@ -254,7 +254,7 @@ async function prepare(
       dictionaries: {
         surnames,
         lists: values.names.map((file) => ({
-          title: `Написання (${file.split("/").at(-1) ?? file}): рядок — написання і що відомо про нього`,
+          title: `Spellings (${file.split("/").at(-1) ?? file}): one spelling per line with what is known about it`,
           lines: listFile(resolve(io.cwd, file)),
         })),
       },

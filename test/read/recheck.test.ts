@@ -23,6 +23,7 @@ import {
 } from "../../src/read/recheck.ts";
 import { pageBounds } from "../../src/read/confession-batch.ts";
 import { wordList } from "../../src/read/recheck-command.ts";
+import { cyrillicProse } from "../skill/language.ts";
 
 const FILE = `scan s1
 year 1912
@@ -275,9 +276,11 @@ describe("groups, tiles and requests", () => {
     const content = recheckContent({ request, file, images });
     const text = content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
     expect(text).toContain(
-      "r2 — #2 на вирізках, y 1790: голова двору, чоловік, прізвище в рядку є. Перевір: по батькові, прізвище.",
+      "r2: #2 on the crops, y 1790: head of household, man, the row has a surname. Check: patronymic, surname.",
     );
-    expect(text).toContain("кандидати справи (ім'я): Меланія (65)");
+    expect(text).toContain("candidates of the case (given name): Меланія (65)");
+    // English around the words of the case (AGENTS.md, «English for models»).
+    expect(cyrillicProse(text.replace(/^ {2}candidates of the case .*$/gmu, ""))).toEqual([]);
     // The words of the first pass are not shown: they would lead the reader back to them.
     expect(text).not.toContain("Маланія");
     expect(text).not.toContain("1770#23");

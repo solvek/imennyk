@@ -17,6 +17,7 @@ import {
   customIdOf,
 } from "./confession-batch.ts";
 import { distance } from "./dictionary.ts";
+import { ANSWER_LANGUAGE } from "./language.ts";
 
 /** A surname known fewer times than this is rare … */
 export const RARE_BELOW = 20;
@@ -738,31 +739,33 @@ export function packRequests(scan: string, groups: readonly RecheckGroup[]): Rec
 }
 
 /** What the reader of the second pass is told: the same in every request. */
-export const RECHECK_PREFACE = `Ти наново читаєш окремі рядки сповідної відомості 1912 року — ті, у яких код знайшов підозріле слово. Інструментів у тебе немає: усе потрібне — у запиті. Першого прочитання тобі не дано навмисно: читай лише з вирізок.
+export const RECHECK_PREFACE = `You read again single rows of a confession register of 1912: the rows where the code found a suspicious word. You have no tools: everything you need is in the request. The first reading is withheld on purpose: read only from the crops.
 
-Для кожної групи рядків є збільшені вирізки колонки імен (плитки зліва направо з перекриттям; червона лінійка ліворуч — y у пікселях скана; зелене #1, #2 … праворуч — висота рядків групи в порядку їхніх ключів r…), а коли перевірити треба вік — смуга всього рядка сторінки з лічильниками, віком і позначками. Рядок вище й нижче — для порівняння руки й знаків повтору «—„—».
+${ANSWER_LANGUAGE}
 
-Для кожного рядка дано: ключ, його мітку на вирізках, хто це в дворі й стать (з лічильників і будови, вони надійні), що перевірити, і кандидатів — слова, які справа вже знає, з тим, скільки разів. Кандидати можуть усі бути хибними.
+Every group of rows has enlarged crops of the name column (tiles left to right with overlap; the red ruler on the left is y in pixels of the scan; the green #1, #2 … on the right mark the heights of the group's rows in the order of their keys r…), and when an age must be checked, a strip of the whole page row with counters, age and marks. The rows above and below are there to compare the hand and the repeat marks «—„—».
 
-Як читати:
-- Перш ніж відповідати, для кожного рядка розбери в роздумах кожне слово колонки імен по літерах: яка літера за якою, де слово починається й закінчується, чи є виносні літери й титла. Прізвище цей писар часто ставить першим і раніше за початок колонки.
-- Написання — літера в літеру, дореформене (ѣ, і, ѳ, ъ); не осучаснюй («Маланія» не «Меланія», «Матѳей» не «Матвей», «-іевъ» не «-ьевъ») і не підставляй звичніше ім'я замість схожого рідкісного.
-- Кандидат — підказка, не відповідь: коли літери вирізки дозволяють кандидата, якого справа знає часто, пиши його, а побачене інакше — у сумнів; коли не дозволяють, пиши, що бачиш.
-- Поля розгорнуті: скорочене по батькові («Григор.», «Игнат.») — повною формою, коли її видно з руки; у тексті «=» — як написано, зі скороченнями й формулою спорідненості («Жена его Татіана Иванова», «дѣти ихъ: Никандръ»), без лічильників, віку й позначок.
-- Прізвище — лише коли рядок його має. Ім'я, по батькові чи прізвище, якого в рядку немає (дитина без по батькові, дружина без прізвища), — порожнє поле. Вік — лише коли просять перевірити вік (число з колонки віку, як написано), інакше поле віку порожнє.
+For every row you get: its key, its label on the crops, who it is in the household and the sex (from counters and structure; these are reliable), what to check, and candidates: words the case already knows, with how many times. All candidates may be wrong.
 
-Відповідь — лише рядки в такому форматі, без пояснень, без markdown, для кожного ключа запиту рівно один блок:
-rN;ім'я;по батькові;прізвище;вік
-= текст колонки імен цього рядка літера в літеру
-! поле;прочитане;варіанти через кому;примітка   (нуль або кілька: поле — given, patronymic або surname; лише коли вагаєшся)
+How to read:
+- Before answering, for every row work out each word of the name column letter by letter in your thinking: which letter follows which, where the word begins and ends, whether there are superscript letters and titlos. This scribe often writes the surname first and earlier than the start of the column.
+- Spelling letter for letter, pre-reform («ѣ», «і», «ѳ», «ъ»); do not modernise («Маланія» not «Меланія», «Матѳей» not «Матвей», «-іевъ» not «-ьевъ») and do not put a more familiar name in place of a similar rare one.
+- A candidate is a hint, not an answer: when the letters of the crop allow a candidate the case knows often, write it and put what you saw otherwise into a doubt; when they do not, write what you see.
+- Fields are expanded: an abbreviated patronymic («Григор.», «Игнат.») in its full form when the hand shows it; the «=» text as written, with abbreviations and the kinship formula («Жена его Татіана Иванова», «дѣти ихъ: Никандръ»), without counters, age and marks.
+- A surname only when the row has one. A given name, patronymic or surname the row does not have (a child without a patronymic, a wife without a surname) is an empty field. Age only when asked to check the age (the number from the age column, as written); otherwise the age field is empty.
 
-Порожнє поле — нічого між крапками з комою. Крапки з комою всередині слова немає.`;
+The answer is only lines in this format, no explanations, no markdown, exactly one block for every key of the request:
+rN;given;patronymic;surname;age
+= the text of this row's name column, letter for letter
+! field;read;variants separated by commas;comment   (zero or more: field is given, patronymic or surname; only when you hesitate)
+
+An empty field is nothing between the semicolons. There is no semicolon inside a word.`;
 
 /** The system text of the requests of the second pass. */
 export function recheckInstructions(notes?: string): string {
   return notes === undefined || notes.trim() === ""
     ? RECHECK_PREFACE
-    : `${RECHECK_PREFACE}\n\n# Правила цієї справи\n\n${notes.trim()}`;
+    : `${RECHECK_PREFACE}\n\n# Rules of this case\n\n${notes.trim()}`;
 }
 
 /** The words of the case only: what the first pass read is not shown, so it does not lead. */
@@ -773,27 +776,30 @@ function candidateText(list: readonly Candidate[]): string | undefined {
 }
 
 const ROLE_TITLE: Readonly<Record<string, string>> = {
-  H: "голова двору",
-  W: "дружина",
-  S: "дитина",
-  D: "дитина",
-  C: "дитина",
-  s: "дитина",
-  d: "дитина",
-  c: "дитина",
-  P: "батько чи мати голови",
-  K: "родич голови",
-  N: "член двору",
+  H: "head of household",
+  W: "wife",
+  S: "child",
+  D: "child",
+  C: "child",
+  s: "child",
+  d: "child",
+  c: "child",
+  P: "parent of the head",
+  K: "relative of the head",
+  N: "household member",
 };
 
+/** The fields as the reader of the second pass is told them. */
+const PROMPT_FIELD = { surname: "surname", given: "given name", patronymic: "patronymic" } as const;
+
 const CHECK_TITLE: Readonly<Record<RecheckReason["kind"], string>> = {
-  surname: "прізвище",
-  given: "ім'я",
-  patronymic: "по батькові",
-  doubt: "сумнівне слово",
-  "household-surname": "прізвище",
-  "neighbour-surname": "прізвище",
-  age: "вік",
+  surname: "surname",
+  given: "given name",
+  patronymic: "patronymic",
+  doubt: "doubtful word",
+  "household-surname": "surname",
+  "neighbour-surname": "surname",
+  age: "age",
 };
 
 /**
@@ -810,28 +816,28 @@ export function recheckContent(input: {
   const content: ContentBlockParam[] = [
     {
       type: "text",
-      text: `Скан «${request.scan}». Рядків для перечитування: ${String(request.groups.reduce((n, g) => n + g.rows.length, 0))}.`,
+      text: `Scan «${request.scan}». Rows to read again: ${String(request.groups.reduce((n, g) => n + g.rows.length, 0))}.`,
     },
   ];
   request.groups.forEach((group, g) => {
-    const lines: string[] = [`Група ${String(g + 1)}, сторінка ${group.page}.`];
+    const lines: string[] = [`Group ${String(g + 1)}, page ${group.page}.`];
     group.rows.forEach((row, i) => {
       const source = file.rows.find((r) => r.line === row.line);
       const who = [
-        ROLE_TITLE[baseRole(source?.role ?? "")] ?? "особа",
-        source?.gender === "f" ? "жінка" : source?.gender === "m" ? "чоловік" : undefined,
+        ROLE_TITLE[baseRole(source?.role ?? "")] ?? "person",
+        source?.gender === "f" ? "woman" : source?.gender === "m" ? "man" : undefined,
         source === undefined
           ? undefined
           : source.surname === ""
-            ? "прізвища в рядку немає"
-            : "прізвище в рядку є",
+            ? "no surname in the row"
+            : "the row has a surname",
       ]
         .filter((w) => w !== undefined)
         .join(", ");
       const doubted = (source?.doubts ?? []).flatMap((d) => {
         const field = d.split(";")[0] ?? "";
         return field === "surname" || field === "given" || field === "patronymic"
-          ? [FIELD_TITLE[field]]
+          ? [PROMPT_FIELD[field]]
           : [];
       });
       const checks = [
@@ -842,24 +848,25 @@ export function recheckContent(input: {
         ),
       ];
       lines.push(
-        `${row.key} — #${String(i + 1)} на вирізках, y ${String(row.y)}: ${who}. Перевір: ${checks.join(", ")}.`,
+        `${row.key}: #${String(i + 1)} on the crops, y ${String(row.y)}: ${who}. Check: ${checks.join(", ")}.`,
       );
       for (const field of ["surname", "given", "patronymic"] as const) {
         const list = row.candidates[field];
         const text = list === undefined ? undefined : candidateText(list);
-        if (text !== undefined) lines.push(`  кандидати справи (${FIELD_TITLE[field]}): ${text}`);
+        if (text !== undefined)
+          lines.push(`  candidates of the case (${PROMPT_FIELD[field]}): ${text}`);
       }
     });
     content.push({ type: "text", text: lines.join("\n") });
     for (const { crop, bytes } of input.images[g] ?? []) {
-      const where = `x ${String(crop.x)}–${String(crop.x + crop.w)}, y ${String(crop.y)}–${String(crop.y + crop.h)}, масштаб ${String(Math.round(crop.scale * 100))} %`;
+      const where = `x ${String(crop.x)}–${String(crop.x + crop.w)}, y ${String(crop.y)}–${String(crop.y + crop.h)}, scale ${String(Math.round(crop.scale * 100))} %`;
       content.push(
         {
           type: "text",
           text:
             crop.kind === "row"
-              ? `Група ${String(g + 1)}: увесь рядок сторінки ${crop.page}, ${where}.`
-              : `Група ${String(g + 1)}: плитка ${crop.name} колонки імен, ${where}.`,
+              ? `Group ${String(g + 1)}: the whole row of page ${crop.page}, ${where}.`
+              : `Group ${String(g + 1)}: tile ${crop.name} of the name column, ${where}.`,
         },
         {
           type: "image",
@@ -875,7 +882,7 @@ export function recheckContent(input: {
   const keys = request.groups.flatMap((g) => g.rows.map((r) => r.key));
   content.push({
     type: "text",
-    text: `Поверни блоки для ключів ${keys.join(", ")} у форматі з інструкцій і нічого більше.`,
+    text: `Return the blocks for keys ${keys.join(", ")} in the format of the instructions and nothing else.`,
   });
   return content;
 }
