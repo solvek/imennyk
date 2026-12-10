@@ -62,7 +62,7 @@ Imennyk prepares data for loading into a genealogy database: the agent reads the
 - **Read from the scan**, in enlarged fragments; invent nothing; spelling as in the document.
 - **A doubt is only about a word**, with variants; name fields hold the most likely full variant, without `?` and `…`.
 - **A scan with markup — reading with markup:** an event points to a record made of model lines, a person to their line, a name with a box to the word ([workflow.md](references/workflow.md#reading-with-markup-читання-з-розміткою)).
-- **Notes and doubt comments the agent writes are in English;** document words stay exactly as written; a literal value the recipe prescribes stays verbatim.
+- **Language:** everything only a model reads (these documents, prompts, orders, working notes for executors) is English; whatever the person sees is in their language — your answers and questions, and the notes and doubt comments written into the bank, which the person reads in Gortach. Document words stay exactly as written; a literal value the recipe prescribes stays verbatim.
 - **Dictionaries — only the case's own.** The case dictionary is in the bank; under it, Predok snapshots in the case folder, if taken ([dictionaries.md](references/dictionaries.md)); there are no global dictionaries. A case word overrides a snapshot word.
 - **An author in every run.** `indexing.mjs operator` not yet set up (code 3) — ask the person how to credit them; do not invent ([workspace.md](references/workspace.md#who-indexes)).
 - **No living people from trees.** A person of whom it is not known whether they are alive does not go into the bank and is named in the report.

@@ -52,7 +52,7 @@ import { join as join2, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // src/read/language.ts
-var ANSWER_LANGUAGE = "Answer in English. The reading itself is the exception: words of the document stay exactly as written (Cyrillic, pre-reform letters, Latin, abbreviations), and keywords, field names and values of the format stay as given. A literal value these instructions give in \xAB\xBB is written exactly so. Notes you write in your own words are in English.";
+var ANSWER_LANGUAGE = "These instructions are in English; a person reads what you write into the file. Words of the document stay exactly as written (Cyrillic, pre-reform letters, Latin, abbreviations). Keywords, field names and values of the format stay as given, and a literal value these instructions give in \xAB\xBB is written exactly so. Notes and doubt comments in your own words are in Ukrainian, the language of the person who reviews the bank.";
 
 // src/read/confession-batch.ts
 var EFFORTS = ["low", "medium", "high", "xhigh", "max"];

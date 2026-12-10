@@ -13,7 +13,7 @@ Imennyk (Ukrainian «Іменник») is the open-source repository that prepar
 
 Imennyk was split out of Predok, a genealogical research platform; Predok loads banks into its database (the well) and stays a separate project. Imennyk knows nothing about the database of Predok: it does not import its code, its schema or its connection. Loading a bank into a database is the job of that database's own tools.
 
-Documentation in `docs/` and OpenSpec artifacts are written in Ukrainian. Code, identifiers, comments and commit messages are in English. Everything a model reads is English: see «English for models» below.
+Documentation in `docs/` and OpenSpec artifacts are written in Ukrainian. Code, identifiers, comments and commit messages are in English. Everything only a model reads is English; whatever a person sees is in that person's language: see «English for models» below.
 
 Glossary (as in Predok):
 - **банка** (bank) — a local SQL database with data prepared for loading: persons, events, ties, places, the source. One archival case — one bank (`bank.sqlite`).
@@ -38,10 +38,10 @@ Glossary (as in Predok):
 - Links in the skill stay inside `skills/imennyk/`; commands there are `node <скіл>/scripts/…`, not `pnpm`.
 
 ## English for models
-Hard rule (owner, 2026-12-10): Cyrillic costs 2–3x the tokens of English, and every reading session loads the skill and the prompts again and again. Shorter is cheaper.
+Hard rule (owner, 2026-12-10): Cyrillic costs 2–3x the tokens of English, and every reading session loads the skill and the prompts again and again. Shorter is cheaper. The line runs between the model and the person: what only a model reads (the skill, prompts, orders, the recognition process) is English; what a person sees (the agent's answers and questions, notes and doubt comments in a bank, which the Gortach shows) is in the person's language.
 1. **The skill's own documents are English:** `skills/imennyk/SKILL.md`, everything under `references/` (including `document-types/`) and the notes in `assets/`, plus every help or usage text the skill's scripts print. Words of a document (Cyrillic, pre-reform spelling, Latin, abbreviations), notation examples and literal values for the bank stay verbatim inside «», `code` or a fenced block. Ukrainian terms of art stay as terms with a gloss on first use (банка = bank, прогін = run, Гортач = Gortach, сповідний розпис = confession register). Ukrainian trigger words stay in the `description` of the `SKILL.md` front matter, next to the English text.
-2. **Imennyk talks to recognition models in English:** every system prompt, instruction and template sent to a model (`src/read/`) is English and tells the model to answer in English, except the reading itself: words of the document stay verbatim, and field names, enum values and notation keywords of JSON and the compact notation do not change (they are contracts with the bank schema and Predok's loader). A literal value a prompt tells the model to write into the bank stays verbatim in «».
-3. **Ordo orders are English:** order templates, sample orders and docs the skill ships give executors English context, task prompts and notes. Only owner-facing messages (a question to the owner, a Telegram notice) are Ukrainian.
+2. **Imennyk talks to recognition models in English:** every system prompt, instruction and template sent to a model (`src/read/`) is English. The reading the model returns keeps the person's side: words of the document stay verbatim, notes and doubt comments in the model's own words are Ukrainian (the language of the people who review banks), and field names, enum values and notation keywords of JSON and the compact notation do not change (they are contracts with the bank schema and Predok's loader). A literal value a prompt tells the model to write into the bank stays verbatim in «».
+3. **Ordo orders are English:** order templates, sample orders and docs the skill ships give executors English context, task prompts and notes. What the owner reads (a question to the owner, a Telegram notice, notes in the bank) is Ukrainian.
 
 What stays Ukrainian: `docs/`, OpenSpec artifacts, the Gortach pages the owner reads, dictionaries as data (`references/dictionaries/`), texts the code itself writes into a bank. `test/skill/language.test.ts` fails on Cyrillic prose in the skill's documents and in the prompts; do not weaken it, wrap document words in «» or `code` instead.
 

@@ -131,9 +131,13 @@ describe("the prompts to reading models", () => {
     expect(found).toEqual([]);
   });
 
-  it("tell the model to answer in English and keep the words of the document as written", () => {
-    expect(ANSWER_LANGUAGE).toMatch(/^Answer in English\./u);
-    expect(ANSWER_LANGUAGE).toContain("words of the document stay exactly as written");
+  it("keep the words of the document as written and the person's language in notes", () => {
+    // Only a model reads the prompt; a person reads the notes in the Gortach (AGENTS.md).
+    expect(ANSWER_LANGUAGE).toContain("Words of the document stay exactly as written");
+    expect(ANSWER_LANGUAGE).toContain(
+      "Notes and doubt comments in your own words are in Ukrainian",
+    );
+    expect(ANSWER_LANGUAGE).not.toMatch(/answer in English|notes[^.]*in English/iu);
     for (const [name, text] of Object.entries({
       MARRIAGE_INSTRUCTIONS,
       CONFESSION_BATCH_PREFACE,
