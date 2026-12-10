@@ -411,12 +411,18 @@ describe("what the skill says about Predok", () => {
     expect(text).not.toMatch(/\d\s*юніт/i);
     expect(text).not.toMatch(/юніт\S*\s*[:=]\s*\d/i);
     expect(text).not.toMatch(/\d+\s+нових\s+пар/i);
+    // The same in English, since the skill is English (AGENTS.md, «English for models»).
+    // «бали» is points in the sense of a score; "points to" stays a plain verb.
+    expect(text).not.toMatch(/\d\s*points?\b|\bpoints?\s*[:=]\s*\d|\bscores?\b/i);
+    expect(text).not.toMatch(/\d\s*units?\b/i);
+    expect(text).not.toMatch(/\bunits?\s*[:=]\s*\d/i);
+    expect(text).not.toMatch(/\d+\s+new\s+pairs/i);
   });
 
   it("has a part about the work without Predok, linked from SKILL.md", () => {
     expect(readFileSync(join(SKILL, "SKILL.md"), "utf8")).toContain("references/offline.md");
     const offline = readFileSync(join(SKILL, "references/offline.md"), "utf8");
-    expect(offline).toMatch(/^# Робота без Предка/);
-    expect(offline).toContain("без жодного знімка словника");
+    expect(offline).toMatch(/^# Working without Predok/);
+    expect(offline).toContain("without any dictionary snapshot");
   });
 });

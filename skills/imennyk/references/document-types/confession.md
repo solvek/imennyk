@@ -1,99 +1,99 @@
-# Сповідні відомості (сповідні розписи)
+# Confession registers («сповідні відомості», «сповідні розписи»)
 
-Щорічний список парафіян, складений священником: хто в парафії, скільки кому років, хто був на сповіді й причасті, хто ні. Для генеалогії це **перепис по дворах**: у кожному записі стоїть голова двору й усі, хто живе з ним, із віком і спорідненістю. Приклади: ДАЖО ф. 1, оп. 74, спр. 406–411 (Володимирський повіт, 1912–1913).
+A yearly list of parishioners drawn up by the priest: who is in the parish, how old each is, who came to confession and communion, who did not. For genealogy it is a **census by household**: each record holds the head of household and everyone living with him, with age and kinship. Examples: `ДАЖО` f. 1, op. 74, spr. 406–411 (Volodymyr county, 1912–1913).
 
-## Як виглядає сторінка
-Розворот книги — одне зображення (скан). Права сторінка — друкований бланк, ліва часто порожня або продовжує таблицю.
-- **Титульна сторінка парафії** («Ведомость … церкви … приходѣ … за 1912 годъ», на полях — назва села і шифр справи): імена священників, назва церкви, рік. Списку на ній немає. Рік — основа віків. Бувають парафії без титулу: список починається одразу з таблиці.
-- **Таблиця** (на кожній сторінці однакова):
-  1. «Номеръ дворовъ» — номер двору; друкується не біля кожного рядка, див. нижче;
-  2. «Число людей» — два наскрізні лічильники, **окремо чоловіки й жінки**: біля чоловіка зростає лівий, біля жінки — правий;
-  3. широка колонка імен: ім'я, по батькові, прізвище голови; для членів двору — формула спорідненості й ім'я;
-  4. «Лѣта отъ рожденія» — вік, у колонці чоловіків або жінок (стать видно й за колонкою віку, і за лічильником);
-  5. «Показанія дѣйствія»: хто був на сповіді й причасті; хто не сповідався, а за поважних причин; хто на сповіді не був — позначки, а не імена. Вони йдуть у атрибут `note`.
-- **Заголовки розділів** усередині таблиці: «Духовные», «Военные», «Статские», «Крестьяне», «Временно проживающіе»; змінюють село («Городa Владимира…», потім слобода чи село парафії). Розділ записується атрибутом `status` двору, село — місцем двору.
-- **Підсумок** парафії — на останньому скані («Итого …»: чоловіки, жінки, разом, двори). За ним звіряють лічильники.
-Скан підписано на полях (номер аркуша, назва парафії) — це інша нумерація, ніж номер зображення; сторінкою цитати є номер зображення.
+## What a page looks like
+A spread of the book is one image (scan). The right page is a printed form; the left is often empty or continues the table.
+- **Title page of the parish** («Ведомость … церкви … приходѣ … за 1912 годъ», in the margin — the village name and the case call number): names of the priests, name of the church, year. It has no list. The year is the base of ages. Some parishes have no title: the list starts right with the table.
+- **Table** (the same on every page):
+  1. «Номеръ дворовъ» — household number; not printed next to every row, see below;
+  2. «Число людей» — two running counters, **men and women separately**: next to a man the left one grows, next to a woman the right one;
+  3. wide name column: given name, patronymic, surname of the head; for household members — kinship formula and given name;
+  4. «Лѣта отъ рожденія» — age, in the men's or the women's column (sex shows both from the age column and from the counter);
+  5. «Показанія дѣйствія»: who came to confession and communion; who did not confess, for valid reasons; who did not come to confession — marks, not names. They go into the `note` attribute.
+- **Section headings** inside the table: «Духовные», «Военные», «Статские», «Крестьяне», «Временно проживающіе»; they change the village («Городa Владимира…», then a sloboda or a village of the parish). The section is written as the household's `status` attribute, the village as the household's place.
+- **Total** of the parish — on the last scan («Итого …»: men, women, together, households). The counters are checked against it.
+The scan is labelled in the margin (folio number, parish name) — a numbering different from the image number; the page of a citation is the image number.
 
-## Що з цього стає в банці
-- **Двір = подія `confession`** з головою (`head: true`). Члени двору — особи тієї ж події, у `households[].members` читання.
-- **Голова — той, у кого в рядку є ім'я, по батькові й прізвище і немає формули спорідненості.** Голова може бути жінкою (вдова); тоді «сынъ ея», «дочь ея» належать її двору.
-- **Спорідненість із головою** (глава сімейства — основа всіх зв'язків двору) пишеться зв'язками `tie`:
+## What becomes of it in the bank
+- **Household = `confession` event** with the head (`head: true`). Household members are persons of the same event, in `households[].members` of the reading.
+- **The head is the one whose row has given name, patronymic and surname and no kinship formula.** The head may be a woman (a widow); then «сынъ ея», «дочь ея» belong to her household.
+- **Kinship to the head** (the head of the family is the base of all ties of the household) is written as `tie` ties:
 
-| У документі | Зв'язок (`type`) | Примітка |
+| In the document | Tie (`type`) | Note |
 |---|---|---|
-| «жена его» | `spouse` з головою (для наступних жінок — з тим чоловіком, чия вона) | друга й третя дружина — теж `spouse` |
-| «сынъ его/ихъ», «дочь», «дѣти ихъ: …» | `child` з головою (і з його дружиною, коли «ихъ») | пасинок, прийомний — `note` |
-| «мать его», «отецъ», «братъ», «сестра», «невѣстка», «зять», «внукъ» … | `kin` з `relation` — слово документа, `up`/`down` — ступінь | `up`/`down` обов'язково для `kin` |
-| «сынъ ея», «дочь ея» (двір жінки) | `child` з головою-жінкою | |
-| «— — —», «тоже» | повтор формули вище: читати як те саме слово | |
+| «жена его» | `spouse` with the head (for later women — with the man whose wife she is) | a second and third wife — also `spouse` |
+| «сынъ его/ихъ», «дочь», «дѣти ихъ: …» | `child` with the head (and with his wife, when «ихъ») | stepson, adopted — `note` |
+| «мать его», «отецъ», «братъ», «сестра», «невѣстка», «зять», «внукъ» … | `kin` with `relation` — the document's word, `up`/`down` — the degree | `up`/`down` are required for `kin` |
+| «сынъ ея», «дочь ея» (a woman's household) | `child` with the woman head | |
+| «— — —», «тоже» | repeat of the formula above: read as the same word | |
 
-  Зв'язок, якого рядок не називає, **не пишеться**, навіть коли він очевидний; потрібну зауваж — атрибутом `note`.
-- **Родина сина у дворі батька.** Після одруженого сина йдуть «жена его» і «дѣти ихъ»: це дружина й діти сина, а не голови. «Его», «ея», «ихъ» стосуються останнього названого дорослого (або пари), а не завжди голови; відступ рядка й вік підказують, чиї це діти (дитина 5 років не є дитиною голови 57 років і його 18-річної дочки). Дружина сина — `spouse` із сином, їхні діти — `child` із сином і з його дружиною (у компактній нотації — `W@y`, `C@y`). Так само брат голови з дружиною й дітьми, зять із дочкою голови. Коли незрозуміло, чия дружина чи дитина, — зв'язок із головою як `kin` зі словом документа і `note`.
-- **Стать** кожного — з колонки віку й лічильника; перевіряти, що вони згодні з ім'ям.
-- **Вік** — число: «44» → народження `[рік−44−1, рік−44]` (`date_qual = calculated`); дроби й слова («1/2», «новорожд.») лишаються рядком `age` як написано; без віку — особа без `age`, і це відмічено `note`.
-- **Номер двору** — орієнтир людини. У частині парафій писар ставить його біля кожного голови (колонка «Номеръ дворовъ», 1, 2, 3 …): тоді номер береться як написано (`house` у компактній нотації). В інших він стоїть біля кожного четвертого чоловіка (за лічильником) і дорівнює ⌈лічильник чоловіків ÷ 4⌉ у межах розділу й села: тоді номер виводиться, і виведений відмічається `note` двору. Яка з двох систем у парафії, видно на перших сторінках: написані номери йдуть підряд і стоять лише біля голів. Двір не завжди збігається з реальним господарством.
-- **Серійний номер особи** (лічильник) — атрибут `serial`; писар пропускає або повторює номери — повтор відмічати `note`.
-- **Заняття, стан, примітки** («въ военной службѣ», «по малолѣтству не былъ») — атрибути (`occupation`, `status`, `marital`, `note`), що переносяться в ддб. Імена — у написанні документа (дореформеному).
+  A tie the row does not name is **not written**, even when it is obvious; a needed remark goes into the `note` attribute.
+- **A son's family in his father's household.** After a married son come «жена его» and «дѣти ихъ»: these are the son's wife and children, not the head's. «Его», «ея», «ихъ» refer to the last named adult (or couple), not always to the head; the row's indent and age hint whose children they are (a 5-year-old is not a child of a 57-year-old head and his 18-year-old daughter). The son's wife — `spouse` with the son, their children — `child` with the son and with his wife (in the compact notation — `W@y`, `C@y`). The same for the head's brother with wife and children, a son-in-law with the head's daughter. When it is unclear whose wife or child it is — a tie to the head as `kin` with the document's word and a `note`.
+- **Sex** of each — from the age column and the counter; check that they agree with the name.
+- **Age** — a number: «44» → birth `[year−44−1, year−44]` (`date_qual = calculated`); fractions and words («1/2», «новорожд.») stay an `age` string as written; no age — a person without `age`, marked with a `note`.
+- **Household number** — a landmark for the person. In some parishes the scribe puts it next to every head (column «Номеръ дворовъ», 1, 2, 3 …): then the number is taken as written (`house` in the compact notation). In others it stands next to every fourth man (by the counter) and equals ⌈men's counter ÷ 4⌉ within a section and village: then the number is derived, and a derived one is marked with a `note` of the household. Which of the two systems a parish uses shows on the first pages: written numbers run consecutively and stand only next to heads. A household does not always match a real homestead.
+- **Serial number of a person** (counter) — attribute `serial`; the scribe skips or repeats numbers — mark a repeat with a `note`.
+- **Occupation, estate, remarks** («въ военной службѣ», «по малолѣтству не былъ») — attributes (`occupation`, `status`, `marital`, `note`) carried into ddb. Names — in the document's spelling (pre-reform).
 
-## Пастки
-- **Двір через розрив сторінки чи скана:** наступне читання — двір із `continues: {scan, household}` і членами без голови; зв'язки `@head`, `@spouse`.
-- **Права й ліва сторінка** розвороту — не завжди пара: перевіряти порядок лічильників на початку й кінці кожної сторінки.
-- **Тимчасові жителі** («Временно проживающіе») — часто без віку.
-- **Однакові прізвища в селах:** місце двору — те село, на якому читання зараз; межі сіл — за заголовками на сторінках і за таблицею сповідок.
-- **Підсумок не сходиться з лічильниками** — нормально (писар рахує за останнім номером); різницю записують у трекер, а не «виправляють» читання.
-- Сумніви — лише про слова: ім'я, по батькові, прізвище, назва місця. Вік і зв'язки — `note`, не сумнів.
-- **Осучаснення написаного** (найчастіша помилка читання, виміряна на вибіркових читаннях): «-ьев-» замість «-іев-» у по батькові від імен на «-ій», «ф» замість «Ѳ», «Я» замість «Іа», повне ім'я замість короткого («Стефанида» за «Стефана»), звичніше ім'я замість схожого рідкісного. Пиши літера в літеру, як у рядку; кожне по батькові від імен на «-ій» і кожне слово, у якому вагаєшся, дивись вирізкою 300–400 %.
-- **Номер двору** писар ставить або біля кожного голови (тоді `house`), або раз на чотири чоловіки (тоді номер двору виводиться з лічильника чоловіків, `house` не пишуть): це видно на першому розвороті парафії.
-- **Номер чоловіка чи жінки подвоєно, пропущено або поставлено в чужу колонку** писарем — явний номер і нотатка, читання під рахунок не підганяють; підсумок парафії тоді розходиться з читанням на кілька осіб.
-- **Член двору, чий чоловік чи батько названий словами «его»/«ея», але в дворі не записаний:** `N` з нотаткою про відсутнього, зв'язку не домислюють.
-- **Одна особа в двох рядках** (син у дворі батька і окремим головою; голова записаний двічі з окремими номерами): лишити обидва рядки, якщо лічильник рахує обох; злиття — справа бази після заливки.
-- **Рука, що пише «л» і «м» як «си»:** незнайоме ім'я чи прізвище з «си» спершу перечитай з «л»/«м» на місці «си», а не підбирай найближче за літерами; перевір, чи те саме слово десь у справі написано явно.
+## Pitfalls
+- **A household across a page or scan break:** the next reading is a household with `continues: {scan, household}` and members without a head; ties `@head`, `@spouse`.
+- **Right and left page** of a spread are not always a pair: check the order of the counters at the start and end of each page.
+- **Temporary residents** («Временно проживающіе») — often without age.
+- **Same surnames in different villages:** the household's place is the village the reading is on now; village boundaries — by the headings on the pages and by the confession table.
+- **The total does not match the counters** — normal (the scribe counts by the last number); the difference goes into the tracker, the reading is not "corrected".
+- Doubts are only about words: given name, patronymic, surname, place name. Age and ties — `note`, not a doubt.
+- **Modernising what is written** (the most frequent reading error, measured on sample readings): «-ьев-» instead of «-іев-» in patronymics from names in «-ій», «ф» instead of «Ѳ», «Я» instead of «Іа», a full name instead of a short one («Стефанида» for «Стефана»), a more familiar name instead of a similar rare one. Write letter for letter, as in the row; look at every patronymic from a name in «-ій» and every word you hesitate over in a 300–400 % crop.
+- **Household number:** the scribe puts it either next to every head (then `house`) or once per four men (then the household number is derived from the men's counter, `house` is not written): this shows on the first spread of the parish.
+- **A man's or woman's number doubled, skipped or put in the wrong column** by the scribe — an explicit number and a note; the reading is not fitted to the count; the parish total then differs from the reading by a few persons.
+- **A household member whose husband or father is referred to as «его»/«ея» but is not recorded in the household:** `N` with a note about the absent one; the tie is not invented.
+- **One person in two rows** (a son in his father's household and separately as a head; a head written twice with separate numbers): keep both rows if the counter counts both; merging is the database's job after loading.
+- **A hand that writes «л» and «м» like «си»:** an unfamiliar given name or surname with «си» — first reread it with «л»/«м» in place of «си», rather than picking the closest by letters; check whether the same word is written clearly elsewhere in the case.
 
-## Перевірки перед записом
-Лічильники чоловіків і жінок на початку й кінці кожної сторінки збігаються з надрукованими; у кінці парафії — з підсумком; кількість дворів не суперечить найбільшому надрукованому номеру.
+## Checks before writing
+The men's and women's counters at the start and end of each page match the printed ones; at the end of the parish — the total; the number of households does not contradict the largest printed number.
 
-## Де це в роботі
-Правила читання й формат JSON — [workflow.md](../workflow.md), «Читання в JSON». Перед читанням, якщо є доступ до ддб, місця парафії (село, церква, села парафії, сусіди), сховище, джерело та імена й прізвища цієї місцевості беруть звідти з тими самими id — [«Звірка з ддб перед читанням»](../workflow.md#звірка-з-ддб-перед-читанням).
+## Where this is in the work
+Reading rules and the JSON format — [workflow.md](../workflow.md), "Reading into JSON". Before reading, if there is access to ddb, the parish places (village, church, villages of the parish, neighbours), repository, source and the given names and surnames of this area are taken from there with the same ids — ["Checking against ddb before reading"](../workflow.md#checking-against-ddb-before-reading-звірка-з-ддб-перед-читанням).
 
-## Розмітка
-Коли скан розмічено моделлю (`markup.mjs run`; [workflow.md](../workflow.md#читання-з-розміткою)):
-- **Двір** — запис (`record`) з рядків своїх членів, від голови до останнього члена; подія `confession` вказує на нього.
-- **Особа** — рядок моделі в колонці імен, на якому стоїть її ім'я.
-- **Компактна нотація** робить це сама: для кожної особи бере рядок моделі, що перекриває її рядок у колонці імен (`cols`, `y`) щонайменше на половину меншої з двох площ, а рядок, уже взятий іншим двором, не бере; особа без такого рядка лишається з прямокутником свого рядка. Сумніви тоді вказують на рядок особи. Рядок моделі можна назвати й прямо, коли його id відомий (`1203#5123;H;…`). Текст рядків — [«Текст рядків»](#текст-рядків).
-- **Ненадійне:** як модель ріже таблицю сповідки на справжніх сторінках, не виміряно. Якщо вона тягне рядок через усі графи (номер, лічильники, ім'я, вік, позначки), прив'язка працює; якщо дає окремі рядки по графах — особа прив'язується до рядка в колонці імен, а вік і позначки лишаються поза записом; якщо зливає два рядки імен в один — другий рядок дістається тій самій особі чи двору, а наступний двір отримує прямокутник. Перевіряти на перших сканах парафії: `markup.mjs lines` і `run-report`.
+## Markup
+When a scan is marked up by the model (`markup.mjs run`; [workflow.md](../workflow.md#reading-with-markup-читання-з-розміткою)):
+- **Household** — a record (`record`) of the lines of its members, from the head to the last member; the `confession` event points to it.
+- **Person** — the model line in the name column holding their name.
+- **The compact notation** does this itself: for each person it takes the model line that overlaps the person's row in the name column (`cols`, `y`) by at least half of the smaller of the two areas, and does not take a line already taken by another household; a person without such a line keeps the rectangle of their row. Doubts then point to the person's line. A model line can also be named directly when its id is known (`1203#5123;H;…`). Row text — ["Row text"](#row-text-текст-рядків).
+- **Unreliable:** how the model cuts the confession table on real pages is not measured. If it drags a line across all columns (number, counters, name, age, marks), the attaching works; if it gives separate lines per column, the person is attached to the line in the name column, and age and marks stay outside the record; if it merges two name rows into one, the second row goes to the same person or household, and the next household gets a rectangle. Check on the first scans of a parish: `markup.mjs lines` and `run-report`.
 
-## Компактна нотація читання (`indexing.mjs compact`)
-Замість JSON агент пише текстовий файл: один рядок — одна особа, решту (бокси, `serial`, номер двору, зв'язки) рахує інструмент за правилами цього документа. Команда `node <скіл>/scripts/indexing.mjs compact <тека> <прогін> <файл>` перевіряє схему й пише скан у банку, а лічильник чоловіків і жінок продовжує від попереднього скана прогону.
+## Compact reading notation («Компактна нотація читання», `indexing.mjs compact`)
+Instead of JSON the agent writes a text file: one line — one person; the rest (boxes, `serial`, household number, ties) the tool computes by the rules of this document. The command `node <skill>/scripts/indexing.mjs compact <dir> <run> <file>` checks the schema and writes the scan into the bank, and continues the men's and women's counter from the previous scan of the run.
 
 ```
-scan 435                          ім'я скана
+scan 435                          scan name
 year 1912
-place Владимиръ-Волынскъ settlement   місце наступних дворів; новий `place` — нове місце
-cols L 740 1560                   x-межі колонки імен сторінки (пікселі скана); R — права
-page L                            сторінка, на якій йдуть рядки
-section Крестьяне                 атрибут `status` наступних дворів
-house 12                          номер двору, написаний біля голови наступного двору; без нього номер виводиться
-cont 434 h27 [spouse]             перші рядки без голови — продовження двору h27 скана 434
-cont - [spouse]                   те саме для останнього двору, записаного прогоном (скан читано окремо, без попереднього)
-place - / section -               село / розділ, яким закінчився попередній скан прогону
-y;роль;стать;ім'я;по батькові;прізвище;вік;serial;нотатки
-printed 24 20                     перевірка: надруковані лічильники ч/ж після попереднього рядка
-! surname;прочитане;варіанти;примітка    сумнів про слово останньої особи
-snote текст                       примітка скана
-= текст рядка                     текст рядка останньої особи, як написано (після її сумнівів)
-line 1100 текст                   рядок поза дворами: заголовок села, підсумок, підпис; 1100@2400-4600 — з x-межами, #5123 — рядок моделі
+place Владимиръ-Волынскъ settlement   place of the following households; a new `place` — a new place
+cols L 740 1560                   x bounds of the page's name column (scan pixels); R — right
+page L                            the page the rows are on
+section Крестьяне                 `status` attribute of the following households
+house 12                          household number written next to the head of the next household; without it the number is derived
+cont 434 h27 [spouse]             first rows without a head — continuation of household h27 of scan 434
+cont - [spouse]                   the same for the last household written by the run (scan read alone, without the previous one)
+place - / section -               village / section the previous scan of the run ended with
+y;role;sex;given name;patronymic;surname;age;serial;notes
+printed 24 20                     check: printed m/f counters after the previous row
+! surname;read;variants;comment   doubt about a word of the last person
+snote text                        note of the scan
+= row text                        text of the last person's row, as written (after their doubts)
+line 1100 text                    a line outside households: village heading, total, signature; 1100@2400-4600 — with x bounds, #5123 — a model line
 ```
-Ролі: `H` голова; `W` дружина голови; `S/D/C` син/дочка/дитя голови й його дружини; `s/d/c` — лише голови (двір жінки); `P` — батько чи мати голови («мать его», «отецъ его»: голова стає їхньою дитиною); `N` — член двору, чиєї спорідненості рядок не називає (робітник, прислуга, «без указанія родства»): зв'язку немає, слово документа — нотаткою; `K:брат его:1:1` — інший родич з `relation`, `up`, `down`. `up` і `down` рахуються від цієї людини до голови: кроків угору до спільного предка і кроків униз від нього (брат, сестра — 1:1; онук — 2:0; небіж — 2:1; двоюрідний брат — 2:2; дядько — 1:2; дід — 0:2); коли людина зі старшої лінії (`down` більше за `up`), інструмент сам пише зв'язок від голови. Дитину голови не пишуть `K:…:1:0`, а батьків — `K:…:0:1`: для них є `S/D/C/s/d/c` і `P`. Дружина сина, зять, невістка, теща — свояки, а не кровні: дружина сина — `W@y`, зять — чоловік дочки (`N` з нотаткою «зять, мужъ <ім'я>», бо ролі чоловіка немає), теща — `P@y` від дружини. Ролі `W`, `S`, `D`, `C`, `s`, `d`, `c`, `P` приймають `@y` — зв'язок не з головою, а з іншим членом того самого двору, чий рядок починається на цій висоті: `W@1200` — дружина чоловіка з рядка 1200; `C@1200` — дитя тієї людини та її подружжя; `c@1200` — дитя лише тієї людини; `P@1200` — батько чи мати тієї людини. Рядок має бути вище в тому самому дворі на цьому скані; для людини з попереднього скана (`cont`) є лише голова й дружина голови, решта — `K:` зі словом документа й нотаткою, чия це дружина чи дитина. `y` — висота рядка в пікселях скана (береться з лінійки, яку малює `scripts/scan-crops/crops.mjs`); `serial` порожній — рахується, `-` — особа без номера в лічильниках (католики, вік не вказано), число — друкований номер. Нотатки: `occ:заняття`, `rel:віросповідання`, решта — `note`, через «|».
+Roles: `H` head; `W` wife of the head; `S/D/C` son/daughter/child of the head and his wife; `s/d/c` — of the head only (a woman's household); `P` — father or mother of the head («мать его», «отецъ его»: the head becomes their child); `N` — a household member whose kinship the row does not name (worker, servant, «без указанія родства»): no tie, the document's word goes into a note; `K:брат его:1:1` — another relative with `relation`, `up`, `down`. `up` and `down` are counted from this person to the head: steps up to the common ancestor and steps down from it (brother, sister — 1:1; grandson — 2:0; nephew — 2:1; first cousin — 2:2; uncle — 1:2; grandfather — 0:2); when the person is from an older line (`down` greater than `up`), the tool writes the tie from the head itself. A child of the head is not written `K:…:1:0`, nor parents `K:…:0:1`: they have `S/D/C/s/d/c` and `P`. A son's wife, son-in-law, daughter-in-law, mother-in-law are in-laws, not blood: a son's wife — `W@y`, a son-in-law — a daughter's husband (`N` with the note «зять, мужъ <name>», since there is no husband role), mother-in-law — `P@y` from the wife. Roles `W`, `S`, `D`, `C`, `s`, `d`, `c`, `P` take `@y` — a tie not to the head but to another member of the same household whose row starts at that height: `W@1200` — wife of the man of row 1200; `C@1200` — child of that person and their spouse; `c@1200` — child of that person only; `P@1200` — father or mother of that person. The row must be above, in the same household, on this scan; for a person from the previous scan (`cont`) there are only the head and the head's wife, the rest — `K:` with the document's word and a note whose wife or child it is. `y` — the row's height in scan pixels (taken from the ruler drawn by `scripts/scan-crops/crops.mjs`); `serial` empty — counted, `-` — a person without a number in the counters (Catholics, no age given), a number — the printed number. Notes: `occ:occupation`, `rel:religion`, the rest — `note`, separated by «|».
 
-### Текст рядків
-Читання з розміткою несе й текст: без нього в банці й у ддб лишаються контури рядків без слів.
-- **`= текст`** — одразу після рядка особи (між ними можуть бути лише її сумніви `!`): **колонка імен цього рядка літера в літеру**, як написано, зліва направо: формула спорідненості, ім'я, по батькові, прізвище, скорочення й знаки повтору («Жена его Татіана Иванова», «Дѣти ихъ: Александръ», «— „ — Наталія», «Иван. Петровъ»). Не розгортай скорочень, не осучаснюй, не виправляй; поля особи (ім'я, по батькові, прізвище) лишаються розгорнутими й нормалізованими, як і досі. Лічильників, віку й позначок у тексті немає: вони в полях. Нерозібране слово — `…` на його місці; у полях особи `…` бути не може, у тексті рядка може.
-- **`line <y> текст`** — рядок сторінки поза дворами, як написано: заголовок села чи розділу («Село Блудовъ. Крестьяне и ихъ домашніе»), підсумок («Итого мужескаго пола 245, женскаго 251»), підписи, примітки на полях. x-межі — `cols` сторінки; рядок поза колонкою імен — з межами: `line 4300@2400-4600 Священникъ Іоаннъ Вигаданий`. Знаєш id рядка моделі — `line #5123 текст`.
-- З розміткою текст лягає на копію рядка моделі, на якому стоїть особа чи рядок `line`; два тексти на одному рядку моделі (модель злила рядки) з'єднуються « / ». Рядок моделі, уже взятий двором, `line` не бере: тоді рядок `line` — прямокутник. Без розмітки текст стає рядком читання з прямокутником рядка.
-- Текст не обов'язковий: файл без `=` і `line` пишеться, як і раніше, лише без слів у рядках.
+### Row text («Текст рядків»)
+A reading with markup carries text too: without it the bank and ddb keep line outlines without words.
+- **`= text`** — right after the person's row (only their doubts `!` may stand between): **the name column of this row letter for letter**, as written, left to right: kinship formula, given name, patronymic, surname, abbreviations and repeat marks («Жена его Татіана Иванова», «Дѣти ихъ: Александръ», «— „ — Наталія», «Иван. Петровъ»). Do not expand abbreviations, modernise or correct; the person's fields (given name, patronymic, surname) stay expanded and normalised, as before. Counters, age and marks are not in the text: they are in the fields. An illegible word — `…` in its place; the person's fields cannot hold `…`, the row text can.
+- **`line <y> text`** — a page line outside households, as written: a village or section heading («Село Блудовъ. Крестьяне и ихъ домашніе»), a total («Итого мужескаго пола 245, женскаго 251»), signatures, margin notes. x bounds — the page's `cols`; a line outside the name column — with bounds: `line 4300@2400-4600 Священникъ Іоаннъ Вигаданий`. If you know the model line's id — `line #5123 text`.
+- With markup the text goes onto a copy of the model line holding the person or the `line`; two texts on one model line (the model merged rows) are joined with « / ». A model line already taken by a household is not taken by a `line`: then the `line` is a rectangle. Without markup the text becomes a reading line with the row's rectangle.
+- Text is optional: a file without `=` and `line` is written as before, just without words in the lines.
 
-### Скан без попереднього
-Коли скан читається окремо від сусідніх (пакет — [batch-reading.md](../batch-reading.md)), читач не знає ключа двору, села й розділу, якими закінчився попередній скан. Тоді він пише `-`, а `compact` бере значення з банки, з останнього двору, який записав прогін: `cont -` — продовження цього двору (дружина голови — з банки, `spouse` можна не писати), `place -` — його село, `section -` — його розділ. `cont -` чи `place -` без жодного двору в прогоні — помилка. Явні `cont <скан> <двір>`, `place <назва>` і `section <назва>` працюють, як і раніше.
+### A scan without the previous one
+When a scan is read apart from its neighbours (a batch — [batch-reading.md](../batch-reading.md)), the reader does not know the household key, village and section the previous scan ended with. Then they write `-`, and `compact` takes the values from the bank, from the last household the run wrote: `cont -` — continuation of that household (the head's wife comes from the bank, `spouse` may be omitted), `place -` — its village, `section -` — its section. `cont -` or `place -` with no household in the run is an error. Explicit `cont <scan> <household>`, `place <name>` and `section <name>` work as before.
 
-Робочий цикл на скан: `crops.mjs` (6 смуг: ліва й права сторінка по три) → читання → файл `<скан>.txt` → `printed` на кінці кожної сторінки → `compact`. Невідповідність лічильників виправляється зараз, до запису. Якщо скан розмічено моделлю, `compact` сам прив'язує рядки осіб до рядків моделі, а двір — до запису з цих рядків ([«Розмітка»](#розмітка)).
+Work cycle per scan: `crops.mjs` (6 strips: left and right page, three each) → reading → file `<scan>.txt` → `printed` at the end of each page → `compact`. A counter mismatch is fixed now, before writing. If the scan is marked up by the model, `compact` itself attaches persons' rows to model lines, and the household to a record of those lines (["Markup"](#markup)).

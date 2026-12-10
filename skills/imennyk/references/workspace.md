@@ -1,34 +1,34 @@
-# Робоча тека й автор індексування
+# The workspace and the indexing author
 
-Іменник запускають із **робочої теки** — теки з `imennyk.yaml` ([зразок](../assets/workspace.sample.yaml)). Вона збирає в одне місце все, що потрібно для справ людини: автора внесків, теку банок і теку сирих сканів. Без Предка, без входу й без мережі вона працює так само.
+Imennyk is run from a **workspace** — a folder with `imennyk.yaml` ([sample](../assets/workspace.sample.yaml)). It gathers in one place everything the person's cases need: the author of contributions, the bank folder and the raw scan folder. It works the same without Predok, without sign-in and without network.
 
-## Що в ній
-- `imennyk.yaml` — `version: 1`, `contributor.credit` (підпис автора), `cases` (тека справ, типово `cases/`), `raw` (тека сирих сканів, типово `raw/`, поза git), необов'язково `predok.mcp` (адреса MCP Предка). Шляхи — відносні до робочої теки, абсолютні або від `~/`. Невідоме поле — помилка: так у конфіг не потрапляє токен.
-- `<cases>/<ключ>/bank.sqlite` — банка справи (стару `case.sqlite` перша ж команда над справою перейменовує на `bank.sqlite`); поруч `dictionaries/` (знімки словників Предка, якщо їх брали — [dictionaries.md](dictionaries.md)) і `.index/` (пошук — [search.md](search.md)).
-- `<raw>/<ключ>/` — повнорозмірні скани справи; Гортач і розмітка беруть їх звідси. Їх не комітять. Коли в теці справи є `scans.yaml`, скани беруться з теки людини, яку він називає ([local-scans.md](local-scans.md)).
-- Токенів і паролів у робочій теці немає: вхід у Предок живе в `~/.config/imennyk/` ([predok-login.md](predok-login.md)).
+## What is in it
+- `imennyk.yaml` — `version: 1`, `contributor.credit` (the author's credit), `cases` (the cases folder, default `cases/`), `raw` (the raw scan folder, default `raw/`, outside git), optionally `predok.mcp` (Predok's MCP address). Paths are relative to the workspace, absolute or from `~/`. An unknown field is an error: this way no token gets into the config.
+- `<cases>/<key>/bank.sqlite` — the case's bank (the first command on a case renames an old `case.sqlite` to `bank.sqlite`); next to it `dictionaries/` (Predok dictionary snapshots, if taken — [dictionaries.md](dictionaries.md)) and `.index/` (search — [search.md](search.md)).
+- `<raw>/<key>/` — the case's full-size scans; Gortach and markup take them from here. They are not committed. When the case folder has `scans.yaml`, scans are taken from the person's folder it names ([local-scans.md](local-scans.md)).
+- There are no tokens or passwords in the workspace: the Predok sign-in lives in `~/.config/imennyk/` ([predok-login.md](predok-login.md)).
 
-**Ключ справи** — `<архів>-<шифр>` (літери, цифри, `-`, `_`, `.`), наприклад `ДАЖО-1-74-406`. Аргумент `<справа>` усіх команд — ключ або шлях до теки справи (`./ДАЖО-1-74-406`): шлях, коли така тека є, коли в аргументі є `/` або коли робочої теки немає.
+**Case key** — `<archive>-<call-number>` (letters, digits, `-`, `_`, `.`), e.g. `ДАЖО-1-74-406`. The `<case>` argument of all commands is a key or a path to a case folder (`./ДАЖО-1-74-406`): a path when such a folder exists, when the argument contains `/`, or when there is no workspace.
 
-## Як її знаходять
-`--workspace <тека>`, далі `$IMENNYK_WORKSPACE`, далі найближча тека вгору з `imennyk.yaml`. Названа тека без файла — помилка.
+## How it is found
+`--workspace <dir>`, then `$IMENNYK_WORKSPACE`, then the nearest folder upward with `imennyk.yaml`. A named folder without the file is an error.
 
-## Команди
-`node <скіл>/scripts/workspace.mjs <команда>`; усі мають `--help` і `--json`, коди виходу 0, 1 (помилка), 2 (неправильні аргументи).
+## Commands
+`node <skill>/scripts/workspace.mjs <command>`; all have `--help` and `--json`, exit codes 0, 1 (error), 2 (wrong arguments).
 
-| Команда | Що |
+| Command | What |
 |---|---|
-| `workspace.mjs init [тека] [--credit …]` | створити робочу теку: `imennyk.yaml`, теки справ і сирих сканів, рядок у `.gitignore`; існуючий `imennyk.yaml` не переписує. Без `--credit` підпис переноситься з `operator.yaml` дослівно (сам файл лишається) |
-| `workspace.mjs show` | теки, автор, адреса Предка й справи (є банка? скільки сирих файлів?) |
-| `workspace.mjs case <ключ> [--create]` | шляхи банки, теки справи й теки сирих сканів (і теки людини `scans:`, коли є `scans.yaml`); `--create` створює теки |
-| `workspace.mjs key <архів> <шифр>` | ключ справи: пробіли й скісні риски стають дефісами |
+| `workspace.mjs init [dir] [--credit …]` | create a workspace: `imennyk.yaml`, the cases and raw scan folders, a line in `.gitignore`; does not overwrite an existing `imennyk.yaml`. Without `--credit` the credit is carried over from `operator.yaml` verbatim (the file itself stays) |
+| `workspace.mjs show` | folders, author, Predok address and cases (bank present? how many raw files?) |
+| `workspace.mjs case <key> [--create]` | paths of the bank, the case folder and the raw scan folder (and the person's `scans:` folder when there is `scans.yaml`); `--create` creates the folders |
+| `workspace.mjs key <archive> <call-number>` | the case key: spaces and slashes become hyphens |
 
-Немає робочої теки — запропонуй людині створити її (`workspace.mjs init`), але справа за шляхом працює й без неї: `bank.sqlite` і `raw/` усередині теки справи.
+No workspace — offer the person to create one (`workspace.mjs init`), but a case given by path works without it: `bank.sqlite` and `raw/` inside the case folder.
 
-## Хто індексує
-Кожен прогін записує автора — того, хто запускає Іменник. У робочій теці це `contributor.credit` з `imennyk.yaml`; без неї — локальний файл людини (`$IMENNYK_OPERATOR`, або `$XDG_CONFIG_HOME/imennyk/operator.yaml`, або `~/.config/imennyk/operator.yaml`; зразок — [operator.sample.yaml](../assets/operator.sample.yaml)).
-1. `node <скіл>/scripts/indexing.mjs operator` друкує автора; код виходу 3 — ще не налаштовано.
-2. Не налаштовано — **спитай людину**, як її підписати: ім'я і, за бажанням, посилання чи пошту. Не вигадуй і не бери з git чи облікового запису.
-3. Запиши відповідь одним рядком Markdown: `node <скіл>/scripts/indexing.mjs operator --set "[Ім'я Прізвище](mailto:пошта)"` (або просто ім'я, або `[Ім'я](https://…)`). У робочій теці підпис іде в `imennyk.yaml`.
+## Who indexes
+Every run records the author — whoever runs Imennyk. In a workspace this is `contributor.credit` from `imennyk.yaml`; without one, the person's local file (`$IMENNYK_OPERATOR`, or `$XDG_CONFIG_HOME/imennyk/operator.yaml`, or `~/.config/imennyk/operator.yaml`; sample — [operator.sample.yaml](../assets/operator.sample.yaml)).
+1. `node <skill>/scripts/indexing.mjs operator` prints the author; exit code 3 — not set up yet.
+2. Not set up — **ask the person** how to credit them: a name and, optionally, a link or email. Do not invent it or take it from git or an account.
+3. Write the answer as one line of Markdown: `node <skill>/scripts/indexing.mjs operator --set "[Name Surname](mailto:email)"` (or just a name, or `[Name](https://…)`). In a workspace the credit goes into `imennyk.yaml`.
 
-`indexing.mjs run-start` і `familysearch-tree.mjs ingest` без автора відмовляють з цим самим поясненням.
+`indexing.mjs run-start` and `familysearch-tree.mjs ingest` refuse without an author with this same explanation.

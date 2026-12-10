@@ -1,15 +1,15 @@
-# Пошук у справах
+# Searching cases
 
-Локальний пошук людей, місць, подій і рядків транскрипції по банках робочої теки. Працює без входу й мережі. Індекс — файл `<тека справи>/.index/search.sqlite` (FTS5): він **завжди відбудовується з банки** й ніколи не є джерелом правди; тека індексу сама себе виключає з git. Банку v18 пошук не мігрує, а відмовляє.
+Local search for persons, places, events and transcription lines across the banks of the workspace. Works without sign-in and network. The index is the file `<case dir>/.index/search.sqlite` (FTS5): it is **always rebuilt from the bank** and is never the source of truth; the index folder excludes itself from git. Search does not migrate a v18 bank, it refuses.
 
-## Команди
-`node <скіл>/scripts/search.mjs <build|status|find|remove> …`; усі мають `--help`, `--json` і `--workspace`; коди виходу 0, 1, 2.
+## Commands
+`node <skill>/scripts/search.mjs <build|status|find|remove> …`; all have `--help`, `--json` and `--workspace`; exit codes 0, 1, 2.
 
-| Команда | Що |
+| Command | What |
 |---|---|
-| `search.mjs find <слова…> [--case СПРАВА]… [--kind person\|place\|event\|segment]… [--limit N] [--no-build]` | знайти записи з усіма словами (кожне — початок слова). Регістр, наголоси й кирилиця чи латинка не мають значення (Ковальчук = Ковалчук = Kowalczuk); написання, як набрано, — першим. Без `--case` шукає в усіх справах робочої теки й спершу добудовує застарілі індекси; `--no-build` їх не будує, а називає й виключає |
-| `search.mjs build [справа…]` | відбудувати індекси справ (без аргументів — усіх справ робочої теки, що мають банку) |
-| `search.mjs status [справа…]` | кожен індекс: `fresh` (зібраний із банки як є), `stale` (банка змінилась або індекс зібрала інша версія), `missing` |
-| `search.mjs remove [справа…]` | видалити теку індексу; банка лишається |
+| `search.mjs find <words…> [--case CASE]… [--kind person\|place\|event\|segment]… [--limit N] [--no-build]` | find records with all the words (each is a word prefix). Case, accents and Cyrillic vs Latin do not matter (`Ковальчук` = `Ковалчук` = `Kowalczuk`); the spelling as typed comes first. Without `--case` it searches all cases of the workspace and first rebuilds stale indexes; `--no-build` does not build them but names and excludes them |
+| `search.mjs build [case…]` | rebuild the indexes of cases (without arguments, of all cases of the workspace that have a bank) |
+| `search.mjs status [case…]` | each index: `fresh` (built from the bank as it is), `stale` (the bank changed or another version built the index), `missing` |
+| `search.mjs remove [case…]` | delete the index folder; the bank stays |
 
-Після запису в банку (читання, виправлення в Гортачі) індекс стає `stale`: `find` сам його добудує. Ранжування між справами наближене, а точне слово від префікса не відрізняється.
+After a write to the bank (reading, a correction in Gortach) the index becomes `stale`: `find` rebuilds it itself. Ranking across cases is approximate, and an exact word is not distinguished from a prefix.

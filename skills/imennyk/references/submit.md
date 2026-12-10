@@ -1,44 +1,44 @@
-# Надсилання банки в Предок і юніти
+# Submitting a bank to Predok, and units
 
-Як запакувати проіндексовану справу, надіслати її в Предок і подивитись стан юнітів. Усе тут потребує входу ([predok-login.md](predok-login.md)); без нього справа індексується й переглядається, як звичайно ([offline.md](offline.md)). Усі команди мають `--help` і `--json` (на stdout один об'єкт JSON, текст для людини — на stderr).
+How to pack an indexed case, submit it to Predok and see the state of units. Everything here needs sign-in ([predok-login.md](predok-login.md)); without it a case is indexed and reviewed as usual ([offline.md](offline.md)). All commands have `--help` and `--json` (one JSON object on stdout, text for the human on stderr).
 
-## Головне правило: числа й правила бере сервер, не скіл
-Ні версій банки, ні порогів якості, ні меж розміру, ні юнітів цей документ не називає: вони змінюються на сервері. Усе це агент бере з відповіді `pack`, `submit`, `units` чи сервера й переказує як є. Про юніти за внески скіл сам нічого не обіцяє: що сказав сервер — те й правда.
+## The main rule: numbers and rules come from the server, not the skill
+This document names no bank versions, quality thresholds, size limits or units: they change on the server. The agent takes all of it from the answer of `pack`, `submit`, `units` or the server and relays it as is. The skill itself promises nothing about units for contributions: what the server said is the truth.
 
-## Стан на сьогодні (грудень 2026)
-- Предок приймає банки лише тієї версії, яку сам називає, і поки що це **не** версія, яку веде Іменник (нова версія банки — v20: розмітка й відмітка «перевірено людиною»). Тому **`pack` банки v20 відмовляє з кодом виходу 5 і причиною `version`** (`--json`: `error: rejected`, `reason: version`) — чекати чи обходити не треба.
-- Агент каже людині прямо: «Предок ще не приймає цю версію банки; пакет збирається, коли сервер її дозволить. Банка при цьому в порядку: її можна читати, переглядати в Гортачі й шукати в ній». Іменник версію банки не знижує, а `pack` її не мігрує. Дізнайся актуальне з відповіді `pack` (`--json`: поле з дозволеними версіями), а не з цього тексту.
-- Коли сервер дозволить версію банки, цей розділ про стан застаріє раніше за решту: покладайся на відповіді команд.
+## State today (December 2026)
+- Predok accepts banks only of the version it names itself, and for now that is **not** the version Imennyk keeps (the new bank version is v20: markup and the «перевірено людиною» mark). So **`pack` of a v20 bank refuses with exit code 5 and reason `version`** (`--json`: `error: rejected`, `reason: version`) — no need to wait or work around it.
+- The agent tells the person plainly: "Predok does not accept this bank version yet; the package will be built once the server allows it. The bank itself is fine: it can be read, reviewed in Gortach and searched." Imennyk does not downgrade the bank version, and `pack` does not migrate it. Learn the current state from the answer of `pack` (`--json`: the field with allowed versions), not from this text.
+- Once the server allows the bank version, this section on the state will go stale before the rest: rely on the commands' answers.
 
-- **Справа, яку Предок уже знає.** Якщо справу банки взято зі знімка словника (`indexing.mjs source <справа> <S…>`), `pack` (і `submit`, коли пакет зроблено раніше) **попереджає**: сторінки, які вже залито в Предок, вдруге не приймаються — ні дочитані записи, ні нова розмітка, а внесок, де нових сканів немає, Предок відхиляє як дубль. Це попередження, не відмова (`--json`: `known_source`, `notices`). Які саме сторінки вже залито, Іменник не знає — перелік не вигадуй; перекажи людині попередження як є. Для справи, вписаної `source-add`, попередження немає.
+- **A case Predok already knows.** If the bank's case was taken from a dictionary snapshot (`indexing.mjs source <case> <S…>`), `pack` (and `submit`, when the package was made earlier) **warns**: pages already loaded into Predok are not accepted a second time — neither records read further nor new markup, and a contribution with no new scans is rejected by Predok as a duplicate. This is a warning, not a refusal (`--json`: `known_source`, `notices`). Imennyk does not know which pages exactly are already loaded — do not invent a list; relay the warning to the person as is. For a case entered with `source-add` there is no warning.
 
-## Перед пакуванням
-- Вхід у Предок (`imennyk.mjs status`).
-- У банці є джерело (справа зі сховищем): справу, яку Предок знає, бере `indexing.mjs source <справа> <S…>` зі знімка словника; справу, якої Предок ще не знає, людина вписує `indexing.mjs source-add <справа> --repository … --callno … --title … --type … --period …` ([workflow.md](workflow.md#звірка-з-ддб-перед-читанням)); SQL агент не пише.
-- Банка проіндексована, а **відсоток помилок виміряний**: людина перевірила в Гортачі людей прогону ([review.md](review.md)), а `run-report` показує відсоток. Без виміру `pack` не запакує. Перевірених людей має бути не менше за мінімум приймання на сервері: **його число бере `pack` з відповіді Предка** — не з пам'яті. Якщо `pack` каже, що вимір замалий, поясни людині це за його відповіддю (з числами з відповіді): вимір більшає, коли вона перевіряє в Гортачі ще людей.
-- Скан у банці має публічну адресу `http(s)`: куратор бере скани за нею. Банка, де прочитаний скан лежить лише на диску автора, не приймається.
+## Before packing
+- Signed in to Predok (`imennyk.mjs status`).
+- The bank has a source (a case with a repository): a case Predok knows is taken by `indexing.mjs source <case> <S…>` from a dictionary snapshot; a case Predok does not know yet is entered by the person with `indexing.mjs source-add <case> --repository … --callno … --title … --type … --period …` ([workflow.md](workflow.md#checking-against-ddb-before-reading-звірка-з-ддб-перед-читанням)); the agent writes no SQL.
+- The bank is indexed, and the **error rate is measured**: the person checked the persons of the run in Gortach ([review.md](review.md)), and `run-report` shows the rate. Without a measurement `pack` will not pack. Checked persons must be no fewer than the server's acceptance minimum: **`pack` takes that number from Predok's answer** — not from memory. If `pack` says the measurement is too small, explain it to the person from its answer (with the numbers from the answer): the measurement grows as they check more persons in Gortach.
+- A scan in the bank has a public `http(s)` address: the curator takes scans from it. A bank where a read scan lies only on the author's disk is not accepted.
 
-## Пакування
-`node <скіл>/scripts/imennyk.mjs pack <справа>` — перевіряє банку так само, як перевіряє сервер, і збирає `<ключ справи>.imennyk.zip` (там `manifest.json` і банка під назвою `case.sqlite`, як того хоче Предок). Банку `pack` лише читає: не мігрує й не змінює.
-- Текстові поля (довжини, керівні символи, звертання до читача) перевіряє лише сервер і може відхилити банку з причиною `content`. Вимір (перевірені люди й виправлені серед них) сервер бере по всіх прогонах, що залишили дані, — `pack` робить так само й друкує саме цей вимір; прогін без даних не рахується, а маніфест описує останній прогін із даними.
-- Дозволені версії банки, межу розміру й пороги якості `pack` бере з Предка. Вхід для цього не потрібен (умови приймання Предок віддає всім). Без мережі, коли Предок не відповів, або з `--offline` він перевіряє решту й **каже, що саме не звірено** (рядки `? not checked: …`, у `--json` — `unverified`) — не вважай такий пакет перевіреним.
-- Невідповідність — відмова з причиною (`version`, `schema`, `quality`, `content`, `format`); виправляти треба банку, а не пакет.
-- Вимір менший чи гірший за поріг: пакет без `--allow-weak-sample` не збирається. Це не спосіб пройти приймання: сервер таку банку відхилить. Прапорець ставить лише людина, яка це розуміє; агент його не пропонує як вихід.
-- Версію банки не обходь і не «знижуй»: поясни людині (див. «Стан на сьогодні») і зупинись.
+## Packing
+`node <skill>/scripts/imennyk.mjs pack <case>` — checks the bank the same way the server does and builds `<case key>.imennyk.zip` (containing `manifest.json` and the bank named `case.sqlite`, as Predok wants). `pack` only reads the bank: it does not migrate or change it.
+- Text fields (lengths, control characters, addressing the reader) are checked only by the server, which may reject the bank with reason `content`. The server takes the measurement (checked persons and corrected among them) over all runs that left data — `pack` does the same and prints exactly this measurement; a run without data does not count, and the manifest describes the last run with data.
+- `pack` takes allowed bank versions, the size limit and quality thresholds from Predok. No sign-in is needed for this (Predok gives the acceptance terms to everyone). Without network, when Predok did not answer, or with `--offline`, it checks the rest and **says what exactly was not checked** (lines `? not checked: …`, in `--json` — `unverified`) — do not treat such a package as checked.
+- A mismatch is a refusal with a reason (`version`, `schema`, `quality`, `content`, `format`); fix the bank, not the package.
+- Measurement smaller or worse than the threshold: the package is not built without `--allow-weak-sample`. This is not a way through acceptance: the server will reject such a bank. Only a person who understands this sets the flag; the agent does not offer it as a way out.
+- Do not work around or "downgrade" the bank version: explain it to the person (see "State today") and stop.
 
-## Надсилання
-`node <скіл>/scripts/imennyk.mjs submit <пакет>`.
-- Спершу команда **показує текст умов надсилання** і питає людину. **Агент не відповідає `yes` за людину.** Без термінала команда відмовляє, доки не задано `--accept-terms <версія>`; цей прапорець ставиш лише після того, як людина прочитала текст умов (його друкує та сама команда) і сказала «так», і версія в прапорці має бути чинною.
-- Файл іде напряму в сховище. Команда друкує те, що відповів Предок; нічого від себе про юніти не додавай.
-- Коди виходу: 0 надіслано; 1 помилка; 2 неправильні аргументи; 3 потрібен вхід; 4 відмова за юнітами; 5 Предок не прийняв запит.
+## Submitting
+`node <skill>/scripts/imennyk.mjs submit <batch>`.
+- First the command **shows the text of the submission terms** and asks the person. **The agent does not answer `yes` for the person.** Without a terminal the command refuses until `--accept-terms <version>` is given; set this flag only after the person has read the terms text (the same command prints it) and said "yes", and the version in the flag must be current.
+- The file goes straight to storage. The command prints what Predok answered; add nothing of your own about units.
+- Exit codes: 0 submitted; 1 error; 2 wrong arguments; 3 sign-in needed; 4 refused over units; 5 Predok did not accept the request.
 
-## Відмови сервера — не повторювати й не обходити
-- **Код 4 (юніти).** Сьогодні жодна з цих команд його на практиці не дає (`units` і `dictionary` безкоштовні), але правило лишається, якщо сервер колись відмовить: не повторюй і не обходь. Поясни людині своїми словами, що сказав сервер: що вичерпано й коли оновиться, і дай посилання з відповіді. Чисел і правил з пам'яті не називай.
-- **Код 5.** Предок не прийняв запит: надсилання вимкнене, файл завеликий, змінились умови, версію банки не приймають, вичерпано добову межу словників. Прочитай `message` і `reason` в `--json`, поясни людині за відповіддю й не повторюй наосліп.
-- **Код 3.** Потрібен вхід — [predok-login.md](predok-login.md).
+## Server refusals: do not repeat or work around
+- **Code 4 (units).** Today none of these commands gives it in practice (`units` and `dictionary` are free), but the rule stays in case the server ever refuses: do not repeat or work around. Explain to the person in your own words what the server said: what is exhausted and when it renews, and give the link from the answer. Name no numbers or rules from memory.
+- **Code 5.** Predok did not accept the request: submission disabled, file too large, terms changed, bank version not accepted, daily dictionary limit exhausted. Read `message` and `reason` in `--json`, explain to the person from the answer, and do not repeat blindly.
+- **Code 3.** Sign-in needed — [predok-login.md](predok-login.md).
 
-## Юніти
-`node <скіл>/scripts/imennyk.mjs units [--days]` — стан юнітів, коли оновиться ліміт, внески, їхні стани й текст сервера біля внеску: `Reason:` — причина відхилення, повернення чи відкликання, `Note:` — примітка до іншого внеску (для прийнятого сервер пише там, які скани пропущено як уже залиті; це не причина й не відмова) (`--days` — ще 30 діб). Безкоштовна й працює, коли ліміт вичерпано. Текст про юніти — слова сервера. Нарахування юнітів за банки вмикає сервер окремим перемикачем: скіл не обіцяє юнітів за внески — лише переказує відповідь `units` і `submit`.
+## Units
+`node <skill>/scripts/imennyk.mjs units [--days]` — the state of units, when the limit renews, contributions, their states and the server's text next to a contribution: `Reason:` — the reason for rejection, return or withdrawal, `Note:` — a note on another contribution (for an accepted one the server writes there which scans were skipped as already loaded; this is not a reason or a refusal) (`--days` — 30 more days). Free, and works when the limit is exhausted. Text about units is the server's words. Crediting units for banks is turned on by the server with a separate switch: the skill promises no units for contributions — it only relays the answer of `units` and `submit`.
 
-## Вихід
-`node <скіл>/scripts/imennyk.mjs logout` — [predok-login.md](predok-login.md).
+## Exit
+`node <skill>/scripts/imennyk.mjs logout` — [predok-login.md](predok-login.md).

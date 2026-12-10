@@ -1,9 +1,9 @@
-# Довідка для читання
+# Reading aids
 
-Загальний список, який агент може переглянути, коли читає скан. Інструменти його не читають: словник кожної справи живе в її банці (`hints`, `dictionary` читання).
+A general list the agent may look at while reading a scan. The tools do not read it: each case's dictionary lives in its bank (`hints`, the reading's `dictionary`).
 
-| Файл | Що |
+| File | What |
 |---|---|
-| [words-registers.tsv](words-registers.tsv) | скорочення й формули метричних книг → повна форма → значення: метрики Російської імперії (російська мова, XIX — поч. XX ст.) і, другим розділом, галицькі греко-католицькі метрики (латина, польська, кирилиця; кінець 18 — 19 ст.) |
+| [words-registers.tsv](words-registers.tsv) | abbreviations and formulas of metric books → full form → meaning: metric books of the Russian Empire (Russian, 19th – early 20th c.) and, as a second section, Galician Greek Catholic metric books (Latin, Polish, Cyrillic; late 18th – 19th c.) |
 
-Файл — текст UTF-8, колонки через табуляцію, рядки з `#` — шапка. Лише слова, без людей.
+The file is UTF-8 text, tab-separated columns, lines starting with `#` are the header. Words only, no people.

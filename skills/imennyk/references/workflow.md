@@ -1,104 +1,104 @@
-# Читання сканів справи в банку
-Типова задача: є скани архівної справи (метрична книга, сповідний розпис, ревізька казка), іноді ще й машинна транскрипція (HTR); треба прочитати кожен запис і записати все, що він дає, у **банку** — локальну базу `bank.sqlite` справи. Цей документ — порядок роботи агента. Команди нижче — `node <скіл>/scripts/indexing.mjs <команда> <справа> …`, де `<скіл>` — тека `SKILL.md`, а `<справа>` — ключ справи робочої теки (`ДАЖО-1-74-406`) або шлях до теки справи.
+# Reading the scans of a case into a bank
+A typical task: there are scans of an archival case (metric book, confession register, revision tale), sometimes with a machine transcription (HTR) too; each record must be read and everything it gives written into the **bank** («банка») — the case's local database `bank.sqlite`. This document is the agent's order of work. The commands below are `node <skill>/scripts/indexing.mjs <command> <case> …`, where `<skill>` is the folder of `SKILL.md` and `<case>` is a case key of the workspace (`ДАЖО-1-74-406`) or the path to a case folder.
 
-Банку спершу переглядає людина ([review.md](review.md)), і лише потім її заливають у базу даних (наприклад, у ддб) інструментами тієї бази. Іменник у бази нічого не пише.
+A person reviews the bank first ([review.md](review.md)), and only then is it loaded into a database (for example, ddb) by that database's tools. Imennyk writes nothing into databases.
 
-Перед читанням нового типу документа — файл типу в [document-types/](document-types/README.md).
+Before reading a new document type — the type's file in [document-types/](document-types/README.md).
 
-## Що на вході
-- Скани однієї справи. Скани FamilySearch — [familysearch-scans.md](familysearch-scans.md). Скан називаємо номером зображення («603»); префікс (`n_003`, `n_057-058`) — лише коли номер неоднозначний. Ім'я скана стає сторінкою цитати.
-- Відомості про справу від власника: сховище, шифр, назва, посилання на скани; для кількох парафій справи — перший скан кожної.
-- Необов'язково: транскрипція HTR (`<скан>.txt`, `<скан>.lines.json`). Це лише підказка, де рядок і які слова шукати; читаємо завжди зі скана.
+## Input
+- Scans of one case. FamilySearch scans — [familysearch-scans.md](familysearch-scans.md). A scan is named by its image number («603»); a prefix (`n_003`, `n_057-058`) only when the number is ambiguous. The scan name becomes the page of the citation.
+- Facts about the case from the owner: repository, call number, title, link to the scans; for several parishes in a case, the first scan of each.
+- Optional: an HTR transcription (`<scan>.txt`, `<scan>.lines.json`). It is only a hint at where a line is and which words to look for; we always read from the scan.
 
-## Тека справи
-У робочій теці ([workspace.md](workspace.md)) справа має ключ `<архів>-<шифр>` (напр. `ДАЖО-1-74-406`, `workspace.mjs key`):
-- `<тека справ>/<ключ>/bank.sqlite` — банка: скани, рядки тексту, особи, двори й події, зв'язки, атрибути, сумніви, словник справи, прогони (автор, модель, сесія, sha порядку читання, відсоток помилок);
-- `<тека сирих сканів>/<ключ>/` — повнорозмірні скани `<ім'я скана>.jpg`; їх не комітять, Гортач показує з них потрібне місце. Шляхи друкує `workspace.mjs case <ключ>`.
+## The case folder
+In the workspace ([workspace.md](workspace.md)) a case has the key `<archive>-<call-number>` (e.g. `ДАЖО-1-74-406`, `workspace.mjs key`):
+- `<cases dir>/<key>/bank.sqlite` — the bank: scans, text lines, persons, households and events, ties, attributes, doubts, the case dictionary, runs (author, model, session, sha of the reading procedure, error rate);
+- `<raw scans dir>/<key>/` — full-size scans `<scan name>.jpg`; they are not committed, Gortach shows the needed spot from them. `workspace.mjs case <key>` prints the paths.
 
-Без робочої теки справа — тека за шляхом, як раніше: `bank.sqlite` і `raw/` усередині неї.
+Without a workspace a case is a folder at a path, as before: `bank.sqlite` and `raw/` inside it.
 
-**Одна справа — одна тека і одна база.** Нова парафія тієї самої справи — новий прогін у наявній базі ([нижче](#нова-парафія-тієї-самої-справи)). Банки й скани справжніх справ містять імена людей: у публічні репозиторії вони не потрапляють.
+**One case — one folder and one database.** A new parish of the same case is a new run in the existing database ([below](#a-new-parish-of-the-same-case)). Banks and scans of real cases contain people's names: they do not go into public repositories.
 
-## Команди
-| Команда | Що робить |
+## Commands
+| Command | What it does |
 |---|---|
-| `operator [--set <підпис>]` | без справи: друкує автора індексування або записує його ([workspace.md](workspace.md#хто-індексує)); у робочій теці — у `imennyk.yaml` |
-| `init` | створює базу; у теці, де база вже є, нічого не змінює |
-| `scans <scans.json>` | додає скани: `[{name, url, width, height, md5?}]`; `name` стане сторінкою цитати |
-| `run-start --model … [--session … --effort … --sha … --note …]` | створює прогін з автором індексування, друкує його номер; `--note` називає парафію; без налаштованого автора відмовляє |
-| `hints [--kind given\|patronymic\|surname]` | друкує словник справи й імена, по батькові та прізвища, уже прочитані в цій базі |
-| `ingest <прогін> <reading.json>` | перевіряє схемою й пише читання одного скана в одній транзакції; слова словника, що вже є з іншим `canon`, не змінює, а називає в `dictionarySkipped` |
-| `compact <прогін> <файл>` | читання сповідки в компактній нотації ([confession.md](document-types/confession.md)) |
-| `run-report <прогін>` | що база знає про прогін: модель, скани, сумніви, відсоток помилок |
-| `households` | дає двір особам старої бази, що його не мають |
-| `merge <інша справа>` | додає банку іншої справи до цієї (скани мають різнитися) |
-| `dump <файл.sqlite>` | текстовий дамп для `git diff` (`git config diff.sqlite.textconv "node <скіл>/scripts/indexing.mjs dump"`) |
+| `operator [--set <credit>]` | no case: prints the indexing author or records it ([workspace.md](workspace.md#who-indexes)); in a workspace — into `imennyk.yaml` |
+| `init` | creates the database; in a folder that already has one, changes nothing |
+| `scans <scans.json>` | adds scans: `[{name, url, width, height, md5?}]`; `name` becomes the page of the citation |
+| `run-start --model … [--session … --effort … --sha … --note …]` | creates a run with the indexing author, prints its number; `--note` names the parish; refuses without a configured author |
+| `hints [--kind given\|patronymic\|surname]` | prints the case dictionary and the given names, patronymics and surnames already read in this database |
+| `ingest <run> <reading.json>` | checks against the schema and writes the reading of one scan in one transaction; dictionary words already present with a different `canon` are not changed but named in `dictionarySkipped` |
+| `compact <run> <file>` | a confession register reading in compact notation ([confession.md](document-types/confession.md)) |
+| `run-report <run>` | what the database knows about a run: model, scans, doubts, error rate |
+| `households` | gives a household to persons of an old database that lack one |
+| `merge <other case>` | adds the bank of another case to this one (scans must differ) |
+| `dump <file.sqlite>` | text dump for `git diff` (`git config diff.sqlite.textconv "node <skill>/scripts/indexing.mjs dump"`) |
 
-Кожна команда, крім `dump`, має `--json` (на stdout один об'єкт JSON замість тексту), а кожна — `--help`. Будь-яка команда, що відкриває базу, застосовує нові міграції схеми; базу новішої версії старіший скрипт не відкриє.
+Every command except `dump` has `--json` (one JSON object on stdout instead of text), and every one has `--help`. Any command that opens the database applies new schema migrations; an older script will not open a database of a newer version.
 
-## Порядок роботи
-1. **Автор.** `operator`; не налаштовано — спитати людину, як її підписати, і записати `operator --set` ([workspace.md](workspace.md#хто-індексує)).
-2. **Справа.** `init`. Якщо банка йтиме в базу, до якої є доступ, — звірка з нею ([нижче](#звірка-з-ддб-перед-читанням)). Зібрати `scans.json` (назва, посилання на сторінку цитати, ширина, висота, MD5) і додати `scans`. Скачати повнорозмірні скани в теку сирих сканів справи (`raw/` теки справи або `<тека сирих сканів>/<ключ>/`). Скани вже в теці людини — нічого не качати: `scans.yaml` і посилання за [local-scans.md](local-scans.md), а `scans.json` тоді — лише назви й посилання.
-3. **Огляд.** Переглянути перші скани цілком: обкладинка, титул, будова сторінки, заголовки колонок; які скани — яка частина (народження, шлюби, смерті), який рік; чи сторінка — розворот на два скани. Титул і обкладинку не перетворюємо на осіб: їхній зміст — атрибутом скана.
-4. **Прогін.** `run-start --model <модель> --note "<парафія>, скани …"`. Усі скани парафії читаються одним прогоном, навіть якщо частинами.
-5. **Розмітка.** Якщо стоять пакети розмітки ([markup.md](markup.md)), `node <скіл>/scripts/markup.mjs run <справа>` знаходить рядки кожного скана; тоді читання прив'язується до них ([нижче](#читання-з-розміткою)). Немає пакетів чи розмітки — крок пропускаємо: читання з боксами працює, як раніше.
-6. **Читання.** Кожен скан — збільшеними фрагментами (нижче), потім JSON читання (або компактна нотація) → `ingest`. Тимчасові файли — поза текою справи; після запису вони не потрібні.
-7. **Після читання.** `run-report <прогін>`; базу закомітити (у приватний репозиторій справ, якщо він є) на контрольній точці. Далі людина переглядає сумніви й перевіряє людей у Гортачі ([review.md](review.md)): з цього рахується відсоток помилок прогону.
+## Order of work
+1. **Author.** `operator`; not set up — ask the person how to credit them and record it with `operator --set` ([workspace.md](workspace.md#who-indexes)).
+2. **Case.** `init`. If the bank will go into a database you have access to — check against it ([below](#checking-against-ddb-before-reading-звірка-з-ддб-перед-читанням)). Build `scans.json` (name, link to the citation page, width, height, MD5) and add it with `scans`. Download full-size scans into the case's raw scans folder (`raw/` of the case folder or `<raw scans dir>/<key>/`). Scans already in the person's folder — download nothing: `scans.yaml` and links per [local-scans.md](local-scans.md), and `scans.json` then holds only names and links.
+3. **Survey.** Look at the first scans whole: cover, title page, page layout, column headings; which scans are which part (births, marriages, deaths), which year; whether a page is a spread over two scans. The title page and cover are not turned into persons: their content goes into a scan attribute.
+4. **Run.** `run-start --model <model> --note "<parish>, scans …"`. All scans of a parish are read in one run, even if in parts.
+5. **Markup.** If the markup packages are installed ([markup.md](markup.md)), `node <skill>/scripts/markup.mjs run <case>` finds the lines of each scan; the reading is then tied to them ([below](#reading-with-markup-читання-з-розміткою)). No packages or no markup — skip the step: reading with boxes works as before.
+6. **Reading.** Each scan in enlarged fragments (below), then the reading JSON (or compact notation) → `ingest`. Temporary files go outside the case folder; after writing they are not needed.
+7. **After reading.** `run-report <run>`; commit the database (into the private case repository, if there is one) at a checkpoint. Then the person reviews the doubts and checks people in Gortach ([review.md](review.md)): the run's error rate is computed from that.
 
-## Читання
-Скани читаємо збільшеними фрагментами, а не цілою сторінкою: дрібний рукопис на цілій сторінці не прочитати. З ImageMagick (`magick`):
+## Reading («Читання»)
+Read scans in enlarged fragments, not the whole page: small handwriting on a whole page cannot be read. With ImageMagick (`magick`):
 ```
-# смуги на всю ширину, ~400 px заввишки, з перекриттям, ×1,6
-magick 603.jpg -crop 1240x400+0+300 -resize 160% <тимчасова тека>/603_300.jpg
-# одна колонка, ×2,3
-magick 603.jpg -crop 640x370+540+400 -resize 230% <тимчасова тека>/603_c.png
-# одне слово, ×4–5
-magick 603.jpg -crop 300x60+880+530 -resize 400% <тимчасова тека>/w.png
-# порівняти два місця (той самий почерк, те саме слово)
+# full-width strips, ~400 px high, overlapping, ×1.6
+magick 603.jpg -crop 1240x400+0+300 -resize 160% <temp dir>/603_300.jpg
+# one column, ×2.3
+magick 603.jpg -crop 640x370+540+400 -resize 230% <temp dir>/603_c.png
+# one word, ×4–5
+magick 603.jpg -crop 300x60+880+530 -resize 400% <temp dir>/w.png
+# compare two spots (the same hand, the same word)
 magick a.png b.png -append cmp.png
 ```
-Для розвороту сповідки — `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>`: смуги лівої й правої сторінки з лінійкою пікселів скана. Вирізок не зберігаємо.
+For a confession register spread — `node <skill>/scripts/scan-crops/crops.mjs <scan.jpg> <dir>`: strips of the left and right page with a ruler in scan pixels. Crops are not kept.
 
-Скани бувають різні, навіть в одній справі:
-- **Чистий скан сторінки** часто читається цілим зображенням; збільшують лише сумнівні слова.
-- **Фото книги** (тінь, перспектива, край сусідньої сторінки): спершу зменшена копія (`-resize 45%`), щоб знайти межі сторінки й колонок; потім смуги по колонці тексту з запасом ліворуч — обрізаний початок рядка губить ім'я.
-- **Порядок файлів не завжди порядок сторінок.** Ліва сторінка може бути в пізнішому файлі, один файл — розворот, інший — повтор чи збільшений фрагмент. Пару «ліва — права» визначають за кількістю записів і за людьми. Повтори — атрибутом скана, не особами.
-- **Запис, що виходить за партію**, дочитують з наступного файла.
+Scans differ, even within one case:
+- **A clean page scan** often reads as a whole image; only doubtful words are enlarged.
+- **A photo of a book** (shadow, perspective, edge of the next page): first a reduced copy (`-resize 45%`) to find the page and column borders; then strips along the text column with a margin on the left — a cut-off line start loses the name.
+- **File order is not always page order.** The left page may be in a later file, one file a spread, another a repeat or an enlarged fragment. The left–right pair is determined by the number of records and by the people. Repeats go into a scan attribute, not persons.
+- **A record running past the batch** is finished from the next file.
 
-Перевірки, що ловлять помилки читання:
-- **Лічильники.** Наскрізні номери (хлопчики й дівчатка в метриці, чоловіки й жінки в сповідці) мають іти підряд; пропуск — пропущений запис чи скан.
-- **Підсумки** місяця, року, парафії мають збігатися з лічильниками.
-- **«—», „** у колонках дат і номерів — «те саме, що вище».
-- **Місяць** пишуть над першою датою місяця; дата з іншим місяцем («31 д.» у січні) — з попереднього року.
-- **Ім'я й день.** Дитині дають ім'я святого, чия пам'ять поруч із днем хрещення: сумнівне ім'я звіряємо з календарем.
-- **Повтори.** Священник, дяк, хресні часто однакові в багатьох записах: важко прочитане в одному місці читається в іншому.
-- **Словник справи** (`hints`): слово зі словника підтверджує прочитане, не зі словника — привід перечитати, але не заміна прочитаного.
-- **HTR** — підказка, де шукати; її слово не беремо, поки не бачимо його на скані.
-- Скорочення й формули метрик — [dictionaries/words-registers.tsv](dictionaries/words-registers.tsv). Це довідка для читання, інструмент її не читає.
+Checks that catch reading errors:
+- **Counters.** Running numbers (boys and girls in a metric book, men and women in a confession register) must be consecutive; a gap is a missed record or scan.
+- **Totals** of a month, year, parish must match the counters.
+- «—», «„» in date and number columns — "same as above".
+- **The month** is written above its first date; a date with another month («31 д.» in January) is from the previous year.
+- **Name and day.** A child is given the name of a saint commemorated near the baptism day: check a doubtful name against the calendar.
+- **Repeats.** The priest, the sexton, godparents are often the same across many records: what is hard to read in one place reads in another.
+- **The case dictionary** (`hints`): a dictionary word confirms what was read; a word not in the dictionary is a reason to reread, but not a replacement for what was read.
+- **HTR** is a hint at where to look; do not take its word until you see it on the scan.
+- Metric book abbreviations and formulas — [dictionaries/words-registers.tsv](dictionaries/words-registers.tsv). It is a reading reference; the tool does not read it.
 
-## Читання в JSON
-Агент не пише SQL: на кожен скан складає JSON читання і віддає його в `ingest`. Схема відхиляє невалідне читання з поясненням. У базі лишаються рядки тексту, місця, двори чи події з особами (ім'я, по батькові, прізвище, стать, вік, бокси), зв'язки, атрибути, сумніви й нові слова словника. Бокси й рядки читання стають сегментами нової розмітки скана (`layout` з походженням `reading`, `segment` з полігоном у частках скана й текстом рядка), а кожна особа, подія, зв'язок, місце, згадка імені й сумнів вказує на свій сегмент. На розміченому моделлю скані місце дають рядки розмітки — [«Читання з розміткою»](#читання-з-розміткою). Повторне читання скана іншим прогоном додає нову версію розмітки й нові рядки, старі не змінює.
+## Reading into JSON («Читання в JSON»)
+The agent does not write SQL: for each scan it composes a reading JSON and passes it to `ingest`. The schema rejects an invalid reading with an explanation. The database keeps text lines, places, households or events with persons (given name, patronymic, surname, gender, age, boxes), ties, attributes, doubts and new dictionary words. Boxes and reading lines become segments of a new scan markup (`layout` with origin `reading`, `segment` with a polygon in fractions of the scan and the line text), and every person, event, tie, place, name mention and doubt points to its segment. On a scan with model markup the markup lines give the location — ["Reading with markup"](#reading-with-markup-читання-з-розміткою). Rereading a scan in another run adds a new markup version and new lines; the old ones are not changed.
 
-- **Дворові відомості й записи.** Сповідний двір читається в `households[]` (подія `confession`, голова). Метричний, шлюбний, нотаріальний запис — подія в `events[]`: `type` (`birth`, `marriage`, `death` …), `date` (`РРРР`, `РРРР-ММ`, `РРРР-ММ-ДД`), `reg_date` (день акту, коли він інший, як хрещення чи поховання), `number`, `place`; одна особа — `main: true`, у кожної особи може бути своє `place` (село), зв'язки — ті самі типи. Вік рахується від року `date`. Приклад — [metric-books-latin.md](document-types/metric-books-latin.md).
-- **Усе, що дає запис.** Кожна названа людина — особа: дитина, батьки, хресні, священник, свідки; голова двору й усі члени двору. Нічого не домислювати: чого в записі немає, того в банці немає.
-- **Написання — як у документі**, дореформене («Вѣра», «Иванъ», «Никаноровъ»): осучаснення й канонічні форми — справа заливки в базу.
-- **Імена без позначок сумніву.** У полях імені, по батькові й прізвища — найімовірніший повний варіант; `?` і `…` схема відхиляє. Інші варіанти й видимі літери — у `doubts` (`variants`, `read`).
-- **Слово, якого не розібрано зовсім, — порожнє поле:** ім'я без прізвища чи прізвище без імені, а не вгадування; сумнів про видимі літери — у `doubts`. Не розібрано жодного слова особи — особи немає, а місце йде у звіт прогону. Те саме правило, коли читання з'єднують із вже внесеними записами іншої бази.
-- **Сумнів — лише про прочитане слово:** ім'я, по батькові, прізвище чи назву місця (`element`: `given`, `patronymic`, `surname`, `place`). Зв'язок, якого рядок не називає, просто не пишеться; потрібну заувагу — атрибутом `note`. Сумнів без свого боксу бере бокс особи.
-- **Відомості без колонки — атрибути** (`occupation`, `status`, `marital`, `note`, `serial` …) в особи, двору або скана (`scan_attributes`: порожня сторінка, титул, двір продовжується). Невідомий тип схема відхиляє.
-- **Вік** `X` у відомості року `N` дає народження `[N−X−1, N−X]`, позначене як обчислене.
-- **Бокс** — прямокутник вирізки, з якої агент читав, у пікселях скана; у банці він стає сегментом: двір чи запис — сегмент `record`, особа з рядком — `line`, бокс частини імені — `word`. Бокс за межами скана схема відхиляє. Перед записом корисно накласти бокси на скан і переглянути. Коли скан розмічено моделлю, місце запису й особи дають рядки розмітки, а бокси лишаються лише для слів ([нижче](#читання-з-розміткою)).
-- **Двір через розрив сторінки або скана:** у наступному читанні двір із `continues: {scan, household}` і членами без голови.
-- Правила конкретного типу (номер двору, голова-жінка, ролі в метриці) — у файлі типу в [document-types/](document-types/README.md).
+- **Household lists and records.** A confession household is read into `households[]` (event `confession`, head). A metric, marriage, notarial record is an event in `events[]`: `type` (`birth`, `marriage`, `death` …), `date` (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`), `reg_date` (the day of the act when it differs, like baptism or burial), `number`, `place`; one person has `main: true`, each person may have their own `place` (village), ties are the same types. Age is counted from the year of `date`. Example — [metric-books-latin.md](document-types/metric-books-latin.md).
+- **Everything the record gives.** Every named person is a person: child, parents, godparents, priest, witnesses; the head of household and all household members. Invent nothing: what is not in the record is not in the bank.
+- **Spelling as in the document**, pre-reform («Вѣра», «Иванъ», «Никаноровъ»): modernisation and canonical forms are the job of loading into the database.
+- **Names without doubt marks.** Given name, patronymic and surname fields hold the most likely full variant; the schema rejects `?` and `…`. Other variants and visible letters go into `doubts` (`variants`, `read`).
+- **A word not made out at all is an empty field:** a given name without a surname or a surname without a given name, not a guess; a doubt about the visible letters goes into `doubts`. Not one word of a person made out — no person, and the spot goes into the run report. The same rule applies when a reading is joined with records already entered from another database.
+- **A doubt is only about a read word:** given name, patronymic, surname or place name (`element`: `given`, `patronymic`, `surname`, `place`). A tie the line does not name is simply not written; a needed remark goes into a `note` attribute (in English; document words as written). A doubt without its own box takes the person's box.
+- **Facts without a column are attributes** (`occupation`, `status`, `marital`, `note`, `serial` …) of a person, household or scan (`scan_attributes`: blank page, title page, household continues). The schema rejects an unknown type.
+- **Age** `X` in a list of year `N` gives birth `[N−X−1, N−X]`, marked as computed.
+- **A box** is the rectangle of the crop the agent read from, in scan pixels; in the bank it becomes a segment: a household or record — segment `record`, a person with a line — `line`, a box of a name part — `word`. The schema rejects a box outside the scan. Before writing it helps to overlay the boxes on the scan and look. When a scan has model markup, the markup lines give the location of the record and persons, and boxes remain only for words ([below](#reading-with-markup-читання-з-розміткою)).
+- **A household across a page or scan break:** in the next reading, the household with `continues: {scan, household}` and members without a head.
+- Rules of a particular type (household number, a woman as head, roles in a metric record) — in the type's file in [document-types/](document-types/README.md).
 
-## Читання з розміткою
-Коли скан розмічено моделлю (`markup.mjs run`), читання посилається на рядки розмітки, а не малює прямокутники: подія вказує на **запис**, кожна особа — на свій **рядок**, частина імені з боксом — на **слово** в рядку. Модель знаходить лише рядки; записи складає читання з рядків, а слова — з боксів.
+## Reading with markup («Читання з розміткою»)
+When a scan has model markup (`markup.mjs run`), the reading refers to the markup lines instead of drawing rectangles: an event points to a **record**, each person to their **line**, a name part with a box to a **word** in the line. The model finds only lines; the reading builds records from lines, and words from boxes.
 
-1. **Рядки скана:** `node <скіл>/scripts/markup.mjs lines <справа> <скан>` — id сегмента, порядок читання й рамка в пікселях (`x y w×h`), згори вниз (`--json` — масив). Рядок можна вирізати: `markup.mjs crop <справа> <id> <файл>` або `magick` за пікселями.
-2. **`lines[]`:** кожен рядок, який читання використовує, — `{key, segment: <id>, text?}`; текст — транскрипція рядка як у документі (бажано, але не обов'язково). Рядок, якого модель не знайшла, — `{key, box, text?}`; рядок, якого на цьому скані немає (запис продовжується на іншому скані), — `{key, text}` без місця.
-3. **Запис:** двір (`households[]`) чи запис реєстру (`events[]`) — `lines: [ключі його рядків]` у порядку читання: усі рядки запису, разом із примітками під ним і рядком священника, якщо вони належать саме цьому запису. З них `ingest` будує сегмент `record`; `box` запису лише розширює його (наприклад, на графу, якої модель не знайшла). `line` у записі не пишемо.
-4. **Особа:** `line` — ключ рядка, де стоїть її ім'я; у записі з одного рядка можна не писати. `box` особи не пишемо.
-5. **Слова:** `given_box`, `patronymic_box`, `surname_box`, `box` місця, сумніву, атрибута чи зв'язку — прямокутник слова в пікселях; він має лежати щонайменше половиною на рядку (спершу на рядку своєї особи), і `ingest` обрізає його рамкою рядка. Слів без боксу не буває: згадка без боксу вказує на рядок особи, сумнів про ім'я — на слово цього імені або рядок особи.
+1. **Scan lines:** `node <skill>/scripts/markup.mjs lines <case> <scan>` — segment id, reading order and frame in pixels (`x y w×h`), top to bottom (`--json` — an array). A line can be cropped: `markup.mjs crop <case> <id> <file>` or `magick` by pixels.
+2. **`lines[]`:** each line the reading uses is `{key, segment: <id>, text?}`; the text is the line's transcription as in the document (desirable, not required). A line the model did not find is `{key, box, text?}`; a line not on this scan (the record continues on another scan) is `{key, text}` without a location.
+3. **Record:** a household (`households[]`) or a register record (`events[]`) has `lines: [keys of its lines]` in reading order: all lines of the record, including the notes under it and the priest's line, if they belong to this very record. From them `ingest` builds a `record` segment; the record's `box` only extends it (for example, to a column the model did not find). Do not write `line` in a record.
+4. **Person:** `line` is the key of the line holding their name; in a one-line record it may be omitted. Do not write a person's `box`.
+5. **Words:** `given_box`, `patronymic_box`, `surname_box`, the `box` of a place, doubt, attribute or tie — the word's rectangle in pixels; at least half of it must lie on a line (first on its person's line), and `ingest` clips it to the line's frame. There are no words without a box: a mention without a box points to the person's line, a doubt about a name to that name's word or the person's line.
 
 ```json
 {
@@ -120,31 +120,31 @@ magick a.png b.png -append cmp.png
 }
 ```
 
-Правила, які перевіряє `ingest` (читання відхиляється цілим, помилка називає ключ):
-- сегмент — рядок розмітки **цього** скана з контуром; один рядок моделі — один рядок читання;
-- рядок — щонайбільше в одному записі; у кожного запису, що дає подію, є `lines`;
-- особа без `line` — лише в записі з одного рядка;
-- бокс слова лежить на рядку читання щонайменше половиною.
+Rules `ingest` checks (the reading is rejected whole, the error names the key):
+- a segment is a markup line of **this** scan with an outline; one model line — one reading line;
+- a line is in at most one record; every record that gives an event has `lines`;
+- a person without `line` only in a one-line record;
+- a word box lies at least half on a reading line.
 
-Читання записується новою розміткою `reading` скана: запис, копії рядків моделі з прочитаним текстом, слова. Розмітка моделі не змінюється; повторне читання іншим прогоном — ще одна розмітка `reading`. Читання без `segment` і без `lines` у записах пишеться по-старому, навіть на розміченому скані. Сповідки можна читати й пакетом через API моделі ([batch-reading.md](batch-reading.md)): запит показує id рядків моделі, відповідь — компактна нотація. Компактна нотація сповідки прив'язує рядки осіб до рядків моделі сама, а текст рядка особи (`=`) і рядки поза дворами (`line`: заголовок села, підсумок, підпис) кладе на ці рядки ([confession.md](document-types/confession.md), «Текст рядків»). Що до чого прив'язувати в кожному типі документа — файл типу в [document-types/](document-types/README.md).
+The reading is written as a new `reading` markup of the scan: the record, copies of the model lines with the read text, the words. The model markup does not change; rereading in another run is one more `reading` markup. A reading without `segment` and without `lines` in records is written the old way, even on a scan with markup. Confession registers can also be read as a batch through the model API ([batch-reading.md](batch-reading.md)): the request shows the ids of the model lines, the answer is compact notation. The compact confession notation ties persons' lines to model lines by itself, and puts a person's line text (`=`) and lines outside households (`line`: village heading, total, signature) on those lines ([confession.md](document-types/confession.md), "Row text"). What to tie to what in each document type — the type's file in [document-types/](document-types/README.md).
 
-## Звірка з ддб перед читанням
-Якщо банка йтиме в базу, до якої є доступ (ддб), перед читанням беремо з неї вже відомі записи, щоб заливка взяла ті самі, а не створила копії. Немає доступу — крок пропускаємо.
+## Checking against ddb before reading («Звірка з ддб перед читанням»)
+If the bank will go into a database you have access to (ddb), before reading take the records it already knows, so that loading reuses them instead of creating copies. No access — skip the step.
 
-**Знімки Предка** ([dictionaries.md](dictionaries.md); без входу й мережі їх немає, і так теж можна). Коли людина ввійшла в Предок (`imennyk.mjs login`) і знає id парафії чи місця (`P…` з адреси його сторінки на Предку), перед читанням: `node <скіл>/scripts/imennyk.mjs dictionary pull <справа> <P…>`. Знімки прізвищ, місць і справ лягають у теку справи (`dictionaries/`) і стають базою під словником справи: `hints` їх показує (примітка `Predok`), читання вирівнює прізвища до форм Предка, `ingest` дає прочитаному місцю id Предка в `ddb_map`, коли назва (і тип, якщо прочитано) однозначно збігається з місцем знімка. Справу Предка в банку додає `node <скіл>/scripts/indexing.mjs source <справа> <S…>` (друкує локальний id для поля `source` читання). Ту саму пару сьогодні вдруге не питають; код виходу 5 — добова межа знімків, тоді працюємо без них. Без знімків усе працює як раніше.
+**Predok snapshots** ([dictionaries.md](dictionaries.md); without sign-in and network there are none, and that is fine too). When the person has signed in to Predok (`imennyk.mjs login`) and knows the id of the parish or place (`P…` from the address of its page on Predok), before reading: `node <skill>/scripts/imennyk.mjs dictionary pull <case> <P…>`. Snapshots of surnames, places and cases land in the case folder (`dictionaries/`) and become the base under the case dictionary: `hints` shows them (note `Predok`), the reading aligns surnames to Predok's forms, `ingest` gives a read place its Predok id in `ddb_map` when the name (and type, if read) matches a snapshot place unambiguously. A Predok case is added to the bank by `node <skill>/scripts/indexing.mjs source <case> <S…>` (prints the local id for the reading's `source` field). The same pair is not asked twice on one day; exit code 5 is the daily snapshot limit, then work without them. Without snapshots everything works as before.
 
-1. **Сховище і джерело.** `pack` вимагає в банці джерело — справу зі сховищем. Справу, яку Предок уже знає (є в знімку справ, `imennyk.mjs dictionary pull`), бере `node <скіл>/scripts/indexing.mjs source <справа> <S…>` — з її id Предка. Справу, якої Предок ще не знає, людина вписує сама: `node <скіл>/scripts/indexing.mjs source-add <справа> --repository "<повна назва чи абревіатура сховища>" --callno <фонд/опис/справа> --title "<назва справи>" --type <тип> --period <рік чи проміжок>`. Поля дає людина або титул справи; агент не вигадує їх і не пише SQL. Шифр — через `/` (`1/77/1234`), тип — `register` (метрики), `confession` (сповідки), `census` (ревізії, переписи) чи інший з довідки команди, період — `1850`, `1850-03` або `1850..1852`. Назву сховища краще писати як у Предку: за точною назвою чи абревіатурою його впізнає заливка. Справу, яку вже має знімок, `source-add` не пише й відсилає до `source <S…>`. Читання посилається на джерело полем `source` (локальний id, який друкує команда). Без `source` `ingest` прив'язує скан до справи сам, лише коли вона в банці одна (і пише про це `sourceFrom: "only"`); якщо справ кілька чи жодної, скан лишається без справи, а `ingest` попереджає (`warnings`) — тоді додати справу чи `source` і прочитати скан знову.
-2. **Місця.** Парафія, церква, села парафії й сусідні населені пункти — у словник справи (`dictionary` читання, вид `place`): `word` — написання на скані, `canon` — назва в базі, `note` — `ddb:<id місця>`.
-3. **Імена, по батькові й прізвища місцевості** — у той самий словник (види `given`, `patronymic`, `surname`).
+1. **Repository and source.** `pack` requires a source in the bank — a case with a repository. A case Predok already knows (in the cases snapshot, `imennyk.mjs dictionary pull`) is taken by `node <skill>/scripts/indexing.mjs source <case> <S…>` — with its Predok id. A case Predok does not know yet the person enters themselves: `node <skill>/scripts/indexing.mjs source-add <case> --repository "<full name or abbreviation of the repository>" --callno <fond/opys/sprava> --title "<case title>" --type <type> --period <year or range>`. The person or the case's title page gives the fields; the agent does not invent them and does not write SQL. The call number uses `/` (`1/77/1234`), the type is `register` (metric books), `confession` (confession registers), `census` (revisions, censuses) or another from the command's help, the period `1850`, `1850-03` or `1850..1852`. Better write the repository name as in Predok: loading recognizes it by the exact name or abbreviation. A case the snapshot already has is not written by `source-add`, which points to `source <S…>`. A reading refers to the source with the `source` field (the local id the command prints). Without `source`, `ingest` ties a scan to the case by itself only when the bank has exactly one (and says so with `sourceFrom: "only"`); if there are several cases or none, the scan stays without a case and `ingest` warns (`warnings`) — then add the case or `source` and read the scan again.
+2. **Places.** The parish, church, villages of the parish and neighbouring settlements go into the case dictionary (the reading's `dictionary`, kind `place`): `word` — the spelling on the scan, `canon` — the name in the database, `note` — `ddb:<place id>`.
+3. **Given names, patronymics and surnames of the area** go into the same dictionary (kinds `given`, `patronymic`, `surname`).
 
-Словник дописують читанням, у якого є `dictionary` і немає дворів. Слово, яке в словнику справи вже є з іншим `canon`, не перезаписується. Словники — лише свої, у банці цієї справи: з інших справ підказок немає.
+The dictionary is extended by a reading that has `dictionary` and no households. A word already in the case dictionary with a different `canon` is not overwritten. Dictionaries are only the case's own, in this case's bank: there are no hints from other cases.
 
-## Нова парафія тієї самої справи
-Окремої теки не заводять. У теці, де `bank.sqlite` уже є:
-- `init` нічого не змінює; `scans` додає скани нової парафії (назви не повторюються);
-- `run-start --note "<парафія>, скани …"` створює новий прогін; прогони, що були, не змінюються;
-- звірка з базою — для місць і людей цієї парафії; `hints` дає словник і імена з попередніх прогонів цієї бази;
-- `run-report` і відсоток помилок — свої для прогону; у Гортачі вгорі вибирають прогін.
+## A new parish of the same case
+No separate folder is created. In the folder that already has `bank.sqlite`:
+- `init` changes nothing; `scans` adds the new parish's scans (names do not repeat);
+- `run-start --note "<parish>, scans …"` creates a new run; existing runs are not changed;
+- the check against the database is for the places and people of this parish; `hints` gives the dictionary and names from earlier runs of this database;
+- `run-report` and the error rate are per run; in Gortach the run is chosen at the top.
 
-## Після перегляду
-Відсоток помилок прогону стоїть у банці (таблиця `run`). Банку заливають у базу її власними інструментами; Іменник цього не робить.
+## After review
+The run's error rate is in the bank (table `run`). The bank is loaded into a database by that database's own tools; Imennyk does not do it.

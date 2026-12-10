@@ -1,22 +1,22 @@
-# Типи документів
+# Document types
 
-Кожен тип архівного документа, який індексує Іменник, має тут свій файл: як виглядає сторінка, що в ній читати, що з цього стає в банці (подія, особи, зв'язки, атрибути) і які пастки відомі. Агент, що береться за справу нового для нього типу, читає файл типу **перед** [workflow.md](../workflow.md) (там загальний порядок роботи й команди, однаковий для всіх типів).
+Each type of archival document Imennyk indexes has its own file here: what a page looks like, what to read on it, what it becomes in the bank (event, persons, ties, attributes) and the known pitfalls. An agent taking on a case of a type new to it reads the type's file **before** [workflow.md](../workflow.md) (the general order of work and the commands, the same for all types).
 
-| Тип | Файл | Подія в банці | Люди в записі |
+| Type | File | Event in the bank | People in a record |
 |---|---|---|---|
-| Сповідні розписи / відомості (Російська імперія, православні) | [confession.md](confession.md) | `confession` — один двір | голова двору й усі члени двору, зі зв'язками |
-| Метричні книги (народження, шлюби, смерті) | [metric-books.md](metric-books.md) | `birth`, `marriage`, `death` — у `events[]` читання | дитина, батьки, хресні, священник, свідки… |
-| Метричні книги Галичини: шлюби, латинська форма «Sponsus — Sponsa — Testes» (старий бланк 1780-х – 1860-х і двомовний 1870-х і пізніше; порядок читання запису, літери, які плутають, перевірка за іншими записами парафії) | [metric-books-latin.md](metric-books-latin.md) | `marriage` — у `events[]` | наречений, наречена, їхні батьки, свідки, священник |
+| Confession registers (Russian Empire, Orthodox) | [confession.md](confession.md) | `confession` — one household | the head of household and every household member, with ties |
+| Metric books (births, marriages, deaths) | [metric-books.md](metric-books.md) | `birth`, `marriage`, `death` — in `events[]` of the reading | child, parents, godparents, priest, witnesses… |
+| Galician metric books: marriages, Latin form «Sponsus — Sponsa — Testes» (the old form of the 1780s – 1860s and the bilingual one of the 1870s and later; order of reading a record, letters that get confused, checking against other records of the parish) | [metric-books-latin.md](metric-books-latin.md) | `marriage` — in `events[]` | groom, bride, their parents, witnesses, priest |
 
-Двір сповіді — подія `confession`, читається `households[]`. Усі інші документи — записи (метрики, шлюбні оголошення, нотаріальні акти): подія з датою й місцем у `events[]`, люди з ролями-зв'язками; формат — [workflow.md](../workflow.md), «Читання в JSON».
+A confession household is a `confession` event, read as `households[]`. All other documents are records (metric entries, marriage banns, notarial deeds): an event with a date and place in `events[]`, people with role ties; format — [workflow.md](../workflow.md), "Reading into JSON".
 
-## Розмітка: що до чого прив'язувати
-Коли скан розмічено моделлю, читання прив'язує сутності до рядків розмітки ([workflow.md](../workflow.md), «Читання з розміткою»). Модель дає лише рядки; запис складає читання.
+## Markup: what to attach to what
+When a scan is marked up by the model, the reading attaches entities to markup lines ([workflow.md](../workflow.md), "Reading with markup"). The model gives only lines; the reading builds the record.
 
-| Тип | Запис (`record`, на нього вказує подія) | Рядок особи (`line`) | Слова (`word`) | Надійність |
+| Type | Record (`record`, the event points to it) | Person's line (`line`) | Words (`word`) | Reliability |
 |---|---|---|---|---|
-| Сповідний розпис | рядки членів двору, від голови до останнього члена | рядок у колонці імен, де ім'я особи | бокси імен, якщо агент їх дає; компактна нотація слів не дає | прив'язку робить компактна нотація сама; як модель ріже таблицю на справжніх сторінках, не виміряно ([confession.md](confession.md#розмітка)) |
-| Метрична книга | рядки запису на цьому скані: дата, ім'я, батьки, хресні, священник | рядок, де стоїть ім'я | бокси імен і прізвищ | рядки на бланку з графами можуть різатися по графах ([metric-books.md](metric-books.md#розмітка)) |
-| Галицькі шлюби (латинська форма) | рядки запису в усіх графах разом із примітками й «Copulavit» під ним | рядок, де ім'я | бокси імен; «n.» прізвища матері — окреме слово | як у метриках ([metric-books-latin.md](metric-books-latin.md#розмітка)) |
+| Confession register | the lines of the household members, from the head to the last member | the line in the name column holding the person's name | name boxes, if the agent gives them; the compact notation gives no words | the compact notation does the attaching itself; how the model cuts the table on real pages is not measured ([confession.md](confession.md#markup)) |
+| Metric book | the record's lines on this scan: date, name, parents, godparents, priest | the line holding the name | boxes of given names and surnames | lines on a form with columns may be cut by column ([metric-books.md](metric-books.md#markup)) |
+| Galician marriages (Latin form) | the record's lines in all columns together with the notes and «Copulavit» under it | the line holding the name | name boxes; «n.» of the mother's surname is a separate word | as in metric books ([metric-books-latin.md](metric-books-latin.md#markup)) |
 
-Новий тип: файл за тим самим планом — зовнішній вигляд, колонки, подія й ролі, зв'язки, правила читання, пастки, розмітка (що є записом і рядком особи), приклади справ — і рядок у цій таблиці.
+A new type: a file on the same plan — appearance, columns, event and roles, ties, reading rules, pitfalls, markup (what is a record and a person's line), example cases — and a row in this table.

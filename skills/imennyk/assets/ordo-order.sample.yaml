@@ -1,45 +1,46 @@
 # A sample Ordo order (https://github.com/solvek/ordo) for one case of Imennyk.
-# The case, the archive and the paths are fictional: replace the key АРХ-1-2-3,
+# The case, the archive and the paths are fictional: replace the key ARC-1-2-3,
 # /path/to/imennyk/skills/imennyk (the folder of the skill) and the scans.
-# Put the file into the folder of the case, e.g. cases/АРХ-1-2-3/order/АРХ-1-2-3.yaml,
+# Put the file into the folder of the case, e.g. cases/ARC-1-2-3/order/ARC-1-2-3.yaml,
 # and run `ordo check` and `ordo start` from the workspace (the folder with imennyk.yaml).
 # Rules behind it: references/long-runs.md.
-title: Метрична книга АРХ 1/2/3 (1863) — читання Gemini Neon через Antigravity
+title: Metric book ARC 1/2/3 (1863) — reading by Gemini Neon through Antigravity
 context: |
-  СПРАВА
-  Прочитати метричну книгу парафії (народження, шлюби, смерті) зі справи АРХ 1/2/3, скани 10–25, у банку Іменника.
-  Ключ справи — АРХ-1-2-3; банка — cases/АРХ-1-2-3/bank.sqlite; скани — raw/АРХ-1-2-3/. Прогін 1
-  (antigravity:gemini-4-neon, high). Після читання людина переглядає банку в Гортачі.
+  CASE
+  Read the parish metric book (births, marriages, deaths) of case ARC 1/2/3, scans 10–25, into an Imennyk bank.
+  Case key: ARC-1-2-3; bank: cases/ARC-1-2-3/bank.sqlite; scans: raw/ARC-1-2-3/. Run 1
+  (antigravity:gemini-4-neon, high). After reading, a person reviews the bank in Gortach.
 
-  РЕЦЕПТ ЧИТАННЯ
-  Як читати цю форму — в Іменнику; його читає кожна задача, що дивиться на скани:
-  /path/to/imennyk/skills/imennyk/references/document-types/metric-books.md і
-  /path/to/imennyk/skills/imennyk/references/workflow.md («Читання», «Читання з розміткою», «Читання в JSON»).
-  Файлів Іменника не правиш: чого бракує рецептові — у notes.md, розділ «Для рецепта Іменника».
+  READING RECIPE
+  How to read this form is in Imennyk; every task that looks at scans reads it:
+  /path/to/imennyk/skills/imennyk/references/document-types/metric-books.md and
+  /path/to/imennyk/skills/imennyk/references/workflow.md ("Reading", "Reading with markup", "Reading into JSON").
+  Do not edit Imennyk's files: what the recipe lacks goes into notes.md, section "For the Imennyk recipe".
 
-  ФАЙЛИ
-  Тека наряду — cases/АРХ-1-2-3/order/ (шляхи нижче — від робочої теки).
-  - notes.md — ПРАВИЛА СПРАВИ: прочитай повністю на початку кожної задачі. Будова книги, команди (дослівно),
-    прийняті написання, «Власникові», «Для наступних задач», «Для рецепта Іменника». Лише правила й рішення.
-  - journal.md — журнал задач: допиши в кінець, що зробила задача (цифри); повністю не читай.
-  - r/<скан>.json — JSON читання скана (те, що пішло в ingest).
-  - tmp/ — вирізки; нові картинки лише сюди.
+  FILES
+  Order folder: cases/ARC-1-2-3/order/ (paths below are relative to the workspace).
+  - notes.md: CASE RULES. Read it in full at the start of every task. Structure of the book, commands (verbatim),
+    accepted spellings, "For the owner", "For later tasks", "For the Imennyk recipe". Only rules and decisions.
+  - journal.md: task journal. Append what the task did (numbers); never read it in full.
+  - r/<scan>.json: the JSON reading of a scan (what went into ingest).
+  - tmp/: crops; new images only here.
 
-  ПАМ'ЯТЬ МІЖ СЕСІЯМИ
-  Одиниця роботи — скан. Після кожного скана: JSON у r/<скан>.json, ingest пройшов, рядок у journal.md,
-  statePatch з last (останній записаний скан). Обірвану задачу наступна сесія продовжує з last.
+  MEMORY BETWEEN SESSIONS
+  The unit of work is a scan. After each scan: JSON in r/<scan>.json, ingest passed, a line in journal.md,
+  statePatch with last (the last written scan). The next session continues a broken task from last.
 
-  ПРАВИЛА
-  - Команди оболонки — лише поодинці, дослівно як у notes.md: без &&, ;, |, cd, змінних і перенаправлень.
-    Ланцюжок відхиляється цілим, і сесія закінчується без результату. Файли читай і пиши інструментами файлів.
-  - У банку пиши лише через indexing.mjs ingest; bank.sqlite не відкривай напряму.
-  - Читай збільшеними вирізками рядків (markup.mjs lines, потім markup.mjs crop), а не цілим сканом.
-  - Що незрозуміло — сумнів у читанні й рядок у notes.md, «Власникові»; виконавці читання питань не ставлять.
-  - git не комітиш.
+  RULES
+  - Shell commands only one at a time, verbatim as in notes.md: no &&, ;, |, cd, variables or redirections.
+    A chain is refused whole, and the session ends with no result. Read and write files with file tools.
+  - Write into the bank only through indexing.mjs ingest; never open bank.sqlite directly.
+  - Read enlarged crops of lines (markup.mjs lines, then markup.mjs crop), not the whole scan.
+  - Anything unclear: a doubt in the reading and a line in notes.md, "For the owner" (in Ukrainian);
+    reading executors ask no questions.
+  - Do not commit to git.
 
-  СТАН
-  Ключі: last (останній записаний скан), read (записів і осіб прочитано). Змінюй лише свої ключі, кожен повним
-  значенням.
+  STATE
+  Keys: last (the last written scan), read (records and persons read). Change only your own keys, each with its
+  full value.
 planner: { plugin: claude-code, name: claude-opus-5-5, effort: medium }
 decider: { plugin: claude-code, name: claude-opus-5-5, effort: medium }
 settings:
@@ -63,16 +64,16 @@ settings:
 state: {}
 tasks:
   - id: prep
-    title: Підготувати справу й правила
+    title: Prepare the case and the rules
     model: { plugin: claude-code, name: claude-sonnet-5-5, effort: medium }
     prompt: |
-      Перевір, що є банка зі сканами 10–25 і прогін 1 (indexing.mjs run-report); немає прогону — run-start
-      --model antigravity:gemini-4-neon --effort high. Розміть рядки (markup.mjs run). Переглянь перші скани й
-      запиши в notes.md будову книги й команди читання дослівно, з повними шляхами. У proposal опиши задачі
-      читання по 2–3 скани (модель { plugin: antigravity, name: gemini-4-neon, effort: high }), потім check і
-      owner-review.
+      Check that there is a bank with scans 10–25 and run 1 (indexing.mjs run-report); if there is no run, run-start
+      --model antigravity:gemini-4-neon --effort high. Mark up the lines (markup.mjs run). Look over the first scans and
+      write into notes.md the structure of the book and the reading commands verbatim, with full paths. In proposal
+      describe reading tasks of 2–3 scans each (model { plugin: antigravity, name: gemini-4-neon, effort: high }), then
+      check and owner-review.
   - id: read-10-12
-    title: Прочитати скани 10–12
+    title: Read scans 10–12
     model: { plugin: antigravity, name: gemini-4-neon, effort: high }
     after: [prep]
-    prompt: Прочитай скани 10–12 за notes.md і запиши кожен у прогін 1.
+    prompt: Read scans 10–12 following notes.md and write each one into run 1.

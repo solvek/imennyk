@@ -1,25 +1,25 @@
-# Розмітка скана
+# Scan markup («Розмітка скана»)
 
-**Розмітка** — рядки тексту на скані з контурами (у частках розміру скана, 0–1). Модель знаходить лише рядки; записи складає читання з рядків, слова — з боксів читання. Розмітка необов'язкова: без неї читання з боксами працює, як раніше. Вона працює без входу в Предок і без мережі.
+**Markup** — the lines of text on a scan with outlines (in fractions of the scan size, 0–1). The model finds only lines; reading builds records from lines and words from reading boxes. Markup is optional: without it reading with boxes works as before. It works without sign-in to Predok and without network.
 
-## Команди
-`node <скіл>/scripts/markup.mjs <run|lines|crop> <справа> …`; усі мають `--help` і `--json`.
+## Commands
+`node <skill>/scripts/markup.mjs <run|lines|crop> <case> …`; all have `--help` and `--json`.
 
-| Команда | Що |
+| Command | What |
 |---|---|
-| `markup.mjs run <справа> [скан…] [--model ФАЙЛ] [--runtime ТЕКА] [--no-equalize]` | знайти рядки сканів справи (тих, чий файл лежить у теці сирих сканів) і записати їх у банку як нову розмітку `origin = 'model'`; скан, уже розмічений тим самим інструментом, пропускає; скан, чий файл не збігається з розміром чи md5 у банці, відмовляє. Перед моделлю контраст скана вирівнюється, щоб бліде чорнило не губилося; `--no-equalize` це вимикає (назва інструмента тоді закінчується на `noeq`) |
-| `markup.mjs lines <справа> <скан>` | рядки останньої розмітки моделі скана в порядку читання: id сегмента (його читання називає в `lines[].segment`), порядок і рамка в пікселях (`x y w×h`); моделі й середовища не потребує |
-| `markup.mjs crop <справа> <id сегмента> <файл>` | вирізати рамку сегмента зі скана в JPEG (для уважного читання) |
+| `markup.mjs run <case> [scan…] [--model FILE] [--runtime DIR] [--no-equalize]` | find the lines of the case's scans (those whose file is in the raw scan folder) and write them to the bank as a new markup `origin = 'model'`; skips a scan already marked up by the same tool; refuses a scan whose file does not match the size or md5 in the bank. Before the model the scan's contrast is equalized so faint ink is not lost; `--no-equalize` turns this off (the tool name then ends in `noeq`) |
+| `markup.mjs lines <case> <scan>` | the lines of the scan's latest model markup in reading order: segment id (reading names it in `lines[].segment`), order and frame in pixels (`x y w×h`); needs neither the model nor the runtime |
+| `markup.mjs crop <case> <segment id> <file>` | cut the segment's frame from the scan into a JPEG (for close reading) |
 
-## Що потрібно
-- **Модель** іде зі скілом: `assets/blla.onnx` (опис походження — `assets/blla.onnx.md`). Інша — `--model` чи `$IMENNYK_BLLA_MODEL`.
-- **Два пакети** — `onnxruntime-node` і `sharp` — у скіл не входять (нативний код однієї платформи). Для `run` і `crop` їх ставлять у теку середовища однією командою; коли їх бракує, `markup.mjs` сам друкує, що виконати:
+## What is needed
+- **The model** comes with the skill: `assets/blla.onnx` (its provenance — `assets/blla.onnx.md`). Another one — `--model` or `$IMENNYK_BLLA_MODEL`.
+- **Two packages** — `onnxruntime-node` and `sharp` — are not part of the skill (native code of one platform). For `run` and `crop` they are installed into the runtime folder with one command; when they are missing, `markup.mjs` itself prints what to run:
   ```bash
   npm install --prefix ~/.cache/imennyk/runtime onnxruntime-node@1.31.1 sharp@0.35.6
   ```
-  npm 11 може при цьому попередити, що `postinstall` пакета `onnxruntime-node` заблоковано: розмітка працює й без нього, попередження можна ігнорувати.
-  Тека середовища — `--runtime`, далі `$IMENNYK_RUNTIME`, далі `$XDG_CACHE_HOME/imennyk/runtime`. `lines` і `--help` пакетів не потребують.
-- Скан має бути в теці сирих сканів справи ([workspace.md](workspace.md)) як `<ім'я скана>.jpg` (`.jpeg`, `.png`, `.webp`).
+  npm 11 may warn that the `postinstall` of `onnxruntime-node` is blocked: markup works without it, the warning can be ignored.
+  The runtime folder — `--runtime`, then `$IMENNYK_RUNTIME`, then `$XDG_CACHE_HOME/imennyk/runtime`. `lines` and `--help` do not need the packages.
+- The scan must be in the case's raw scan folder ([workspace.md](workspace.md)) as `<scan name>.jpg` (`.jpeg`, `.png`, `.webp`).
 
-## Далі
-Читання, що спирається на розмітку (запис → рядки → слова), — [workflow.md](workflow.md#читання-з-розміткою); що до чого прив'язувати в кожному типі документа — [document-types/](document-types/README.md). Розмітка моделі не змінюється: нове читання пише власну розмітку `reading`, а повторний `run` іншим інструментом (інші ваги, нова версія реалізації, `--no-equalize`) додає ще одну. Розмітка версії `imennyk-blla 1.0` зроблена без вирівнювання: на блідих сканах вона пропускає рядки, тож такі скани варто розмітити знову перед читанням.
+## Next
+Reading based on markup (record → lines → words) — [workflow.md](workflow.md#reading-with-markup-читання-з-розміткою); what to attach to what in each document type — [document-types/](document-types/README.md). Model markup does not change: a new reading writes its own `reading` markup, and a repeated `run` with another tool (other weights, a new implementation version, `--no-equalize`) adds one more. Markup of version `imennyk-blla 1.0` was made without equalization: on faint scans it misses lines, so such scans should be marked up again before reading.

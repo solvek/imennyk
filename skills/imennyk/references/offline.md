@@ -1,29 +1,29 @@
-# Робота без Предка
+# Working without Predok
 
-Предок потрібен лише для трьох речей: **словників, надсилання банки й юнітів**. Усе інше Іменник робить сам, без входу й без мережі. Якщо людина не входила в Предок, не хоче чи не може — це не заважає індексувати справу.
+Predok is needed for only three things: **dictionaries, submitting a bank, and units**. Imennyk does everything else itself, without sign-in and without network. If the person has not signed in to Predok, does not want to or cannot, that does not stop indexing a case.
 
-## Що працює без входу й мережі
-| Що | Де |
+## What works without sign-in and network
+| What | Where |
 |---|---|
-| робоча тека, ключі справ, автор індексування | [workspace.md](workspace.md) |
-| розмітка сканів (`markup.mjs`; потрібні лише локальна модель і два пакети) | [markup.md](markup.md) |
-| читання, `ingest`, `compact`, `hints`, `run-report`, `merge`, `dump` | [workflow.md](workflow.md) |
-| Гортач — перегляд і пошук у банках, розмітка на скані, сумніви, перевірка людей, відсоток помилок | [review.md](review.md) |
-| пошук по справах | [search.md](search.md) |
-| експорт справи в GLX (проба) | [export.md](export.md) |
-| скани й дерева FamilySearch (потрібні Chrome і ImageMagick, не Предок) | [familysearch-scans.md](familysearch-scans.md), [familysearch-tree.md](familysearch-tree.md) |
+| workspace, case keys, indexing author | [workspace.md](workspace.md) |
+| scan markup (`markup.mjs`; needs only the local model and two packages) | [markup.md](markup.md) |
+| reading, `ingest`, `compact`, `hints`, `run-report`, `merge`, `dump` | [workflow.md](workflow.md) |
+| Gortach — browsing and search in banks, markup on the scan, doubts, checking persons, error rate | [review.md](review.md) |
+| search across cases | [search.md](search.md) |
+| exporting a case to GLX (trial) | [export.md](export.md) |
+| FamilySearch scans and trees (need Chrome and ImageMagick, not Predok) | [familysearch-scans.md](familysearch-scans.md), [familysearch-tree.md](familysearch-tree.md) |
 
-## Що потребує входу в Предок
-| Що | Команда | Без входу |
+## What needs sign-in to Predok
+| What | Command | Without sign-in |
 |---|---|---|
-| словники | `imennyk.mjs dictionary pull` | не потрібні: словник справи дописує читання; `hints` працює без знімків |
-| перевірка порогів перед пакуванням | `imennyk.mjs pack` | збирає пакет і **каже, що саме не звірено** (дозволені версії, межу розміру, пороги якості); такий пакет не вважай перевіреним |
-| надсилання | `imennyk.mjs submit` | неможливе: без входу код 3, без мережі код 1 («не вдалося з'єднатися») |
-| стан юнітів | `imennyk.mjs units` | неможливий: без входу код 3, без мережі код 1 |
+| dictionaries | `imennyk.mjs dictionary pull` | not needed: reading fills the case dictionary; `hints` works without snapshots |
+| checking thresholds before packing | `imennyk.mjs pack` | builds the package and **says what exactly was not checked** (allowed versions, size limit, quality thresholds); do not treat such a package as checked |
+| submission | `imennyk.mjs submit` | impossible: without sign-in code 3, without network code 1 ("could not connect") |
+| state of units | `imennyk.mjs units` | impossible: without sign-in code 3, without network code 1 |
 
-Вхід — [predok-login.md](predok-login.md); стан і правила надсилання — [submit.md](submit.md).
+Sign-in — [predok-login.md](predok-login.md); submission state and rules — [submit.md](submit.md).
 
-## Що це означає для агента
-- Справа індексується **без жодного знімка словника**: словник справи — у банці, його дописує читання; знімки лише додають базовий шар.
-- Не вимагай входу, поки він справді не потрібен (словники, надсилання, юніти), і не відмовляй людині в індексуванні через його відсутність.
-- Результат без Предка — та сама банка. Її можна переглянути в Гортачі, знайти в ній людей, зберегти й надіслати пізніше.
+## What it means for the agent
+- A case is indexed **without any dictionary snapshot**: the case dictionary is in the bank and reading fills it; snapshots only add a base layer.
+- Do not demand sign-in until it is really needed (dictionaries, submission, units), and do not refuse the person indexing because it is missing.
+- The result without Predok is the same bank. It can be reviewed in Gortach, searched for persons, saved and submitted later.

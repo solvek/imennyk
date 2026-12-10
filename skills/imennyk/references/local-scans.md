@@ -1,36 +1,36 @@
-# Скани в теці людини
-Типово агент сам качає скани справи ([familysearch-scans.md](familysearch-scans.md)). Інший, необов'язковий варіант: людина вже має скани у своїй теці (сама завантажила, отримала з архіву) — тоді агент нічого не качає й індексує прямо з її теки. Файли не копіюються; у теку людини інструменти нічого не пишуть і нічого з неї не видаляють.
+# Scans in the person's folder
+By default the agent downloads the case scans itself ([familysearch-scans.md](familysearch-scans.md)). Another, optional way: the person already has the scans in their own folder (downloaded them, got them from an archive); then the agent downloads nothing and indexes straight from that folder. Files are not copied; the tools write nothing into the person's folder and delete nothing from it.
 
-## 1. Тека й назви сканів
-Спитай людину, де тека зі сканами цієї справи, і подивись на імена файлів (і тек над ними). Назва скана в банці — номер зображення («603»), вона стає сторінкою цитати ([workflow.md](workflow.md#що-на-вході)); з імені файла її треба вміти прочитати.
+## 1. The folder and scan names
+Ask the person where the folder with this case's scans is, and look at the file names (and the folders above them). A scan's name in the bank is the image number («603»); it becomes the citation page ([workflow.md](workflow.md#input)); you must be able to read it from the file name.
 
-У теці справи (поруч із `bank.sqlite`) запиши `scans.yaml`:
+In the case folder (next to `bank.sqlite`) write `scans.yaml`:
 ```yaml
-# Скани цієї справи лежать у теці людини.
-folder: ~/Скани/004567890   # абсолютна, від ~/ або відносно теки справи
-name: '_(\d+)$'             # необов'язково: вираз на ім'я файла без розширення
+# The scans of this case are in the person's folder.
+folder: ~/Скани/004567890   # absolute, from ~/ or relative to the case folder
+name: '_(\d+)$'             # optional: a pattern on the file name without extension
 ```
-- `name` — регулярний вираз: його група 1 (без групи — увесь збіг) стає назвою скана; ціле число — без провідних нулів. Для FamilySearch, де файли звуться `<IGN>/<IGN>_<номер скана>.jpg` (`004567890/004567890_00603.jpg`), — `'_(\d+)$'`: файл стає сканом `603`. Без `name` назва скана — усе ім'я файла без розширення.
-- Пиши вираз в одинарних лапках: у подвійних YAML не приймає `\d`.
-- Файли, що не підходять під вираз (обкладинка, нотатки), інструменти не бачать. Два файли з однією назвою скана — помилка з обома іменами: спитай людину, який із них справжній.
-- Розширення беруться малими, `.jpeg` — як `.jpg`. Гортач показує лише `.jpg`.
+- `name` is a regular expression: its group 1 (with no group, the whole match) becomes the scan name; an integer loses leading zeros. For FamilySearch, where files are named `<IGN>/<IGN>_<scan number>.jpg` (`004567890/004567890_00603.jpg`), use `'_(\d+)$'`: the file becomes scan `603`. Without `name` the scan name is the whole file name without extension.
+- Write the pattern in single quotes: in double quotes YAML does not accept `\d`.
+- Files that do not match the pattern (cover, notes) are invisible to the tools. Two files with the same scan name are an error naming both: ask the person which one is real.
+- Extensions are taken in lower case, `.jpeg` as `.jpg`. Gortach shows only `.jpg`.
 
-Перевір: `node <скіл>/scripts/workspace.mjs case <ключ>` показує теку людини (`scans:`), `workspace.mjs show` — число сирих файлів справи; або відкрий справу в Гортачі.
+Check: `node <skill>/scripts/workspace.mjs case <key>` shows the person's folder (`scans:`), `workspace.mjs show` the number of raw files of the case; or open the case in Gortach.
 
-## 2. Онлайн-посилання кожного скана
-Посилання скана — сторінка цитати: людина за ним має побачити той самий скан онлайн, а `pack` вимагає публічної адреси в кожного скана з читанням ([submit.md](submit.md)). Локальний шлях — не посилання. Визнач посилання сам з імен файлів і тек, перевір його й лише тоді пиши в банку.
+## 2. Online link of each scan
+A scan's link is the citation page: following it, a person must see the same scan online, and `pack` requires a public address for every scan with a reading ([submit.md](submit.md)). A local path is not a link. Work out the links yourself from file and folder names, check them, and only then write them into the bank.
 
-- **FamilySearch.** `<IGN>` у назві теки й файла — номер групи зображень (DGS), число в кінці — номер зображення в групі. Кандидат: `https://www.familysearch.org/search/film/<IGN>?i=<номер − 1>` (`i` рахується від нуля). Це правило — гіпотеза, яку перевіряє контрольна перевірка нижче.
-- **Інші джерела** (сайт архіву, Google Drive тощо): шукай у назвах тек і файлів шифр, номер справи, id файла; якщо людина дала посилання на кілька сканів — виведи з них правило.
-- **Неясно — питай людину**: звідки скани, як відкрити один скан онлайн. Не вигадуй посилань. Немає онлайн-копії — скажи людині, що банку тоді можна індексувати й переглядати, але `pack` її не прийме.
+- **FamilySearch.** `<IGN>` in the folder and file name is the image group number (DGS); the number at the end is the image number in the group. Candidate: `https://www.familysearch.org/search/film/<IGN>?i=<number − 1>` (`i` counts from zero). This rule is a hypothesis that the control check below tests.
+- **Other sources** (archive website, Google Drive etc.): look in folder and file names for a call number, case number, file id; if the person gave links to a few scans, derive the rule from them.
+- **Unclear: ask the person** where the scans come from and how to open one scan online. Do not invent links. No online copy: tell the person that the bank can then be indexed and reviewed, but `pack` will not accept it.
 
-**Контрольна перевірка.** Відкрий кандидати в залогіненому Chrome ([familysearch-scans.md](familysearch-scans.md)) для першого, останнього й кількох сканів посередині: переглядач має показати те саме зображення («Image N of M» з потрібним N тієї самої групи, та сама сторінка, що на локальному файлі). Запиши в банку адресу, на якій переглядач зупинився (для FamilySearch — ark зображення з `view=explore`), як при скачуванні; якщо переглядач не відкрив зображення чи показав інше — правило хибне: шукай інше або питай людину.
+**Control check.** Open the candidates in the signed-in Chrome ([familysearch-scans.md](familysearch-scans.md)) for the first, the last and a few scans in the middle: the viewer must show the same image («Image N of M» with the right N of the same group, the same page as the local file). Write into the bank the address where the viewer stopped (for FamilySearch, the image ark with `view=explore`), as when downloading; if the viewer did not open the image or showed another one, the rule is wrong: look for another or ask the person.
 
-## 3. Скани в банку
-`scans.json` — лише назви й посилання; ширину, висоту й MD5 команда бере з файлів теки людини:
+## 3. Scans in the bank
+`scans.json` holds only names and links; the command takes width, height and MD5 from the files in the person's folder:
 ```json
 [{ "name": "603", "url": "https://www.familysearch.org/ark:/61903/3:1:…?view=explore&groupId=…" }]
 ```
-`node <скіл>/scripts/indexing.mjs scans <справа> scans.json`. Скан без файла — відмова з його назвою, і тоді не додається жоден скан списку.
+`node <skill>/scripts/indexing.mjs scans <case> scans.json`. A scan without a file is refused with its name, and then no scan of the list is added.
 
-Далі все як завжди ([workflow.md](workflow.md)): розмітка, читання, Гортач беруть файли з теки людини. Кнопки «Витерти скани» в Гортачі для такої справи немає.
+Then everything as usual ([workflow.md](workflow.md)): markup, reading, Gortach take the files from the person's folder. Gortach has no «Витерти скани» (wipe scans) button for such a case.

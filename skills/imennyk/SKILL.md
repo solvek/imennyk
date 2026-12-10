@@ -4,67 +4,68 @@ description: Index people in archival documents (metric books, confession lists,
 license: Apache-2.0
 ---
 
-# Іменник
+# Imennyk
 
-Іменник готує дані для заливки в генеалогічну базу: агент читає скани архівної справи і пише все прочитане в **банку** — локальну базу SQLite справи (`bank.sqlite`). Банку переглядає людина, а заливають її в базу (наприклад, у ддб) інструменти тієї бази.
+Imennyk prepares data for loading into a genealogy database: the agent reads the scans of an archival case and writes everything read into a **bank** («банка») — the case's local SQLite database (`bank.sqlite`). A person reviews the bank; that database's own tools load it (for example, into ddb).
 
-`<скіл>` нижче — тека цього файла. Усі скрипти потребують лише Node.js 24 або новішого; розмітці моделлю (`markup.mjs`) потрібні ще два пакети (див. «Скрипти»).
+`<skill>` below is the folder of this file. All scripts need only Node.js 24 or newer; model markup (`markup.mjs`) also needs two packages (see "Scripts").
 
-## Терміни
-- **банка** — `bank.sqlite` однієї архівної справи: скани, особи, події, зв'язки, атрибути, місця, сумніви, словник справи, прогони.
-- **банкувати** — підготувати банку для задачі: отримати скани, прочитати, записати.
-- **прогін** — одне читання в банці: одна модель, одна частина справи (парафія).
-- **сумнів** — прочитане слово (ім'я, по батькові, прізвище, місце), у якому агент не певен; його переглядає людина.
-- **Гортач** — локальний веб для перегляду й пошуку в банках: скани з розміткою й транскрипцією, люди, події, зв'язки, місця, сумніви, перевірка людей і відсоток помилок.
-- **ддб** — генеалогічна база даних Предка, куди заливають банки; Іменник у неї не пише.
+## Terms
+- **bank** («банка») — `bank.sqlite` of one archival case: scans, persons, events, ties, attributes, places, doubts, the case dictionary, runs.
+- **bank** (verb, «банкувати») — prepare a bank for a task: get the scans, read, write.
+- **run** («прогін») — one reading in a bank: one model, one part of a case (a parish).
+- **doubt** («сумнів») — a read word (given name, patronymic, surname, place) the agent is not sure of; a person reviews it.
+- **Gortach** («Гортач») — a local web app to browse and search banks: scans with markup and transcription, people, events, ties, places, doubts, checking of people and the error rate.
+- **ddb** — Predok's genealogy database, where banks are loaded; Imennyk does not write to it.
 
-## Шлях від справи до банки: що прочитати на якому кроці
-| Крок | Документ |
+## From case to bank: what to read at each step
+| Step | Document |
 |---|---|
-| 0. Де працюємо, хто індексує (автор у кожному прогоні) | [references/workspace.md](references/workspace.md) |
-| 1. Скани: скачати з FamilySearch (за потреби) | [references/familysearch-scans.md](references/familysearch-scans.md) |
-| — або скани вже в теці людини: індексувати з неї, посилання визначити й перевірити | [references/local-scans.md](references/local-scans.md) |
-| 2. Розмітка рядків моделлю (необов'язково) | [references/markup.md](references/markup.md) |
-| 3. Словники Предка для справи (необов'язково, потрібен вхід) | [references/dictionaries.md](references/dictionaries.md) |
-| 4. Читання й запис у банку (головне) | [references/workflow.md](references/workflow.md) |
-| — велика справа короткими сесіями ([Ordo](https://github.com/solvek/ordo)): модель для читання, правила наряду | [references/long-runs.md](references/long-runs.md) |
-| — тип документа: будова сторінки, колонки, пастки — **перед** читанням нового типу | [references/document-types/](references/document-types/README.md) |
-| — дерево FamilySearch у банку (замість сканів) | [references/familysearch-tree.md](references/familysearch-tree.md) |
-| — скорочення метрик | [references/dictionaries/](references/dictionaries/README.md) |
-| 5. Перегляд людиною: сумніви, перевірка людей, відсоток помилок | [references/review.md](references/review.md) |
-| 6. Пошук у справах; експорт справи в GLX (проба) | [references/search.md](references/search.md), [references/export.md](references/export.md) |
-| 7. Вхід у Предок, надсилання банки, юніти | [references/predok-login.md](references/predok-login.md), [references/submit.md](references/submit.md) |
-| Що працює без Предка, а що ні | [references/offline.md](references/offline.md) |
+| 0. Where we work, who indexes (the author in every run) | [references/workspace.md](references/workspace.md) |
+| 1. Scans: download from FamilySearch (if needed) | [references/familysearch-scans.md](references/familysearch-scans.md) |
+| — or the scans are already in the person's folder: index from it, determine and check the links | [references/local-scans.md](references/local-scans.md) |
+| 2. Line markup by the model (optional) | [references/markup.md](references/markup.md) |
+| 3. Predok dictionaries for the case (optional, sign-in needed) | [references/dictionaries.md](references/dictionaries.md) |
+| 4. Reading and writing into the bank (the main part) | [references/workflow.md](references/workflow.md) |
+| — a large case in short sessions ([Ordo](https://github.com/solvek/ordo)): the reading model, order rules | [references/long-runs.md](references/long-runs.md) |
+| — document type: page layout, columns, pitfalls — **before** reading a new type | [references/document-types/](references/document-types/README.md) |
+| — a FamilySearch tree in a bank (instead of scans) | [references/familysearch-tree.md](references/familysearch-tree.md) |
+| — metric book abbreviations | [references/dictionaries/](references/dictionaries/README.md) |
+| 5. Review by a person: doubts, checking people, error rate | [references/review.md](references/review.md) |
+| 6. Searching cases; exporting a case to GLX (trial) | [references/search.md](references/search.md), [references/export.md](references/export.md) |
+| 7. Signing in to Predok, submitting a bank, units | [references/predok-login.md](references/predok-login.md), [references/submit.md](references/submit.md) |
+| What works without Predok and what does not | [references/offline.md](references/offline.md) |
 
-**Предок необов'язковий.** Без входу й мережі працюють кроки 0–6 (Гортач із пошуком і експорт у GLX теж): справа індексується, переглядається й шукається без жодного знімка словника. Предок потрібен лише для словників, надсилання й юнітів — [references/offline.md](references/offline.md).
+**Predok is optional.** Without sign-in and network, steps 0–6 work (Gortach with search and GLX export too): a case is indexed, reviewed and searched without any dictionary snapshot. Predok is needed only for dictionaries, submission and units — [references/offline.md](references/offline.md).
 
-## Скрипти
-**CLI відповідає англійською** (повідомлення, помилки, попередження, тексти в `--json`); з людиною говори її мовою й переказуй відповідь команди своїми словами. Кожна можливість — команда зі `--help`; усі, що друкують результат, мають `--json` (один об'єкт JSON на stdout). Скрипт без аргументів чи з `--help` друкує, як ним користуватися. `<справа>` — ключ справи робочої теки або тека справи. Усі скрипти потребують лише Node.js 24 або новішого; розмітці потрібні ще два пакети ([references/markup.md](references/markup.md)).
+## Scripts
+**The CLI answers in English** (messages, errors, warnings, texts in `--json`); speak to the person in their language and retell the command's answer in your own words. Every ability is a command with `--help`; every command that prints a result has `--json` (one JSON object on stdout). A script with no arguments or with `--help` prints its usage. `<case>` is a case key of the workspace or a case folder. All scripts need only Node.js 24 or newer; markup also needs two packages ([references/markup.md](references/markup.md)).
 
-| Скрипт | Що | Документ |
+| Script | What | Document |
 |---|---|---|
-| `node <скіл>/scripts/workspace.mjs <init\|show\|case\|key>` | робоча тека, шляхи й ключі справ | [workspace.md](references/workspace.md) |
-| `node <скіл>/scripts/indexing.mjs <команда> <справа> …` | банка: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `source-add`, `run-report`, `households`, `merge`, `dump` (`dump` без `--json`: дамп і є результат) | [workflow.md](references/workflow.md) |
-| `node <скіл>/scripts/markup.mjs <run\|lines\|crop> <справа> …` | рядки сканів моделлю; рядки скана з id для читання; вирізка сегмента | [markup.md](references/markup.md) |
-| `node <скіл>/scripts/read-batch.mjs <prepare\|accept> <справа> …`, `read-batch.mjs recheck <prepare\|accept> …` | сповідки пакетом Message Batches API: `prepare` — файл запитів сканів, `accept` — результати пакета в прогін (`--files-only` — лише файли); `recheck prepare` і `recheck accept` — другий прохід: підозрілі рядки наново з вирізок за рядками розмітки, виправлення у файли; надсилає пакети окремий виконавець; потрібен `sharp`, як розмітці | [batch-reading.md](references/batch-reading.md) |
-| `node <скіл>/scripts/gortach.mjs [--root <корінь справ>]` | Гортач (довідка — `references/review.md`) — перегляд і пошук усіх даних банок робочої теки: скани з накладеною розміткою й транскрипцією, люди, події, зв'язки, місця; плюс сумніви й відсоток помилок. `--help` друкує параметри. Довготривалий сервер, `--json` не має | [review.md](references/review.md) |
-| `node <скіл>/scripts/export.mjs glx <справа> <тека>` | ПРОБА: пише банку справи як архів GLX (GenealogiX) у нову теку; лише читає банку; `--json`, `--biological-parents`; не для банки дерева FamilySearch | [export.md](references/export.md) |
-| `node <скіл>/scripts/search.mjs <build\|status\|find\|remove> …` | пошук у справах | [search.md](references/search.md) |
-| `node <скіл>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | вхід у Предок; `login` відкриває браузер, і входить у ньому сама людина | [predok-login.md](references/predok-login.md) |
-| `node <скіл>/scripts/imennyk.mjs dictionary <pull\|list> <справа> …` | знімки словників Предка для справи | [dictionaries.md](references/dictionaries.md) |
-| `node <скіл>/scripts/imennyk.mjs <pack\|submit\|units> …` | пакет банки, надсилання в Предок, юніти | [submit.md](references/submit.md) |
-| `node <скіл>/scripts/familysearch-tree.mjs <fetch\|ingest> <справа>` | дерево FamilySearch у банку | [familysearch-tree.md](references/familysearch-tree.md) |
-| `node <скіл>/scripts/scan-crops/crops.mjs <скан.jpg> <тека>` | смуги розвороту з лінійкою; потрібен ImageMagick (`magick`) | [workflow.md](references/workflow.md) |
-| `node <скіл>/scripts/familysearch-scan/*.mjs` | скани FamilySearch; потрібні Chrome на `127.0.0.1:9222` і ImageMagick | [familysearch-scans.md](references/familysearch-scans.md) |
+| `node <skill>/scripts/workspace.mjs <init\|show\|case\|key>` | workspace, paths and case keys | [workspace.md](references/workspace.md) |
+| `node <skill>/scripts/indexing.mjs <command> <case> …` | bank: `operator`, `init`, `scans`, `run-start`, `ingest`, `compact`, `hints`, `source`, `source-add`, `run-report`, `households`, `merge`, `dump` (`dump` has no `--json`: the dump is the result) | [workflow.md](references/workflow.md) |
+| `node <skill>/scripts/markup.mjs <run\|lines\|crop> <case> …` | scan lines by the model; a scan's lines with ids for reading; a crop of a segment | [markup.md](references/markup.md) |
+| `node <skill>/scripts/read-batch.mjs <prepare\|accept> <case> …`, `read-batch.mjs recheck <prepare\|accept> …` | confession registers as a Message Batches API batch: `prepare` — a file of scan requests, `accept` — batch results into a run (`--files-only` — files only); `recheck prepare` and `recheck accept` — second pass: suspicious rows reread from crops by markup lines, corrections into the files; a separate executor sends the batches; needs `sharp`, like markup | [batch-reading.md](references/batch-reading.md) |
+| `node <skill>/scripts/gortach.mjs [--root <cases root>]` | Gortach (reference — `references/review.md`) — browsing and search of all bank data of the workspace: scans with markup and transcription overlaid, people, events, ties, places; plus doubts and error rate. `--help` prints the options. A long-running server, no `--json` | [review.md](references/review.md) |
+| `node <skill>/scripts/export.mjs glx <case> <dir>` | TRIAL: writes the case's bank as a GLX (GenealogiX) archive into a new folder; only reads the bank; `--json`, `--biological-parents`; not for a FamilySearch tree bank | [export.md](references/export.md) |
+| `node <skill>/scripts/search.mjs <build\|status\|find\|remove> …` | searching cases | [search.md](references/search.md) |
+| `node <skill>/scripts/imennyk.mjs <login\|logout\|status> [--json]` | signing in to Predok; `login` opens a browser, and the person signs in there themselves | [predok-login.md](references/predok-login.md) |
+| `node <skill>/scripts/imennyk.mjs dictionary <pull\|list> <case> …` | Predok dictionary snapshots for the case | [dictionaries.md](references/dictionaries.md) |
+| `node <skill>/scripts/imennyk.mjs <pack\|submit\|units> …` | bank batch, submission to Predok, units | [submit.md](references/submit.md) |
+| `node <skill>/scripts/familysearch-tree.mjs <fetch\|ingest> <case>` | a FamilySearch tree into a bank | [familysearch-tree.md](references/familysearch-tree.md) |
+| `node <skill>/scripts/scan-crops/crops.mjs <scan.jpg> <dir>` | strips of a spread with a ruler; needs ImageMagick (`magick`) | [workflow.md](references/workflow.md) |
+| `node <skill>/scripts/familysearch-scan/*.mjs` | FamilySearch scans; needs Chrome on `127.0.0.1:9222` and ImageMagick | [familysearch-scans.md](references/familysearch-scans.md) |
 
-## Правила
-- **Агент не пише SQL.** Читання скана — JSON (або компактна нотація сповідки), який перевіряє й пише `indexing.mjs ingest`. Помилку схеми виправляють у читанні, а не обходять.
-- **Читати зі скана**, збільшеними фрагментами; нічого не домислювати; написання — як у документі.
-- **Сумнів — лише про слово**, з варіантами; у полях імен — найімовірніший повний варіант, без `?` і `…`.
-- **Розмічений скан — читання з розміткою:** подія вказує на запис із рядків моделі, особа — на свій рядок, ім'я з боксом — на слово ([workflow.md](references/workflow.md#читання-з-розміткою)).
-- **Словники — лише свої для справи.** Словник справи — у банці; під ним — знімки Предка в теці справи, якщо їх узяли ([dictionaries.md](references/dictionaries.md)); глобальних словників немає. Слово справи перекриває слово знімка.
-- **Автор у кожному прогоні.** `indexing.mjs operator` ще не налаштовано (код 3) — спитай людину, як її підписати; не вигадуй ([workspace.md](references/workspace.md#хто-індексує)).
-- **З дерев живих не пишемо.** Особа, про яку невідомо, чи вона жива, у банку не потрапляє й називається у звіті.
-- **Банки й скани справжніх справ** містять імена людей: вони лежать у теках користувача, а не в публічних репозиторіях.
-- **Предок: слова сервера, не пам'ять скіла.** Версії банки, пороги якості, межі словників і юніти агент бере з відповіді команди чи сервера. Відмову за юнітами (код 4) і межу словників (код 5) не повторюй і не обходь — поясни людині за відповіддю. Юнітів за внески скіл не обіцяє. Токени й паролі не читай і не проси: вхід робить людина.
-- **Предок ще не приймає банки Іменника цієї версії** (`pack` відмовляє з причиною `version`): поясни це людині й продовжуй працювати з банкою без надсилання — [submit.md](references/submit.md).
+## Rules
+- **The agent does not write SQL.** A scan reading is JSON (or the compact confession notation), which `indexing.mjs ingest` checks and writes. A schema error is fixed in the reading, not worked around.
+- **Read from the scan**, in enlarged fragments; invent nothing; spelling as in the document.
+- **A doubt is only about a word**, with variants; name fields hold the most likely full variant, without `?` and `…`.
+- **A scan with markup — reading with markup:** an event points to a record made of model lines, a person to their line, a name with a box to the word ([workflow.md](references/workflow.md#reading-with-markup-читання-з-розміткою)).
+- **Notes and doubt comments the agent writes are in English;** document words stay exactly as written; a literal value the recipe prescribes stays verbatim.
+- **Dictionaries — only the case's own.** The case dictionary is in the bank; under it, Predok snapshots in the case folder, if taken ([dictionaries.md](references/dictionaries.md)); there are no global dictionaries. A case word overrides a snapshot word.
+- **An author in every run.** `indexing.mjs operator` not yet set up (code 3) — ask the person how to credit them; do not invent ([workspace.md](references/workspace.md#who-indexes)).
+- **No living people from trees.** A person of whom it is not known whether they are alive does not go into the bank and is named in the report.
+- **Banks and scans of real cases** contain people's names: they live in the user's folders, not in public repositories.
+- **Predok: the server's word, not the skill's memory.** Bank versions, quality thresholds, dictionary limits and units come from the command's or server's answer. A units refusal (code 4) and the dictionary limit (code 5): do not repeat or work around them — explain to the person from the answer. The skill promises no units for contributions. Do not read or ask for tokens and passwords: the person signs in.
+- **Predok does not yet accept Imennyk banks of this version** (`pack` refuses with reason `version`): explain this to the person and keep working with the bank without submitting — [submit.md](references/submit.md).

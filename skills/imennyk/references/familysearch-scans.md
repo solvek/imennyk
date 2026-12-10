@@ -1,60 +1,60 @@
-# FamilySearch через headless Chrome на сервері
+# FamilySearch through headless Chrome on a server
 
-Скани справ лежать на FamilySearch за логіном і без публічного API. Агент працює з ними через справжній Chrome, що постійно запущений на основному хості й уже залогінений. Цей документ — як його підняти, як у нього зайти, як витягувати з FamilySearch номери зображень, посилання й повнорозмірні скани, і які там підводні камені. Що робити зі сканами далі — [workflow.md](workflow.md).
+Case scans are on FamilySearch behind a login, with no public API. The agent works with them through a real Chrome that runs permanently on the main host and is already signed in. This document covers how to set it up, how to get into it, how to get image numbers, links and full-size scans from FamilySearch, and the pitfalls. What to do with the scans next: [workflow.md](workflow.md).
 
-## Що стоїть на хості
-| Що | Як |
+## What is on the host
+| What | How |
 |---|---|
-| Chrome for Testing | `/opt/chrome`, симлінк `/usr/local/bin/chrome-headless` (встановлено `npx @puppeteer/browsers install chrome@stable --path /opt/chrome`) |
-| віртуальний дисплей | `xvfb.service`, дисплей `:99` |
-| Chrome | `chrome-headless.service`: звичайний (не `--headless`) Chrome на дисплеї `:99`, DevTools на `127.0.0.1:9222`, профіль `/var/lib/chrome-profile` |
-| вхід для людини | `x11vnc.service` (`127.0.0.1:5900`) і `novnc.service` (`127.0.0.1:6080`); назовні нічого не відкрито |
+| Chrome for Testing | `/opt/chrome`, symlink `/usr/local/bin/chrome-headless` (installed with `npx @puppeteer/browsers install chrome@stable --path /opt/chrome`) |
+| virtual display | `xvfb.service`, display `:99` |
+| Chrome | `chrome-headless.service`: a normal (not `--headless`) Chrome on display `:99`, DevTools on `127.0.0.1:9222`, profile `/var/lib/chrome-profile` |
+| access for a human | `x11vnc.service` (`127.0.0.1:5900`) and `novnc.service` (`127.0.0.1:6080`); nothing is exposed outside |
 
-Профіль на диску: куки FamilySearch переживають перезапуск Chrome і сервера. Логін зроблено один раз вручну з галочкою «Remember me».
+The profile is on disk: FamilySearch cookies survive restarts of Chrome and of the server. The login was done once by hand with «Remember me» ticked.
 
-Агенти (Claude Code, Cursor) підключаються до `http://127.0.0.1:9222` по CDP: `chromium.connectOverCDP`, puppeteer `connect`, або «сирий» WebSocket з `webSocketDebuggerUrl` зі `http://127.0.0.1:9222/json/list` (Node 24 має глобальний `WebSocket`). Порт слухає лише localhost: з ноутбука він доступний через `ssh -N -L 9222:127.0.0.1:9222 <хост>`.
+Agents (Claude Code, Cursor) connect to `http://127.0.0.1:9222` over CDP: `chromium.connectOverCDP`, puppeteer `connect`, or a raw WebSocket from `webSocketDebuggerUrl` in `http://127.0.0.1:9222/json/list` (Node 24 has a global `WebSocket`). The port listens on localhost only: from a laptop reach it with `ssh -N -L 9222:127.0.0.1:9222 <host>`.
 
-## Нюанси
-- **Не `--headless`.** FamilySearch (захист від ботів) віддає «Access Denied, Error 15» на User-Agent з `HeadlessChrome`. Тому Chrome запущено не headless, на Xvfb, з `--user-agent="… Chrome/156.0.0.0 Safari/537.36"` (без `Headless`) і `--disable-blink-features=AutomationControlled`. Перевірка: `curl -s 127.0.0.1:9222/json/version` має показати звичайний `Chrome`, а не `HeadlessChrome`.
-- **Прапорці для звичайного режиму на сервері.** `--no-sandbox` (root), `--password-store=basic --no-first-run --no-default-browser-check` — без них Chrome на дисплеї зависає на старті на D-Bus/keyring і не відкриває порт DevTools.
-- **Chrome 136+ ігнорує `--remote-debugging-port` з профілем за замовчуванням.** Тому профіль окремий (`--user-data-dir=/var/lib/chrome-profile`).
-- **Вікно «трансляції» DevTools (`chrome://inspect`) не передає клавіатуру** у поля введення: увійти в обліковий запис так не вийде. Для людини — noVNC: `ssh -N -L 6080:127.0.0.1:6080 <хост>`, потім `http://localhost:6080/vnc.html` (пароля немає). Вставляти текст — через панель noVNC.
-- **Сесія може злетіти** (неактивність, перевірки безпеки). Ознака: у вкладці FamilySearch сторінка входу замість переглядача, або відсутній `view=explore`. Тоді попросити власника увійти знову через noVNC: Chrome пам'ятає логін і пароль (профіль `/var/lib/chrome-profile`), поля форми заповнюються самі, тож достатньо одного кліку «Sign in». Агент входить сам: `node <скіл>/scripts/familysearch-scan/login.mjs <файл .env>` бере `FAMILY_SEARCH_USER` і `FAMILY_SEARCH_PASSWORD` із середовища або з указаного `.env` (типово `.env` поточної теки), вводить їх через CDP і друкує лише «signed in» або помилку; пароль містить `#` і `$`, тому файл читається як є, а не через `--env-file`. Значення ніде не друкуються й не зберігаються.
-- **Не виймати куки й токени сесії з браузера** у файли чи змінні середовища. Усе, що потребує сесії, робиться всередині браузера (див. нижче), а на диск лягають лише скани.
-- **`fetch()` зі сторінки на `sg30p0.familysearch.org` (CORS) не проходить**, а `<img>` — проходить. Тому скани беремо тайлами через `Image` і CDP `Network.getResponseBody`, а не через `fetch`.
-- Нову вкладку відкривати через `PUT http://127.0.0.1:9222/json/new?<url>` і після роботи закривати (`/json/close/<id>`), щоб не накопичувати їх.
+## Details
+- **Not `--headless`.** FamilySearch (bot protection) returns «Access Denied, Error 15» for a User-Agent with `HeadlessChrome`. So Chrome runs non-headless, on Xvfb, with `--user-agent="… Chrome/156.0.0.0 Safari/537.36"` (no `Headless`) and `--disable-blink-features=AutomationControlled`. Check: `curl -s 127.0.0.1:9222/json/version` must show plain `Chrome`, not `HeadlessChrome`.
+- **Flags for normal mode on a server.** `--no-sandbox` (root), `--password-store=basic --no-first-run --no-default-browser-check`: without them Chrome on the display hangs at start on D-Bus/keyring and does not open the DevTools port.
+- **Chrome 136+ ignores `--remote-debugging-port` with the default profile.** Hence a separate profile (`--user-data-dir=/var/lib/chrome-profile`).
+- **The DevTools screencast window (`chrome://inspect`) does not pass the keyboard** to input fields: you cannot sign in that way. For a human, noVNC: `ssh -N -L 6080:127.0.0.1:6080 <host>`, then `http://localhost:6080/vnc.html` (no password). Paste text through the noVNC panel.
+- **The session can drop** (inactivity, security checks). Sign: the FamilySearch tab shows the sign-in page instead of the viewer, or `view=explore` is missing. Then ask the owner to sign in again through noVNC: Chrome remembers the login and password (profile `/var/lib/chrome-profile`), the form fills itself, so one click on «Sign in» is enough. The agent signs in itself: `node <skill>/scripts/familysearch-scan/login.mjs <.env file>` takes `FAMILY_SEARCH_USER` and `FAMILY_SEARCH_PASSWORD` from the environment or from the given `.env` (default: `.env` of the current folder), types them through CDP and prints only «signed in» or an error; the password contains `#` and `$`, so the file is read as is, not through `--env-file`. The values are never printed or stored.
+- **Do not pull session cookies or tokens out of the browser** into files or environment variables. Everything that needs the session is done inside the browser (see below); only scans go to disk.
+- **`fetch()` from the page to `sg30p0.familysearch.org` (CORS) fails**, but `<img>` works. So scans are taken as tiles through `Image` and CDP `Network.getResponseBody`, not through `fetch`.
+- Open a new tab with `PUT http://127.0.0.1:9222/json/new?<url>` and close it after work (`/json/close/<id>`) so tabs do not pile up.
 
-## Номери зображень і посилання
-Група зображень (DGS, id на кшталт `TH-7791-147528-782-7`) — це послідовність зображень справи; кожне — розворот книги. Посилання на сторінку цитати — `https://www.familysearch.org/ark:/61903/3:1:<ark>?view=explore&groupId=<група>&lang=uk`.
-- **Номер зображення** — у переглядачі: «Image 48 of 68» (у вікні перегляду це поле «Enter Image number», `input[type=number]`; у DOM також `aria-label="Image Viewer"`). Саме він — `citation.page` (`record-sheet.md`, «Скан і посилання в кожному рядку»). Друкований номер аркуша на самій сторінці (наприклад «42» угорі праворуч) — інша річ: його записують у нотатці запису, але сторінка цитати — номер зображення.
-- **Ark зображення (`3:1:3QHK-…`) непрозорий.** Із номера групи й номера зображення посилання не обчислюється: `dgs:<група>_000NN` — це інший ідентифікатор, з нього ark не випливає.
-- **Як зібрати ark усіх зображень групи.** Відкрити перше зображення групи у вікні перегляду й проходити групу клавішею «вправо» (`ArrowRight` через CDP `Input.dispatchKeyEvent`); після кожного кроку читати `location.href` і номер зі «Image N of M». Результат — `scans.tsv` у робочій теці справи з колонками `scan` (`n_048`), `ark`, `url`. Адреса оновлюється з невеликою затримкою, тож перед читанням почекати, поки номер зображення зміниться.
-- **Ключ групи** — з `groupId=` в адресі; його ж видно в заголовку вкладки («Церковні записи, Волинська духовна консисторія (ф. 35), 1918-1939: …»), там і діапазон дат та види записів справи.
+## Image numbers and links
+An image group (DGS, an id like `TH-7791-147528-782-7`) is the sequence of images of a case; each image is a spread of the book. The citation page link is `https://www.familysearch.org/ark:/61903/3:1:<ark>?view=explore&groupId=<group>&lang=uk`.
+- **Image number**: in the viewer, «Image 48 of 68» (in the viewing window this is the «Enter Image number» field, `input[type=number]`; the DOM also has `aria-label="Image Viewer"`). This is `citation.page` (`record-sheet.md`, "Scan and link in every row", «Скан і посилання в кожному рядку»). The printed folio number on the page itself (e.g. «42» top right) is something else: it goes into the record's note, but the citation page is the image number.
+- **The image ark (`3:1:3QHK-…`) is opaque.** The link cannot be computed from the group and image numbers: `dgs:<group>_000NN` is a different identifier; the ark does not follow from it.
+- **How to collect the arks of all images in a group.** Open the first image of the group in the viewing window and step through the group with the right arrow key (`ArrowRight` through CDP `Input.dispatchKeyEvent`); after each step read `location.href` and the number from «Image N of M». The result is `scans.tsv` in the case workspace with columns `scan` (`n_048`), `ark`, `url`. The address updates with a small delay, so wait for the image number to change before reading.
+- **Group key**: from `groupId=` in the address; it is also in the tab title («Церковні записи, Волинська духовна консисторія (ф. 35), 1918-1939: …»), along with the date range and record types of the case.
 
-## Повнорозмірний скан
-Переглядач показує зображення у вигляді піраміди тайлів (Deep Zoom): `https://sg30p0.familysearch.org/service/records/storage/deepzoomcloud/dz/v1/apid:<id>/image_files/<рівень>/<колонка>_<рядок>.jpg`. `apid` — внутрішній ідентифікатор зображення, його видно лише в адресах тайлів у відкритому переглядачі, а не в ark. Рівень 9 — мініатюра, найвищий (у наших справах 13) — повна роздільність (~6200×5000 px). Тайл 256×256 px, між тайлами перекриття 1 px (257/258 px).
+## Full-size scan
+The viewer shows the image as a tile pyramid (Deep Zoom): `https://sg30p0.familysearch.org/service/records/storage/deepzoomcloud/dz/v1/apid:<id>/image_files/<level>/<column>_<line>.jpg`. `apid` is the internal image id, visible only in tile addresses in the open viewer, not in the ark. Level 9 is a thumbnail, the highest (13 in our cases) is full resolution (~6200×5000 px). A tile is 256×256 px, with a 1 px overlap between tiles (257/258 px).
 
-Помічник [`scripts/familysearch-scan/scan.mjs`](../scripts/familysearch-scan/scan.mjs) (потрібні ImageMagick і Chrome):
+Helper [`scripts/familysearch-scan/scan.mjs`](../scripts/familysearch-scan/scan.mjs) (needs ImageMagick and Chrome):
 ```
-node <скіл>/scripts/familysearch-scan/scan.mjs '<посилання на зображення>' /var/tmp/<справа>/n048.jpg
+node <skill>/scripts/familysearch-scan/scan.mjs '<image link>' /var/tmp/<case>/n048.jpg
 ```
-Що він робить:
-1. Відкриває посилання у новій вкладці й чекає тайли переглядача, з першого виймає `apid`.
-2. У сторінці пробує `Image` для рівнів 10, 11, … (максимальний — перший, що не існує, мінус один) і для сітки `колонка×рядок` на цьому рівні.
-3. Завантажує всі тайли найвищого рівня як `<img>` (кеш вимкнено) і читає їхні байти з CDP через `Network.getResponseBody` (куки з браузера не виходять).
-4. Склеює тайли ImageMagick: `-chop 1x1` на всі, крім першої колонки й першого рядка (перекриття), `+append`, `-append`.
-Результат — JPEG повного розміру (~6 МБ, ~15 секунд на зображення). Скани лежать у `/var/tmp/<справа>/`, у git не йдуть (на основному хості `/tmp` у пам'яті).
+What it does:
+1. Opens the link in a new tab and waits for the viewer tiles; takes `apid` from the first one.
+2. In the page, tries `Image` for levels 10, 11, … (the maximum is the first that does not exist, minus one) and for the `column×row` grid at that level.
+3. Loads all tiles of the highest level as `<img>` (cache off) and reads their bytes from CDP through `Network.getResponseBody` (cookies do not leave the browser).
+4. Stitches the tiles with ImageMagick: `-chop 1x1` on all but the first column and first row (overlap), `+append`, `-append`.
+The result is a full-size JPEG (~6 MB, ~15 seconds per image). Scans are kept in `/var/tmp/<case>/`, not in git (on the main host `/tmp` is in memory).
 
-Далі скан читають збільшеними фрагментами за [workflow.md](workflow.md), «Читання». Для огляду спершу зменшена копія (`magick n048.jpg -resize 22% n048_s.jpg`, ~1360 px завширшки), потім смуги з потрібних місць.
+Then the scan is read in enlarged fragments per [workflow.md](workflow.md), "Reading". For an overview, first a reduced copy (`magick n048.jpg -resize 22% n048_s.jpg`, ~1360 px wide), then strips from the needed places.
 
-## Дерева (Family Tree)
-Той самий залогінений Chrome віддає й родоводи: вкладка на `familysearch.org` викликає `fetch('/service/tree/…')` і повертає JSON; куки й токени не виходять з браузера (`/platform/…` без токена дає 401, ним не користуємось). Адреси, обхід поколінь і правило про живих — [familysearch-tree.md](familysearch-tree.md).
+## Trees (Family Tree)
+The same signed-in Chrome also gives pedigrees: a tab on `familysearch.org` calls `fetch('/service/tree/…')` and returns JSON; cookies and tokens do not leave the browser (`/platform/…` without a token gives 401; we do not use it). Addresses, the generation walk and the rule about the living: [familysearch-tree.md](familysearch-tree.md).
 
-## Коли щось не працює
-| Ознака | Причина й що робити |
+## When something does not work
+| Sign | Cause and what to do |
 |---|---|
-| `curl 127.0.0.1:9222/json/version` порожньо | Chrome не слухає порт: `systemctl status chrome-headless`, `journalctl -u chrome-headless`; перевірити, що `xvfb.service` активний |
-| «Access Denied, Error 15» | User-Agent містить `Headless` або Chrome запущено з `--headless`: перевірити `json/version` |
-| `no tile base (not logged in or viewer failed)` у помічнику | сесія злетіла або зображення не відкрилося: відкрити вкладку з тим посиланням і подивитися, що на сторінці |
-| `tiles N/M` | не всі тайли встигли завантажитися: повторити; перевірити мережу |
-| `chrome://inspect` порожній | немає тунелю на 9222 або не додано `localhost:9222` у Configure |
+| `curl 127.0.0.1:9222/json/version` empty | Chrome does not listen on the port: `systemctl status chrome-headless`, `journalctl -u chrome-headless`; check that `xvfb.service` is active |
+| «Access Denied, Error 15» | User-Agent contains `Headless` or Chrome runs with `--headless`: check `json/version` |
+| `no tile base (not logged in or viewer failed)` in the helper | session dropped or the image did not open: open a tab with that link and look at the page |
+| `tiles N/M` | not all tiles loaded in time: repeat; check the network |
+| `chrome://inspect` empty | no tunnel to 9222, or `localhost:9222` not added in Configure |

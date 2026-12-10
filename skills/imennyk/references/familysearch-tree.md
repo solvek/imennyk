@@ -1,95 +1,95 @@
-# Дерева FamilySearch у банку
-Як банкуємо родоводи з FamilySearch Family Tree: предків однієї особи (корінь), яких бачить залогінений користувач. Це не індексування сканів, але шлях той самий: завантажити → банка справи (локальна sqlite) → заливка в ддб (її роблять інструменти самої бази, не Іменник). Структура sqlite та сама, що в індексуванні ([workflow.md](workflow.md)), тож результат так само можна оглянути, а внесення так само відтворюване.
+# FamilySearch trees in a bank
+How we bank pedigrees from FamilySearch Family Tree: the ancestors of one person (the root) that the signed-in user can see. This is not indexing of scans, but the path is the same: download → the case bank (a local sqlite) → loading into ddb (done by the database's own tools, not Imennyk). The sqlite structure is the same as in indexing ([workflow.md](workflow.md)), so the result can be reviewed the same way, and entry is just as reproducible.
 
-Інструмент — `node <скіл>/scripts/familysearch-tree.mjs` (`fetch`, `ingest`). Заливку робить сама база своїми інструментами (у ддб — `enter` і `places`), а не Іменник.
+The tool is `node <skill>/scripts/familysearch-tree.mjs` (`fetch`, `ingest`). Loading is done by the database itself with its own tools (in ddb: `enter` and `places`), not by Imennyk.
 
-## Правило про живих: для всіх дерев
-**З жодного дерева не вносимо живих людей.** Це стосується всіх родоводів: FamilySearch, GEDCOM, Gramps, таблиць. Правило одне, воно в коді інструменту (горизонт — 110 років), і кожен імпорт дерев користується ним.
+## The rule about the living: for all trees
+**No living person is entered from any tree.** This applies to all pedigrees: FamilySearch, GEDCOM, Gramps, spreadsheets. There is one rule, it lives in the tool's code (horizon: 110 years), and every tree import uses it.
 
-Людина внесена, лише якщо відомо, що вона померла. Порядок перевірки:
-1. Джерело саме позначило її живою (`living` у FamilySearch, `_LIVING` / приватність в інших) — жива.
-2. У джерелі записано смерть (дата або лише позначка «померла») — померла.
-3. Є рік народження: народжені менш ніж 110 років тому — живі, раніше — померлі.
-4. Ні прапорця, ні смерті, ні року народження — **невідомо**: не вносимо, а називаємо в звіті. Власник може дозволити таку людину за id (`--allow`).
+A person is entered only if they are known to be dead. Order of checks:
+1. The source itself marked them living (`living` in FamilySearch, `_LIVING` / privacy in others): living.
+2. The source records a death (a date or only a "deceased" mark): dead.
+3. There is a birth year: born less than 110 years ago are living, earlier are dead.
+4. No flag, no death, no birth year: **unknown**: not entered, but named in the report. The owner may allow such a person by id (`--allow`).
 
-Живі й невідомі лишають у файлах лише id і причину (`excluded`): ні імені, ні дат. Живі родичі в списках сім'ї (діти, подружжя) не потрапляють у файли ні як особи, ні як id у зв'язках. Сирі відповіді FamilySearch на диск не пишуться: у них сторінка особи має в списках сім'ї живих дітей з іменами. На диск лягають лише очищені записи.
+The living and the unknown leave only the id and the reason in the files (`excluded`): no name, no dates. Living relatives in family lists (children, spouses) get into the files neither as persons nor as ids in ties. Raw FamilySearch responses are not written to disk: in them a person's page lists living children with names in its family lists. Only cleaned records go to disk.
 
-Імпорт таблиць (`import:tree-sheet`) рахує ту саму межу: подія не пізніше `поточний рік − 110` або відома смерть. Прапорець `--cutoff` задає її вручну.
+The spreadsheet import (`import:tree-sheet`) uses the same limit: an event no later than `current year − 110` or a known death. The `--cutoff` flag sets it by hand.
 
-## Звідки беремо
-Дані віддає сам FamilySearch залогіненому браузеру. Агент не бере ні куків, ні токенів: у вкладці Chrome на хості ([familysearch-scans.md](familysearch-scans.md)) виконується `fetch` тих самих адрес `/service/tree/…`, що й сайт, а назад іде тільки JSON. Адреси не публічні й можуть змінитися; без токена `/platform/…` дає 401, тож ними не користуємось.
+## Where we take it from
+FamilySearch itself gives the data to the signed-in browser. The agent takes no cookies or tokens: in a Chrome tab on the host ([familysearch-scans.md](familysearch-scans.md)) it runs `fetch` of the same `/service/tree/…` addresses the site uses, and only JSON comes back. The addresses are not public and may change; without a token `/platform/…` gives 401, so we do not use it.
 
-| Що | Адреса (відносно `https://www.familysearch.org`) |
+| What | Address (relative to `https://www.familysearch.org`) |
 |---|---|
-| родовід: предки по поколіннях | `/service/tree/tree-data/r9/portrait-pedigree/<id>?includeMarriages=true&numGenerations=8` |
-| особа: імена, стать, народження, смерть, батьківські й шлюбні сім'ї | `/service/tree/tree-data/v8/person/<id>/details` |
-| ідентифікатори прикріплених джерел | `/service/tree/tf/person/<id>/entityref?version=2` |
-| самі джерела (назва, посилання на запис, дата) | `/service/tree/links/sources/<id>,<id>?readExternalData=true` |
+| pedigree: ancestors by generation | `/service/tree/tree-data/r9/portrait-pedigree/<id>?includeMarriages=true&numGenerations=8` |
+| person: names, sex, birth, death, parent and marriage families | `/service/tree/tree-data/v8/person/<id>/details` |
+| ids of attached sources | `/service/tree/tf/person/<id>/entityref?version=2` |
+| the sources (title, link to the record, date) | `/service/tree/links/sources/<id>,<id>?readExternalData=true` |
 
-Нюанси родоводу:
-- Один виклик — **не більше 8 поколінь** (9 проходить, але дає ті ж 8, 10 — помилка). `ancestors[0]` — не батьки кореня, а сам корінь з подружжям; далі кожне покоління вдвічі більше.
-- Глибші гілки добираємо: особу з останнього покоління, у якої є батьки (`parent1ParentIds` / `parent2ParentIds`), беремо новим коренем.
-- **Той самий id може бути в кількох деревах** (подружжя ділить предків; корінь одного дерева — предок іншого). Обхід тримає одну картку на id, а внесення ідентифікує особу за цитатою (див. нижче), тож друге дерево лише дописує нове.
-- Між викликами пауза 120 мс, обхід послідовний.
+Pedigree details:
+- One call: **at most 8 generations** (9 passes but gives the same 8, 10 is an error). `ancestors[0]` is not the root's parents but the root with spouses; after that each generation is twice as large.
+- Deeper branches are fetched separately: a person of the last generation who has parents (`parent1ParentIds` / `parent2ParentIds`) is taken as a new root.
+- **The same id can be in several trees** (spouses share ancestors; the root of one tree is an ancestor in another). The walk keeps one card per id, and entry identifies a person by citation (see below), so a second tree only adds what is new.
+- 120 ms pause between calls; the walk is sequential.
 
-## Етапи
+## Stages
 ```bash
-node <скіл>/scripts/familysearch-tree.mjs fetch <справи>/FamilySearch-tree --root GG22-75Z --root GG22-SQH
-node <скіл>/scripts/familysearch-tree.mjs ingest <справи>/FamilySearch-tree --model <модель>   # потрібен автор: indexing.mjs operator
+node <skill>/scripts/familysearch-tree.mjs fetch <cases>/FamilySearch-tree --root GG22-75Z --root GG22-SQH
+node <skill>/scripts/familysearch-tree.mjs ingest <cases>/FamilySearch-tree --model <model>   # needs an author: indexing.mjs operator
 ```
-1. **fetch** — обхід предків кожного кореня, фільтр живих, очищені картки у `raw/tree-<корінь>.json`. Друкує, скільки осіб, скільки відсіяно як живих і як невідомих. `--allow <id>` дозволяє невідому особу.
-2. **ingest** — кожен `raw/tree-*.json`, ще не прочитаний, стає прогоном (`run`) у `bank.sqlite`. Особа, яка вже є в справі (з іншого дерева), вдруге не пишеться.
-Далі банку заливає сама база своїми інструментами; у ддб це `enter` (план з банки, одна транзакція) і `places` (місця, яких у ддб ще немає).
+1. **fetch**: walks the ancestors of each root, filters the living, writes cleaned cards to `raw/tree-<root>.json`. Prints how many persons, how many were dropped as living and as unknown. `--allow <id>` allows an unknown person.
+2. **ingest**: each `raw/tree-*.json` not yet read becomes a run (`run`) in `bank.sqlite`. A person already in the case (from another tree) is not written again.
+Then the database itself loads the bank with its own tools; in ddb these are `enter` (a plan from the bank, one transaction) and `places` (places ddb does not have yet).
 
-Як в індексуванні: проміжна база — `bank.sqlite` справи, ідентифікатори локальні, `ddb_map` зв'язує їх з ддб після внесення.
+As in indexing: the intermediate database is the case's `bank.sqlite`, ids are local, `ddb_map` links them to ddb after entry.
 
-## Папка справи
-Одна справа — всі дерева FamilySearch: `<справи>/FamilySearch-tree/` (нове дерево — нове читання в тій самій папці, як нова парафія в справі). Імена людей з родоводів у git не йдуть (`.gitignore`): комітиться лише `places.json` (зіставлення місць без персональних даних) і журнал імпортів.
+## The case folder
+One case holds all FamilySearch trees: `<cases>/FamilySearch-tree/` (a new tree is a new reading in the same folder, like a new parish in a case). Names of people from pedigrees do not go into git (`.gitignore`): only `places.json` (place matching without personal data) and the import log are committed.
 
-| Файл | Що |
+| File | What |
 |---|---|
-| `raw/tree-<id>.json` | очищені картки дерева (`treeBundleSchema`); локально |
-| `bank.sqlite` | локальна база, схема індексування (міграції `scripts/migrations/` скіла); локально |
-| `places.json` | `{"<id місця FamilySearch>": <id місця в ддб>}`; у git |
+| `raw/tree-<id>.json` | cleaned tree cards (`treeBundleSchema`); local |
+| `bank.sqlite` | local database, indexing schema (the skill's migrations `scripts/migrations/`); local |
+| `places.json` | `{"<FamilySearch place id>": <ddb place id>}`; in git |
 
-## Що куди лягає в sqlite
-Таблиці ті самі, що в індексуванні; сумнівів (`doubt`) немає: дані не читаємо зі сканів, а переносимо.
+## What goes where in sqlite
+The tables are the same as in indexing; there are no doubts (`doubt`): the data is not read from scans but carried over.
 
-| FamilySearch | sqlite | Примітка |
+| FamilySearch | sqlite | Note |
 |---|---|---|
-| сторінка особи | `scan`: `name` = id особи (`GG22-75Z`), `url` = `…/tree/person/details/<id>`, розмір 1×1 | зображення немає; `scan` — це сторінка цитати |
-| особа | `person` + `name_mention` | стать; ім'я українською формою (`uk`); дата народження — роки `birth_from/to`, `birth_qual` |
-| ім'я | `given`, `patronymic`, `surname` | FamilySearch кладе «Іван Петрович» у ім'я: друге слово із закінченням по батькові (`-ович`, `-івна` …) — по батькові; інакше ім'я цілим. Немає прізвища — порожнє |
-| ім'я латиницею | атрибут `note` «Latin: …» | |
-| народження, смерть | `event` (`birth`, `death`) з `date_from/date_to/date_qual`, `place_id` | повні дати (міграція `0010`); смерть без дати («померла») подією не стає |
-| шлюб | `event` `marriage` + `tie` `spouse` | один шлюб на пару; пара без події шлюбу — лише `tie` без події |
-| батьки | `tie` `child` (особа = дитина, `other` = батько чи мати) | при події народження дитини — з `event_id` |
-| місце події | `place`; за ключ — id місця FamilySearch | усі написання одного id (кирилиця, латиниця, польське) — одне місце; назва — найчастіша кирилична, решта — у `dict_entry`; стандартна назва, координати, id — атрибут `note` місця |
-| прикріплене джерело | атрибут `url` особи: `[назва, дата](посилання)` | зазвичай запис метричної книги на FamilySearch |
-| дата, яку не розібрано («до 1900») | атрибут `note` події «Date as written: …» | |
+| person page | `scan`: `name` = person id (`GG22-75Z`), `url` = `…/tree/person/details/<id>`, size 1×1 | no image; the `scan` is the citation page |
+| person | `person` + `name_mention` | sex; name in Ukrainian form (`uk`); birth date as years `birth_from/to`, `birth_qual` |
+| name | `given`, `patronymic`, `surname` | FamilySearch puts «Іван Петрович» into the given name: a second word with a patronymic ending (`-ович`, `-івна` …) is the patronymic; otherwise the whole is the given name. No surname: empty |
+| name in Latin script | attribute `note` «Latin: …» | |
+| birth, death | `event` (`birth`, `death`) with `date_from/date_to/date_qual`, `place_id` | full dates (migration `0010`); a death without a date ("deceased") does not become an event |
+| marriage | `event` `marriage` + `tie` `spouse` | one marriage per couple; a couple without a marriage event: only a `tie`, no event |
+| parents | `tie` `child` (person = child, `other` = father or mother) | with `event_id` when there is a birth event of the child |
+| event place | `place`; keyed by the FamilySearch place id | all spellings of one id (Cyrillic, Latin, Polish) are one place; the name is the most frequent Cyrillic one, the rest go to `dict_entry`; standard name, coordinates, id go to the place's `note` attribute |
+| attached source | person's `url` attribute: `[title, date](link)` | usually a metric book record on FamilySearch |
+| a date that was not parsed («до 1900») | event's `note` attribute «Date as written: …» | |
 
-### Дати
-- Формальна дата `+1946-06-28` — день, `exact`; `+1911-05` — цей місяць, `+1820` — цей рік (з 1 січня по 31 грудня), обидва `exact`, як рік документа в ддб.
-- `A+1770` («прибл.») — рік ±2, `about`, як `ABT` у `ddb.doc_bounds`.
-- Діапазони, «до», «після» в межі не перетворюються: текст дати лежить у `note`.
-- Календар не перераховуємо.
+### Dates
+- Formal date `+1946-06-28`: the day, `exact`; `+1911-05`: that month, `+1820`: that year (1 January to 31 December), both `exact`, like a document year in ddb.
+- `A+1770` («прибл.»): year ±2, `about`, like `ABT` in `ddb.doc_bounds`.
+- Ranges, "before", "after" are not turned into bounds: the date text goes into `note`.
+- The calendar is not converted.
 
-## Заливка в ддб
-Джерело, цитати, зіставлення осіб і місць ддб (за координатами), межі id — справа інструментів заливки самої бази, а не Іменника.
+## Loading into ddb
+The source, citations, matching persons and ddb places (by coordinates), id ranges: the job of the database's own loading tools, not Imennyk.
 
-## Що поки не вносимо
-- Нащадків і братів-сестер предків (їх можна додати окремою опцією: у `details` вони є в списках сім'ї).
-- Нотатки, спогади й фото особи (на цих деревах їх немає).
-- Живі та невідомі за правилом вище.
+## What we do not enter yet
+- Descendants and siblings of ancestors (can be added as a separate option: `details` has them in family lists).
+- Notes, memories and photos of a person (these trees have none).
+- The living and the unknown, per the rule above.
 
-## Перевірка після заливки (у базі)
-1. Кількість: осіб, подій, зв'язків, цитат — як у плані (`enter --dry-run`); повторний запуск дає `known` = усім особам і нічого не пише.
-2. Картки кількох осіб: ім'я, дати, місце, батьки, цитата з правильною сторінкою.
-3. Прізвище, що стоїть як ім'я, і ім'я з двох слів без по батькові — ознака хибного поділу імені.
-4. Дитина не народжується після смерті батьків (`data-entry.md`, розділ 6).
+## Checking after loading (in the database)
+1. Counts of persons, events, ties, citations match the plan (`enter --dry-run`); a repeated run gives `known` = all persons and writes nothing.
+2. Cards of a few persons: name, dates, place, parents, citation with the right page.
+3. A surname standing as a given name, or a two-word given name without a patronymic, signals a wrong name split.
+4. A child is not born after the parents' death (`data-entry.md`, section 6).
 
-## Підводні камені
-- **Сесія злетіла**: `fetch` одразу падає з поясненням (401/403). Увійти знову через noVNC ([familysearch-scans.md](familysearch-scans.md)).
-- Корінь і подружжя: `ancestors[0]` — не батьки. Обхід це враховує; перевіряти не треба, лише знати, читаючи сирий JSON.
-- FamilySearch називає місце то кирилицею, то латиницею, то спотворено («Жукув, миąкзин»): такі назви лишаються як є, зіставлення з ддб — вручну.
-- Прапорець `living` у FamilySearch може бути хибно `false` для щойно померлої людини без дати смерті; тому рахуємо ще й смерть і рік народження.
+## Pitfalls
+- **Session lost**: `fetch` fails at once with an explanation (401/403). Sign in again through noVNC ([familysearch-scans.md](familysearch-scans.md)).
+- Root and spouses: `ancestors[0]` is not the parents. The walk handles this; no need to check, only to know when reading raw JSON.
+- FamilySearch names a place in Cyrillic, in Latin, or garbled («Жукув, миąкзин»): such names stay as they are; matching with ddb is manual.
+- FamilySearch's `living` flag can be wrongly `false` for a recently deceased person without a death date; that is why we also count death and birth year.

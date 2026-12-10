@@ -1,24 +1,24 @@
-# Словники Предка
+# Predok dictionaries
 
-Предок може дати для справи **знімки словників** — прізвища, місця й справи місця, якими вже користується його база. Вони лягають у теку справи і стають **базовим шаром під словником справи**: `indexing.mjs hints` їх показує, читання вирівнює прізвища до форм Предка, а `ingest` дає прочитаному місцю id Предка. Словник справи (у банці) завжди сильніший: слово справи перекриває слово знімка.
+Predok can give a case **dictionary snapshots** — surnames, places and the cases of a place that its database already uses. They go into the case folder and become a **base layer under the case dictionary**: `indexing.mjs hints` shows them, reading aligns surnames to Predok's forms, and `ingest` gives a read place Predok's id. The case dictionary (in the bank) is always stronger: a word of the case overrides a word of a snapshot.
 
-**Це необов'язково.** Справа індексується без жодного знімка — з одним словником справи, який дописує саме читання ([workflow.md](workflow.md#звірка-з-ддб-перед-читанням)). Знімки потрібні лише тому, хто хоче, щоб читання звірялось із базою Предка; вони потребують входу ([predok-login.md](predok-login.md)) і мережі.
+**This is optional.** A case is indexed without any snapshot — with only the case dictionary, which reading itself fills ([workflow.md](workflow.md#checking-against-ddb-before-reading-звірка-з-ддб-перед-читанням)). Snapshots are needed only by someone who wants reading checked against Predok's database; they need sign-in ([predok-login.md](predok-login.md)) and network.
 
-## Команди
-`node <скіл>/scripts/imennyk.mjs dictionary <pull|list> <справа> …`; усі мають `--help` і `--json`.
+## Commands
+`node <skill>/scripts/imennyk.mjs dictionary <pull|list> <case> …`; all have `--help` and `--json`.
 
-| Команда | Що |
+| Command | What |
 |---|---|
-| `imennyk.mjs dictionary pull <справа> <P…> [--kind …] [--force]` | узяти знімки прізвищ, місць і справ для парафії чи місця `P…` (id з адреси його сторінки на Предку) у `<тека справи>/dictionaries/` |
-| `imennyk.mjs dictionary list <справа>` | що вже є в теці справи |
-| `indexing.mjs source <справа> <S…>` | додати в банку справу Предка зі знімка (джерело); друкує локальний id для поля `source` читання |
+| `imennyk.mjs dictionary pull <case> <P…> [--kind …] [--force]` | take snapshots of surnames, places and cases for the parish or place `P…` (the id from the address of its page on Predok) into `<case dir>/dictionaries/` |
+| `imennyk.mjs dictionary list <case>` | what is already in the case folder |
+| `indexing.mjs source <case> <S…>` | add a Predok case from a snapshot to the bank (the source); prints the local id for the reading's `source` field |
 
-## Як це працює
-- Знімок звіряється із сумою й розміром до запису; розбіжність — код виходу 1, `reason: checksum`: знімок не пишеться.
-- Ту саму пару (справа й тип знімка) того самого дня вдруге не беруть: команда пропускає її, якщо версія не змінилась (`--force` змушує).
-- Знімки лежать у теці справи, а не спільно: дві справи однієї парафії беруть знімок кожна.
-- Місцю з читання id Предка дається лише за однозначного збігу назви (і типу, якщо прочитано) з місцем знімка; місця, що були в банці до `pull`, не зіставляються.
+## How it works
+- A snapshot is checked against its checksum and size before writing; a mismatch is exit code 1, `reason: checksum`: the snapshot is not written.
+- The same pair (case and snapshot kind) is not taken a second time on the same day: the command skips it if the version has not changed (`--force` forces it).
+- Snapshots lie in the case folder, not shared: two cases of one parish each take their own snapshot.
+- A place from reading gets Predok's id only on an unambiguous match of the name (and type, if read) with a snapshot place; places that were in the bank before `pull` are not matched.
 
-## Межа й відмови — не обходити
-- Предок обмежує, скільки нових знімків можна взяти за добу. Коли межу вичерпано, `pull` кінчається кодом **5** з `reason: dictionary_limit`. Числа межі не пам'ятай і не називай: прочитай `message` і поля відповіді в `--json` й поясни людині своїми словами, що вичерпано. Не повторюй команду наосліп і не шукай обходу (інший вхід, інша адреса): працюй без знімків — вони не обов'язкові.
-- Код 3 — потрібен вхід ([predok-login.md](predok-login.md)); код 1 — помилка або розбіжність суми.
+## Limits and refusals: do not work around them
+- Predok limits how many new snapshots can be taken per day. When the limit is exhausted, `pull` ends with code **5** and `reason: dictionary_limit`. Do not remember or name the limit's numbers: read `message` and the answer's fields in `--json` and explain to the person in your own words what is exhausted. Do not repeat the command blindly and do not look for a way around (another sign-in, another address): work without snapshots — they are optional.
+- Code 3 — sign-in needed ([predok-login.md](predok-login.md)); code 1 — error or checksum mismatch.
