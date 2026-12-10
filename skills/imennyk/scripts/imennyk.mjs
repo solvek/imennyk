@@ -413,7 +413,8 @@ var package_default = {
     markup: "tsx src/markup/cli.ts",
     imennyk: "tsx src/predok/cli.ts",
     search: "tsx src/search/cli.ts",
-    export: "tsx src/export/cli.ts"
+    export: "tsx src/export/cli.ts",
+    benchmark: "tsx src/benchmark/cli.ts"
   },
   dependencies: {
     "onnxruntime-node": "1.31.1",
