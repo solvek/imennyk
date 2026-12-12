@@ -27,7 +27,7 @@ Transcribe the archival document in the attached screenshots; do not create or e
 
 - Two prompt rules confirmed on parish r45: readers left `serial` empty for unnumbered persons under a ditto mark on 5 of 9 scans (it breaks the counter check), and a scan without a `place` line failed on writing («household has no village», r44): the prompt above asks for both.
 
-## Claude reads the strips instead (2026-12-12, parishes r45–r48, 80 scans)
+## Claude reads the strips instead (2026-12-12, parishes r45–r48, about 88 scans)
 When the web Gemini fails unattended, Claude itself is the reader: a subagent at effort medium, 2 scans per subagent, with the case's full spec file (it reads files, so the 2 KB limit does not apply) and the previous finished scan as an example.
 - **The subagent takes its own strips** in the shared FamilySearch tab and reads them at once; the main session gets no images. Per page one `browser_batch`: `strip(...)`, wait about 7 s, check that all tiles loaded (`window.__ld + '/' + window.__n` of the `strip()` in [familysearch-scans.md](familysearch-scans.md); if not, wait and check again), `computer` screenshot at scale 1. Cost on r46: 150–180 K subagent tokens and 7–10 min per 2 scans, counters equal to `printed` on all 23 scans; held on r47 and r48 too (56 more scans, 95–180 K tokens per pair), the parish totals equal to the scribe's summary. An earlier variant with screenshots saved to disk (`save_to_disk`, scale 1) and read with `Read` cost 110–118 K per 2 scans on r45.
 - **The tab never navigates:** `strip(apid, …)` draws any image of the group from one open viewer page, so only the `apid` changes; keep the apids of the case in a JSON file. One tab, one subagent at a time.
