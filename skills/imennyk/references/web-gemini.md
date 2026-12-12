@@ -29,6 +29,8 @@ Transcribe the archival document in the attached screenshots; do not create or e
 
 ## Claude reads the saved strips instead (2026-12-12, parish r45, 9 scans)
 When the web Gemini fails unattended, Claude itself is the reader. Take the 8 strips of a scan with the `computer` screenshot and `save_to_disk` (scale 1: `scale` shrinks the saved file too), then give them to a subagent at effort medium that reads them from disk with `Read` and writes the compact notation with the prompt above, 2 scans per subagent. Measured on scans 99–107: about 110–118 K subagent tokens and 2–2.5 min per 2 scans; the counters matched `printed` on every page. Against a verified pair reading of a 57-person spread: medium 96 K tokens, 6 persons with a different name word, 0 surnames; low 91 K tokens, 9 persons, 3 surnames. The images are most of the cost, so low saves only about 6 %: use medium.
+- Where the tokens go (measured 2026-12-12 on control scan 783, 61 persons): a subagent that only answers «OK» already costs about 49 K tokens, so about half of a one-scan subagent is fixed overhead; that is why 2 scans per subagent pay. Three taller strips per page instead of four (slightly lower resolution) saved only 4 % (87 K against 90 K) with no better names: keep four.
+- The dictionary costs little here: the accepted spellings (at most about 40 words) are about 2 % of what a read takes; do not shorten them to save tokens.
 
 ## Per chat
 1. Open `https://gemini.google.com/app` in the one working tab: **a new chat for every read** (a second turn in the same chat answered in 4–10 min, a fresh chat in about 1–2 min). Wait about 3 s after loading: the mode button and the file input appear only then.

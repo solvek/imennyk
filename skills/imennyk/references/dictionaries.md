@@ -19,6 +19,9 @@ Predok can give a case **dictionary snapshots** — surnames, places and the cas
 - Snapshots lie in the case folder, not shared: two cases of one parish each take their own snapshot.
 - A place from reading gets Predok's id only on an unambiguous match of the name (and type, if read) with a snapshot place; places that were in the bank before `pull` are not matched.
 
+## Several sessions on one case
+When several sessions or threads index one case (one parish after another), take a parish's dictionary from Predok once (`dictionary pull`, or the Predok connector) and keep it where every session sees it: the case folder, or the project's shared folder (e.g. `<case>/dict/<parish>.md`). A session looks there first and asks Predok only when the file is missing; a reading subagent gets the file's path, not pasted text. This saves repeated Predok calls and units; the reader still sees the words it needs.
+
 ## Limits and refusals: do not work around them
 - Predok limits how many new snapshots can be taken per day. When the limit is exhausted, `pull` ends with code **5** and `reason: dictionary_limit`. Do not remember or name the limit's numbers: read `message` and the answer's fields in `--json` and explain to the person in your own words what is exhausted. Do not repeat the command blindly and do not look for a way around (another sign-in, another address): work without snapshots — they are optional.
 - Code 3 — sign-in needed ([predok-login.md](predok-login.md)); code 1 — error or checksum mismatch.
