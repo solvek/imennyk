@@ -27,6 +27,7 @@ Imennyk prepares data for loading into a genealogy database: the agent reads the
 | 2. Line markup by the model (optional) | [references/markup.md](references/markup.md) |
 | 3. Predok dictionaries for the case (optional, sign-in needed) | [references/dictionaries.md](references/dictionaries.md) |
 | 4. Reading and writing into the bank (the main part) | [references/workflow.md](references/workflow.md) |
+| — reading through the web Gemini in the person's own Chrome (no file upload, one-line ~2 KB prompt, two reads per scan) | [references/web-gemini.md](references/web-gemini.md) |
 | — a large case in short sessions ([Ordo](https://github.com/solvek/ordo)): the reading model, order rules | [references/long-runs.md](references/long-runs.md) |
 | — document type: page layout, columns, pitfalls — **before** reading a new type | [references/document-types/](references/document-types/README.md) |
 | — a FamilySearch tree in a bank (instead of scans) | [references/familysearch-tree.md](references/familysearch-tree.md) |
