@@ -22,7 +22,7 @@ Imennyk prepares data for loading into a genealogy database: the agent reads the
 | Step | Document |
 |---|---|
 | 0. Where we work, who indexes (the author in every run) | [references/workspace.md](references/workspace.md) |
-| 1. Scans: download from FamilySearch (if needed) | [references/familysearch-scans.md](references/familysearch-scans.md) |
+| 1. Scans: download from FamilySearch (if needed; in the person's own Chrome the download is often disabled: tiles in an overlay) | [references/familysearch-scans.md](references/familysearch-scans.md) |
 | — or the scans are already in the person's folder: index from it, determine and check the links | [references/local-scans.md](references/local-scans.md) |
 | 2. Line markup by the model (optional) | [references/markup.md](references/markup.md) |
 | 3. Predok dictionaries for the case (optional, sign-in needed) | [references/dictionaries.md](references/dictionaries.md) |

@@ -47,6 +47,48 @@ The result is a full-size JPEG (~6 MB, ~15 seconds per image). Scans are kept in
 
 Then the scan is read in enlarged fragments per [workflow.md](workflow.md), "Reading". For an overview, first a reduced copy (`magick n048.jpg -resize 22% n048_s.jpg`, ~1360 px wide), then strips from the needed places.
 
+## The person's own Chrome (Claude in Chrome): no download, tiles in an overlay
+When the agent drives the person's own Chrome through the Claude in Chrome tools instead of the host Chrome on `127.0.0.1:9222`, the routes above do not work:
+- **The viewer's download button is disabled** for many image groups (DAZhO 1/74/407 among them): its tooltip says «Ця функція відключена через обмеження, вказані в договорі» (the function is off by the terms of the contract). Do not look for another way to save the file; there is none in that browser.
+- **The tools have no CDP and no file upload.** They cannot open `file://` addresses, cannot attach a local file to a page (only a screenshot, with `upload_image`), and `fetch` of the tiles is refused by CORS. So no full-size scan reaches the disk.
+
+What works (tested 2026-12-12): in the signed-in viewer tab, `javascript_tool` builds a full-window overlay of `<img>` tiles of the highest level for one region of the scan, with a red ruler of full-scan pixels on the left; a `computer` screenshot of the tab is then a strip like `scan-crops/crops.mjs` makes, and `upload_image` gives it to a chat (for example the web Gemini). The `apid` of the image comes from a tile address of the open viewer. Scan pixels are those of the highest level, so `y` read from the ruler matches the markup of a bank made from a downloaded scan; check the width and height against the bank's `scan` row.
+
+```js
+// strip(apid, x0, x1, y0, y1[, level]) — region in full-scan pixels; level 13 for scans 4097–8192 px wide
+window.strip = function (apid, x0, x1, y0, y1, level = 13) {
+  const T = 256, f = 2 ** (13 - level), R = 60, vw = innerWidth, vh = innerHeight;
+  document.getElementById('ov')?.remove();
+  const o = document.createElement('div'); o.id = 'ov';
+  o.style.cssText = `position:fixed;inset:0;background:#fff;z-index:2147483647;overflow:hidden`;
+  const s = Math.min((vw - R) / (x1 - x0), vh / (y1 - y0));
+  const box = document.createElement('div');
+  box.style.cssText = `position:absolute;left:${R}px;top:0;width:${(x1 - x0) * s}px;height:${(y1 - y0) * s}px;overflow:hidden`;
+  o.appendChild(box);
+  const base = `https://sg30p0.familysearch.org/service/records/storage/deepzoomcloud/dz/v1/apid:${apid}/image_files/${level}/`;
+  for (let c = Math.floor(x0 / T / f); c <= Math.floor((x1 - 1) / T / f); c++)
+    for (let r = Math.floor(y0 / T / f); r <= Math.floor((y1 - 1) / T / f); r++) {
+      const im = document.createElement('img'); im.src = `${base}${c}_${r}.jpg`;
+      const lx = (c * T - (c > 0 ? 1 : 0)) * f, ty = (r * T - (r > 0 ? 1 : 0)) * f; // 1 px tile overlap
+      im.style.cssText = `position:absolute;left:${(lx - x0) * s}px;top:${(ty - y0) * s}px;transform-origin:0 0;transform:scale(${s * f});max-width:none`;
+      box.appendChild(im);
+    }
+  for (let y = Math.ceil(y0 / 50) * 50; y < y1; y += 50) { // ruler: ticks every 50, labels every 100
+    const t = document.createElement('div'), big = y % 100 === 0;
+    t.style.cssText = `position:absolute;left:${big ? R - 22 : R - 12}px;top:${(y - y0) * s}px;width:${big ? 22 : 12}px;height:2px;background:red`;
+    o.appendChild(t);
+    if (big) { const l = document.createElement('div'); l.textContent = y; l.style.cssText = `position:absolute;left:0;top:${(y - y0) * s - 8}px;font:bold 13px sans-serif;color:red`; o.appendChild(l); }
+  }
+  document.body.appendChild(o);
+  return { s };
+};
+```
+
+- The strip geometry of `crops.mjs`: page L `x` 0.115–0.52 of the width, page R 0.53–0.935; `y` from 0.10 to 0.96 of the height in strips of 1500 px every 1350 px (four per page). Wait about 3 s after the call for the tiles, then take the screenshot.
+- The screenshot has the size of the window (about 1500–1900 px wide): a strip is shown at roughly 0.5–0.6 of full resolution, which is enough for a confession register. A whole spread for an overview: `strip(apid, 0, width, 0, height, 12)`.
+- A screenshot id expires in minutes: upload it right after taking it. Remove the overlay (`document.getElementById('ov').remove()`) before using the viewer again; navigating away drops the function, define it again.
+- No case files are written: the bank keeps the image link as its scan address, as with a download. Markup (`markup.mjs`) still needs a full-size file, so a case read this way without a download is read without new markup, or with markup already in the bank.
+
 ## Trees (Family Tree)
 The same signed-in Chrome also gives pedigrees: a tab on `familysearch.org` calls `fetch('/service/tree/…')` and returns JSON; cookies and tokens do not leave the browser (`/platform/…` without a token gives 401; we do not use it). Addresses, the generation walk and the rule about the living: [familysearch-tree.md](familysearch-tree.md).
 
