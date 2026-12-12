@@ -84,7 +84,7 @@ window.strip = function (apid, x0, x1, y0, y1, level = 13) {
 };
 ```
 
-- The strip geometry of `crops.mjs`: page L `x` 0.115–0.52 of the width, page R 0.53–0.935; `y` from 0.10 to 0.96 of the height in strips of 1500 px every 1350 px (four per page). Wait about 10 s after the call for the tiles (after 5 s a full-scale strip still had white blocks), then take the screenshot.
+- The strip geometry of `crops.mjs`: page L `x` 0.115–0.52 of the width, page R 0.53–0.935; `y` from 0.10 to 0.96 of the height in strips of 1500 px every 1350 px (four per page). Wait until the tiles have loaded (after 5 s a full-scale strip still had white blocks: look before the screenshot), then take the screenshot.
 - The screenshot has the size of the window (about 1500–1900 px wide): a strip is shown at roughly 0.5–0.6 of full resolution, which is enough for a confession register. A whole spread for an overview: `strip(apid, 0, width, 0, height, 12)`.
 - A screenshot id expires in minutes: upload it right after taking it. Remove the overlay (`document.getElementById('ov').remove()`) before using the viewer again; navigating away drops the function, define it again.
 - No case files are written: the bank keeps the image link as its scan address, as with a download. Markup (`markup.mjs`) still needs a full-size file, so a case read this way without a download is read without new markup, or with markup already in the bank.
