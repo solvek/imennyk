@@ -59,6 +59,7 @@ What works (tested 2026-12-12): in the signed-in viewer tab, `javascript_tool` b
 window.strip = function (apid, x0, x1, y0, y1, level = 13) {
   const T = 256, f = 2 ** (13 - level), R = 60, vw = innerWidth, vh = innerHeight;
   document.getElementById('ov')?.remove();
+  window.__ld = 0; window.__n = 0; // tiles loaded / total: check before the screenshot
   const o = document.createElement('div'); o.id = 'ov';
   o.style.cssText = `position:fixed;inset:0;background:#fff;z-index:2147483647;overflow:hidden`;
   const s = Math.min((vw - R) / (x1 - x0), vh / (y1 - y0));
@@ -68,7 +69,7 @@ window.strip = function (apid, x0, x1, y0, y1, level = 13) {
   const base = `https://sg30p0.familysearch.org/service/records/storage/deepzoomcloud/dz/v1/apid:${apid}/image_files/${level}/`;
   for (let c = Math.floor(x0 / T / f); c <= Math.floor((x1 - 1) / T / f); c++)
     for (let r = Math.floor(y0 / T / f); r <= Math.floor((y1 - 1) / T / f); r++) {
-      const im = document.createElement('img'); im.src = `${base}${c}_${r}.jpg`;
+      const im = document.createElement('img'); window.__n++; im.onload = () => window.__ld++; im.src = `${base}${c}_${r}.jpg`;
       const lx = (c * T - (c > 0 ? 1 : 0)) * f, ty = (r * T - (r > 0 ? 1 : 0)) * f; // 1 px tile overlap
       im.style.cssText = `position:absolute;left:${(lx - x0) * s}px;top:${(ty - y0) * s}px;transform-origin:0 0;transform:scale(${s * f});max-width:none`;
       box.appendChild(im);
