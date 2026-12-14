@@ -292,6 +292,7 @@ describe("commands of the command lines", () => {
         "imennyk dictionary pull",
         "imennyk dictionary list",
         "export glx",
+        "export sheet",
         "familysearch-tree fetch",
         "familysearch-tree ingest",
       ].toSorted(),

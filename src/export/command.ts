@@ -7,10 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { localCase, localWorkspace, type Place } from "../workspace/local.ts";
 import { exportGlxReport } from "./glx.ts";
+import { exportSheets } from "./sheet.ts";
 
 const HELP: Record<string, string> = {
   "": `usage: export <format> <case> <folder> [options]
   glx <case> <folder>   write the case as a GLX archive (GenealogiX) into <folder>   [PROBE]
+  sheet <case> <folder> write the case as record sheets (CSV, one per source) into <folder>
 
   Every format takes --help and --json. Exit codes: 0 done, 1 error, 2 wrong arguments.`,
   glx: `usage: export glx <case> <folder> [--workspace DIR] [--biological-parents] [--json]
@@ -27,6 +29,17 @@ const HELP: Record<string, string> = {
   pixels; the polygon is in the notes of the citation).
   Not for the bank of a family tree (FamilySearch): it is a tree of other people's data, not a case.
   People written in an archival document are all exported, the dead and the living alike.`,
+  sheet: `usage: export sheet <case> <folder> [--workspace DIR] [--json]
+  Writes the bank of <case> as record sheets, the table Predok imports (its
+  docs/indexing/record-sheet.md): one CSV file per source of the bank, named source-<id>.csv
+  (the id of the source in the bank), into <folder>, which must be missing or empty. A sheet is a
+  header of «name, value» pairs, an empty row, the row of column names, then each event as a record
+  row with the rows of its persons. Every person has the key п<id in the bank> in «Особа»; a role
+  told to other persons of the record than the main one names their keys in «Відносно». Paste a
+  file into one tab of a spreadsheet (Google Sheets, Excel) to review or edit it. The bank is opened
+  read-only and never migrated: a bank of another version is refused.
+  Not carried over: the markup of scans (only the text of its lines, in «Текст»), runs, review
+  marks, doubts already fixed, the dictionary of the case.`,
 };
 
 class UsageError extends Error {}
@@ -69,12 +82,43 @@ function main(argv: readonly string[], io: ExportIo): void {
   }
   const [caseArg, folder, ...rest] = args;
   if (caseArg === undefined || folder === undefined || rest.length > 0)
-    throw new UsageError("export glx needs a case and a folder");
+    throw new UsageError(`export ${format} needs a case and a folder`);
   const location = localCase(caseArg, localWorkspace(values.workspace, io), io.cwd);
   if (!existsSync(location.bank)) throw new Error(`no bank in ${location.dir}`);
   const target = resolve(io.cwd, folder);
   if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0))
     throw new Error(`${target} is not empty: export into a new folder`);
+  if (format === "sheet") {
+    if (values["biological-parents"] === true)
+      throw new UsageError("--biological-parents is an option of glx");
+    const db = new DatabaseSync(location.bank, { readOnly: true });
+    let sheets;
+    try {
+      sheets = exportSheets(db);
+    } finally {
+      db.close();
+    }
+    mkdirSync(target, { recursive: true });
+    const files: string[] = [];
+    for (const [id, csv] of sheets.sheets) {
+      const name = `source-${String(id)}.csv`;
+      writeFileSync(join(target, name), csv);
+      files.push(name);
+    }
+    const result = {
+      case: location.key,
+      folder: target,
+      files,
+      records: sheets.records,
+      persons: sheets.persons,
+    };
+    io.stdout(
+      values.json === true
+        ? `${JSON.stringify(result)}\n`
+        : `${location.key}  ${String(files.length)} sheets, ${String(sheets.records)} records, ${String(sheets.persons)} person rows in ${target}\n`,
+    );
+    return;
+  }
   const db = new DatabaseSync(location.bank, { readOnly: true });
   let report;
   try {

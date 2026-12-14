@@ -158,7 +158,7 @@ var Attribute = external_exports.object({
 var DdbMap = external_exports.object({ kind: external_exports.string(), local_id: int, ddb_id: int });
 function obj(entries) {
   const result = {};
-  for (const [key, value] of Object.entries(entries)) if (value !== void 0) result[key] = value;
+  for (const [key2, value] of Object.entries(entries)) if (value !== void 0) result[key2] = value;
   return result;
 }
 var present = (value) => value === null || value === "" ? void 0 : value;
@@ -179,13 +179,13 @@ var Archive = class {
     entities.set(entity.id, entity.body);
   }
   /** Remembers a key of a vocabulary the archive uses, with the note that tells what it is. */
-  use(vocabulary, key, custom) {
+  use(vocabulary, key2, custom) {
     let keys = this.used.get(vocabulary);
     if (keys === void 0) {
       keys = /* @__PURE__ */ new Set();
       this.used.set(vocabulary, keys);
     }
-    keys.add(custom ? `${key}\0custom` : key);
+    keys.add(custom ? `${key2}\0custom` : key2);
   }
   /** The body of an entity added earlier, to be completed. */
   body(folder, id) {
@@ -207,8 +207,8 @@ var Archive = class {
     for (const [vocabulary, keys] of this.used) {
       const entries = {};
       for (const raw of [...keys].toSorted()) {
-        const [key = "", custom] = raw.split("\0");
-        entries[key] = custom === void 0 ? { label: key } : { label: key, description: "Custom: not in the standard vocabulary of GLX." };
+        const [key2 = "", custom] = raw.split("\0");
+        entries[key2] = custom === void 0 ? { label: key2 } : { label: key2, description: "Custom: not in the standard vocabulary of GLX." };
       }
       files.set(
         `vocabularies/${vocabulary.replaceAll("_", "-")}.glx`,
@@ -537,10 +537,10 @@ function exportGlxReport(db, options = {}) {
     });
   }
   if (persons.some((person) => person.gender !== null)) {
-    for (const key of new Set(
+    for (const key2 of new Set(
       persons.flatMap((person) => person.gender === null ? [] : [person.gender])
     ))
-      archive.use("sex_types", key, false);
+      archive.use("sex_types", key2, false);
   }
   const participantsOf = (event) => {
     const eventTies = ties.filter((tie) => tie.event_id === event.id);
@@ -786,10 +786,446 @@ function exportGlxReport(db, options = {}) {
   return { files: archive.files(), skippedEvents: [...skipped] };
 }
 
+// src/export/sheet.ts
+var SHEET_COLUMNS = [
+  "\u0421\u043A\u0430\u043D",
+  "\u0417\u0430\u043F\u0438\u0441",
+  "\u041F\u043E\u0434\u0456\u044F",
+  "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435",
+  "\u0406\u043C'\u044F",
+  "\u041F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456",
+  "\u0420\u043E\u043B\u044C",
+  "\u0412\u0456\u0434\u043D\u043E\u0441\u043D\u043E",
+  "\u0414\u0430\u0442\u0430",
+  "\u0414\u0430\u0442\u0430 \u0430\u043A\u0442\u0443",
+  "\u0421\u0442\u0430\u0442\u044C",
+  "\u041C\u0456\u0441\u0446\u0435",
+  "\u0421\u0442\u0430\u043D",
+  "\u0421\u0456\u043C\u0435\u0439\u043D\u0438\u0439 \u0441\u0442\u0430\u043D",
+  "\u041F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F",
+  "\u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0430",
+  "\u041E\u0441\u043E\u0431\u0430",
+  "\u0421\u0443\u043C\u043D\u0456\u0432",
+  "\u0422\u0435\u043A\u0441\u0442"
+];
+var EVENTS = {
+  birth: "\u041D\u0430\u0440\u043E\u0434\u0436\u0435\u043D\u043D\u044F",
+  baptism: "\u0425\u0440\u0435\u0449\u0435\u043D\u043D\u044F",
+  banns: "\u0428\u043B\u044E\u0431\u043D\u0456 \u043E\u0433\u043E\u043B\u043E\u0448\u0435\u043D\u043D\u044F",
+  marriage: "\u0428\u043B\u044E\u0431",
+  divorce: "\u0420\u043E\u0437\u043B\u0443\u0447\u0435\u043D\u043D\u044F",
+  death: "\u0421\u043C\u0435\u0440\u0442\u044C",
+  burial: "\u041F\u043E\u0445\u043E\u0432\u0430\u043D\u043D\u044F",
+  census: "\u041F\u0435\u0440\u0435\u043F\u0438\u0441",
+  confession: "\u0421\u043F\u043E\u0432\u0456\u0434\u044C",
+  military: "\u0412\u0456\u0439\u0441\u044C\u043A\u043E\u0432\u0430 \u0441\u043B\u0443\u0436\u0431\u0430",
+  property: "\u0412\u043B\u0430\u0441\u043D\u0456\u0441\u0442\u044C",
+  residence: "\u041F\u0440\u043E\u0436\u0438\u0432\u0430\u043D\u043D\u044F",
+  occupation: "\u0417\u0430\u043D\u044F\u0442\u0442\u044F",
+  education: "\u041E\u0441\u0432\u0456\u0442\u0430",
+  emigration: "\u0415\u043C\u0456\u0433\u0440\u0430\u0446\u0456\u044F"
+};
+var SOURCE_TYPES = {
+  register: "\u041C\u0435\u0442\u0440\u0438\u0447\u043D\u0456 \u043A\u043D\u0438\u0433\u0438",
+  census: "\u041F\u0435\u0440\u0435\u043F\u0438\u0441\u0438, \u0440\u0435\u0432\u0456\u0437\u044C\u043A\u0456 \u043A\u0430\u0437\u043A\u0438",
+  confession: "\u0421\u043F\u043E\u0432\u0456\u0434\u043D\u0456 \u0432\u0456\u0434\u043E\u043C\u043E\u0441\u0442\u0456",
+  military: "\u0412\u0456\u0439\u0441\u044C\u043A\u043E\u0432\u0456 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0438",
+  notarial: "\u041D\u043E\u0442\u0430\u0440\u0456\u0430\u043B\u044C\u043D\u0456 \u0430\u043A\u0442\u0438",
+  book: "\u041A\u043D\u0438\u0433\u0430",
+  periodical: "\u041F\u0435\u0440\u0456\u043E\u0434\u0438\u043A\u0430",
+  gravestone: "\u041D\u0430\u0434\u0433\u0440\u043E\u0431\u043E\u043A",
+  website: "\u0412\u0435\u0431\u0441\u0430\u0439\u0442",
+  other: "\u0406\u043D\u0448\u0435"
+};
+var HELD = {
+  godparent: "\u0425\u0440\u0435\u0441\u043D\u0438\u0439 \u0431\u0430\u0442\u044C\u043A\u043E \u0447\u0438 \u043C\u0430\u0442\u0438",
+  officiant: "\u041E\u0444\u0456\u0446\u0456\u0430\u043D\u0442",
+  midwife: "\u0410\u043A\u0443\u0448\u0435\u0440\u043A\u0430",
+  witness: "\u0421\u0432\u0456\u0434\u043E\u043A",
+  informant: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043D\u0438\u043A",
+  mentioned: "\u0417\u0433\u0430\u0434\u0430\u043D\u0438\u0439",
+  friend: "\u0417\u0433\u0430\u0434\u0430\u043D\u0438\u0439"
+};
+var DOUBT_ELEMENTS = {
+  surname: "\u043F\u0440\u0456\u0437\u0432\u0438\u0449\u0435",
+  given: "\u0456\u043C'\u044F",
+  patronymic: "\u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456",
+  place: "\u043C\u0456\u0441\u0446\u0435"
+};
+var int2 = external_exports.number().int();
+var text2 = external_exports.string().nullable();
+var Meta2 = external_exports.object({ user_version: int2 });
+var Source2 = external_exports.object({
+  id: int2,
+  type: external_exports.string(),
+  period_from: text2,
+  period_to: text2,
+  title: external_exports.string(),
+  callno: text2,
+  url: text2,
+  repo: text2,
+  ddb: int2.nullable()
+});
+var Event2 = external_exports.object({
+  id: int2,
+  type: external_exports.string(),
+  main_person_id: int2.nullable(),
+  year: int2.nullable(),
+  number: text2,
+  date_from: text2,
+  date_to: text2,
+  date_qual: text2,
+  reg_date: text2,
+  place: text2,
+  scan: external_exports.string(),
+  url: external_exports.string(),
+  segment_id: int2.nullable(),
+  source_id: int2.nullable()
+});
+var Person2 = external_exports.object({
+  id: int2,
+  gender: text2,
+  given: text2,
+  patronymic: text2,
+  surname: text2,
+  age: text2,
+  birth_from: int2.nullable(),
+  birth_to: int2.nullable(),
+  birth_qual: text2,
+  place: text2,
+  scan: external_exports.string(),
+  url: external_exports.string(),
+  segment_id: int2.nullable()
+});
+var Tie2 = external_exports.object({
+  person_id: int2,
+  other_id: int2,
+  type: external_exports.string(),
+  relation: text2,
+  up: int2.nullable(),
+  down: int2.nullable()
+});
+var Attribute2 = external_exports.object({ owner: int2, type: external_exports.string(), value: external_exports.string() });
+var Doubt2 = external_exports.object({
+  person_id: int2,
+  element: external_exports.string(),
+  read_text: text2,
+  variants: text2,
+  unreadable: int2,
+  note: text2
+});
+var Line = external_exports.object({ owner: int2, text: external_exports.string() });
+function flexDate(from, to, qual) {
+  if (from === null && to === null) return "";
+  let body;
+  if (from !== null && to !== null) {
+    if (from === to) body = from;
+    else if (from.endsWith("-01-01") && to.endsWith("-12-31")) {
+      const a = from.slice(0, 4);
+      const b = to.slice(0, 4);
+      body = a === b ? a : `${a}\u2013${b}`;
+    } else if (from.slice(0, 7) === to.slice(0, 7) && from.endsWith("-01")) body = from.slice(0, 7);
+    else body = `${from}\u2013${to}`;
+  } else if (from !== null) return `\u043F\u0456\u0441\u043B\u044F ${from}`;
+  else return `\u0434\u043E ${to ?? ""}`;
+  if (qual === "about") return `\u0431\u043B. ${body}`;
+  if (qual === "estimated") return `\u043E\u0446. ${body}`;
+  if (qual === "calculated") return `\u043E\u0431\u0447. ${body}`;
+  return body;
+}
+function sheetAge(age) {
+  const t = age.trim().replace(/\s+/gu, " ");
+  if (/^\d{1,3}$/u.test(t)) return `${t}\u0440`;
+  const unit = /^(\d{1,3}) ?(р|м|т|д)\.?$/u.exec(t);
+  if (unit?.[1] !== void 0 && unit[2] !== void 0) return `${unit[1]}${unit[2]}`;
+  const fraction = /^(\d+)\/(\d+)$/u.exec(t);
+  if (fraction?.[1] !== void 0 && fraction[2] !== void 0) {
+    const [n, d] = [Number(fraction[1]), Number(fraction[2])];
+    if (d === 52) return `${String(n)}\u0442`;
+    if (d === 30 || d === 31) return `${String(n)}\u0434`;
+    if (d > 0 && d <= 12) return `${String(Math.round(12 * n / d))}\u043C`;
+    return null;
+  }
+  const yearsMonths = /^(\d{1,3}) ?(?:г|р)\.? (\d{1,2}) ?м\.?$/u.exec(t);
+  if (yearsMonths?.[1] !== void 0 && yearsMonths[2] !== void 0)
+    return `${String(Number(yearsMonths[1]) * 12 + Number(yearsMonths[2]))}\u043C`;
+  return null;
+}
+function csvCell(value) {
+  return /[",\n\r]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+function csvLine(cells) {
+  return cells.map(csvCell).join(",");
+}
+var key = (id) => `\u043F${String(id)}`;
+function doubtText(d) {
+  const what = DOUBT_ELEMENTS[d.element] ?? d.element;
+  const read = d.unreadable === 1 ? `\u043D\u0435 \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u043E (\u0432\u0438\u0434\u043D\u043E: ${d.read_text ?? ""})` : `${d.read_text ?? ""}?`;
+  const variants = d.variants === null || d.variants === "" ? "" : ` (${d.variants})`;
+  const note = d.note === null || d.note === "" ? "" : ` \u2014 ${d.note}`;
+  return `${what}: ${read}${variants}${note}`;
+}
+function roleOf(tie, holder, gender) {
+  const other = tie.person_id === holder ? tie.other_id : tie.person_id;
+  const held = HELD[tie.type];
+  if (held !== void 0) return { role: held, anchor: other, relation: null };
+  switch (tie.type) {
+    case "child":
+      return tie.person_id === holder ? { role: "\u0414\u0438\u0442\u0438\u043D\u0430", anchor: other, relation: null } : {
+        role: gender(holder) === "female" ? "\u041C\u0430\u0442\u0438" : "\u0411\u0430\u0442\u044C\u043A\u043E",
+        anchor: other,
+        relation: null
+      };
+    case "spouse":
+      return { role: "\u0427\u043E\u043B\u043E\u0432\u0456\u043A \u0447\u0438 \u0434\u0440\u0443\u0436\u0438\u043D\u0430", anchor: other, relation: null };
+    case "kin":
+      if (tie.up === 1 && tie.down === 1)
+        return { role: "\u0411\u0440\u0430\u0442 \u0447\u0438 \u0441\u0435\u0441\u0442\u0440\u0430", anchor: other, relation: null };
+      if (tie.up === 2 && tie.down === 0)
+        return tie.person_id === holder ? { role: "\u041E\u043D\u0443\u043A \u0447\u0438 \u043E\u043D\u0443\u043A\u0430", anchor: other, relation: null } : { role: gender(holder) === "female" ? "\u0411\u0430\u0431\u0430" : "\u0414\u0456\u0434", anchor: other, relation: null };
+      return {
+        role: "\u0420\u043E\u0434\u0438\u0447",
+        anchor: other,
+        relation: tie.relation ?? `kin ${String(tie.up ?? "?")}/${String(tie.down ?? "?")}`
+      };
+    default:
+      return { role: "\u0420\u043E\u0434\u0438\u0447", anchor: other, relation: tie.relation };
+  }
+}
+function exportSheets(db) {
+  const [{ user_version: version } = { user_version: 0 }] = selectRows(
+    db,
+    Meta2,
+    "pragma user_version"
+  );
+  if (version !== SCHEMA_VERSION)
+    throw new Error(
+      `the bank is of version ${String(version)}, the export reads version ${String(SCHEMA_VERSION)}`
+    );
+  const sources = selectRows(
+    db,
+    Source2,
+    `select s.id, s.type, s.period_from, s.period_to, s.title, s.callno, s.url, r.name as repo,
+            (select m.ddb_id from ddb_map m where m.kind = 'source' and m.local_id = s.id) as ddb
+       from source s left join repository r on r.id = s.repo_id order by s.id`
+  );
+  const events = selectRows(
+    db,
+    Event2,
+    `select e.id, e.type, e.main_person_id, e.year, e.number, e.date_from, e.date_to, e.date_qual,
+            e.reg_date, p.name as place, s.name as scan, s.url, e.segment_id,
+            coalesce(e.source_id, s.source_id) as source_id
+       from event e join scan s on s.id = e.scan_id left join place p on p.id = e.place_id
+      order by e.scan_id, e.id`
+  );
+  const persons = selectRows(
+    db,
+    Person2.extend({ event_id: int2 }),
+    `select p.id, p.gender, p.given, p.patronymic, p.surname, p.age, p.birth_from, p.birth_to,
+            p.birth_qual, pl.name as place, s.name as scan, s.url, p.segment_id, p.event_id
+       from person p join scan s on s.id = p.scan_id left join place pl on pl.id = p.place_id
+      where p.event_id is not null order by p.event_id, p.id`
+  );
+  const byEvent = /* @__PURE__ */ new Map();
+  for (const p of persons) byEvent.set(p.event_id, [...byEvent.get(p.event_id) ?? [], p]);
+  const ties = selectRows(
+    db,
+    Tie2,
+    "select person_id, other_id, type, relation, up, down from tie order by id"
+  );
+  const attributes = selectRows(
+    db,
+    Attribute2,
+    "select person_id as owner, type, value from attribute where person_id is not null order by id"
+  );
+  const eventAttributes = selectRows(
+    db,
+    Attribute2,
+    "select event_id as owner, type, value from attribute where event_id is not null order by id"
+  );
+  const doubts = selectRows(
+    db,
+    Doubt2,
+    "select person_id, element, read_text, variants, unreadable, note from doubt where person_id is not null and status <> 'fixed' order by id"
+  );
+  const recordLines = selectRows(
+    db,
+    Line,
+    "select parent_id as owner, text from segment where kind = 'line' and parent_id is not null and text is not null order by parent_id, ord"
+  );
+  const segmentText = new Map(
+    selectRows(
+      db,
+      Line,
+      "select id as owner, text from segment where text is not null and kind = 'line'"
+    ).map((l) => [l.owner, l.text])
+  );
+  const group = (rows) => {
+    const m = /* @__PURE__ */ new Map();
+    for (const r of rows) m.set(r.owner, [...m.get(r.owner) ?? [], r]);
+    return m;
+  };
+  const attrsOf = group(attributes);
+  const eventAttrsOf = group(eventAttributes);
+  const linesOf = group(recordLines);
+  const doubtsOf = /* @__PURE__ */ new Map();
+  for (const d of doubts) doubtsOf.set(d.person_id, [...doubtsOf.get(d.person_id) ?? [], d]);
+  const genders = new Map(persons.map((p) => [p.id, p.gender]));
+  const gender = (id) => genders.get(id) ?? null;
+  const rowsOf = /* @__PURE__ */ new Map();
+  let records = 0;
+  let personRows = 0;
+  for (const e of events) {
+    const members = byEvent.get(e.id) ?? [];
+    if (members.length === 0) continue;
+    const main2 = members.find((p) => p.id === e.main_person_id) ?? members[0];
+    if (main2 === void 0) continue;
+    const ordered = [main2, ...members.filter((p) => p !== main2)];
+    const at = new Map(ordered.map((p, i) => [p.id, i]));
+    const all = ties.filter((t) => at.has(t.person_id) && at.has(t.other_id));
+    const parentsOf = (id) => new Set(all.filter((t) => t.type === "child" && t.other_id === id).map((t) => t.person_id));
+    const inner = all.filter((t) => {
+      if (t.type !== "spouse") return true;
+      const a = parentsOf(t.person_id);
+      const b = parentsOf(t.other_id);
+      return ![...a].some((child) => b.has(child) && child === main2.id);
+    });
+    const owned = /* @__PURE__ */ new Map();
+    const own = (holder, t) => owned.set(holder, [...owned.get(holder) ?? [], t]);
+    for (const t of inner) {
+      const a = at.get(t.person_id) ?? 0;
+      const b = at.get(t.other_id) ?? 0;
+      if (HELD[t.type] !== void 0 && a !== 0) own(t.person_id, t);
+      else own(a > b ? t.person_id : t.other_id, t);
+    }
+    for (const p of ordered.slice(1)) {
+      if ((owned.get(p.id) ?? []).length > 0) continue;
+      const t = inner.find((x) => x.person_id === p.id || x.other_id === p.id);
+      if (t === void 0) continue;
+      const other = t.person_id === p.id ? t.other_id : t.person_id;
+      if (other === main2.id && HELD[t.type] === void 0) continue;
+      owned.set(
+        other,
+        (owned.get(other) ?? []).filter((x) => x !== t)
+      );
+      own(p.id, t);
+    }
+    const out = [];
+    const lines = e.segment_id === null ? [] : (linesOf.get(e.segment_id) ?? []).map((l) => l.text);
+    if (lines.length === 0) {
+      for (const p of ordered) {
+        const t = p.segment_id === null ? void 0 : segmentText.get(p.segment_id);
+        if (t !== void 0 && !lines.includes(t)) lines.push(t);
+      }
+    }
+    const eventNotes = (eventAttrsOf.get(e.id) ?? []).map((a) => `${a.type}: ${a.value}`);
+    out.push({
+      \u0421\u043A\u0430\u043D: e.scan,
+      \u0417\u0430\u043F\u0438\u0441: e.number ?? "",
+      \u041F\u043E\u0434\u0456\u044F: EVENTS[e.type] ?? e.type,
+      \u0414\u0430\u0442\u0430: flexDate(e.date_from, e.date_to, e.date_qual) || (e.year === null ? "" : String(e.year)),
+      "\u0414\u0430\u0442\u0430 \u0430\u043A\u0442\u0443": e.reg_date ?? "",
+      \u041C\u0456\u0441\u0446\u0435: e.place ?? "",
+      \u041F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F: e.url,
+      \u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0430: eventNotes.join("; "),
+      \u0422\u0435\u043A\u0441\u0442: lines.join(" | ")
+    });
+    records++;
+    for (const p of ordered) {
+      const attrs = attrsOf.get(p.id) ?? [];
+      const of = (type) => attrs.filter((a) => a.type === type).map((a) => a.value).join(", ");
+      const notes = attrs.filter((a) => a.type !== "status" && a.type !== "marital").map((a) => `${a.type}: ${a.value}`);
+      const age = p.age === null ? null : sheetAge(p.age);
+      if (p.age !== null && age === null) notes.push(`note: \u0432\u0456\u043A \u0443 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456 \xAB${p.age}\xBB`);
+      const date = age ?? (p.birth_from === null && p.birth_to === null ? "" : flexDate(
+        p.birth_from === null ? null : `${String(p.birth_from)}-01-01`,
+        p.birth_to === null ? null : `${String(p.birth_to)}-12-31`,
+        p.birth_qual
+      ));
+      const base = {
+        \u0421\u043A\u0430\u043D: p.scan,
+        \u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435: p.surname ?? "",
+        "\u0406\u043C'\u044F": p.given ?? "",
+        "\u041F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456": p.patronymic ?? "",
+        \u0414\u0430\u0442\u0430: date,
+        \u0421\u0442\u0430\u0442\u044C: p.gender === "male" ? "\u0427" : p.gender === "female" ? "\u0416" : "",
+        \u041C\u0456\u0441\u0446\u0435: p.place ?? "",
+        \u0421\u0442\u0430\u043D: of("status"),
+        "\u0421\u0456\u043C\u0435\u0439\u043D\u0438\u0439 \u0441\u0442\u0430\u043D": of("marital"),
+        \u041F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F: p.url,
+        \u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0430: notes.join("; "),
+        \u041E\u0441\u043E\u0431\u0430: key(p.id),
+        \u0421\u0443\u043C\u043D\u0456\u0432: (doubtsOf.get(p.id) ?? []).map(doubtText).join("; ")
+      };
+      if (p === main2) {
+        out.push({ ...base, \u0420\u043E\u043B\u044C: "\u041E\u0441\u043D\u043E\u0432\u043D\u0430" });
+        personRows++;
+        continue;
+      }
+      const roles = /* @__PURE__ */ new Map();
+      for (const t of owned.get(p.id) ?? []) {
+        const r = roleOf(t, p.id, gender);
+        const name = r.relation === null ? r.role : `${r.role}\0${r.relation}`;
+        const entry = roles.get(name) ?? { anchors: [], relation: r.relation };
+        if (!entry.anchors.includes(r.anchor)) entry.anchors.push(r.anchor);
+        roles.set(name, entry);
+      }
+      if (roles.size === 0) roles.set("\u0417\u0433\u0430\u0434\u0430\u043D\u0438\u0439", { anchors: [main2.id], relation: null });
+      let first = true;
+      for (const [name, { anchors, relation }] of roles) {
+        const role = name.split("\0")[0] ?? name;
+        const toMain = anchors.length === 1 && anchors[0] === main2.id;
+        const relationNote = relation === null ? [] : [`relation: ${relation}`];
+        out.push({
+          ...base,
+          ...first ? {} : { \u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0430: "", \u0421\u0443\u043C\u043D\u0456\u0432: "", \u0421\u0442\u0430\u043D: "", "\u0421\u0456\u043C\u0435\u0439\u043D\u0438\u0439 \u0441\u0442\u0430\u043D": "" },
+          \u0420\u043E\u043B\u044C: role,
+          \u0412\u0456\u0434\u043D\u043E\u0441\u043D\u043E: toMain ? "" : anchors.map(key).join(" "),
+          \u041F\u0440\u0438\u043C\u0456\u0442\u043A\u0430: [...relationNote, ...first ? notes : []].join("; ")
+        });
+        first = false;
+        personRows++;
+      }
+    }
+    const source = e.source_id ?? (sources.length === 1 ? sources[0]?.id ?? 0 : 0);
+    rowsOf.set(source, [...rowsOf.get(source) ?? [], ...out]);
+  }
+  const sheets = /* @__PURE__ */ new Map();
+  const sheetOf = (rows, header) => {
+    const lines = [
+      ...header.filter(([, v]) => v !== "").map(([n, v]) => csvLine([n, v])),
+      "",
+      csvLine(SHEET_COLUMNS),
+      ...rows.map((r) => csvLine(SHEET_COLUMNS.map((c) => r[c] ?? "")))
+    ];
+    return `${lines.join("\n")}
+`;
+  };
+  const loose = rowsOf.get(0);
+  if (loose !== void 0) sheets.set(0, sheetOf(loose, []));
+  for (const s of sources) {
+    const rows = rowsOf.get(s.id);
+    if (rows === void 0) continue;
+    const header = [
+      ["\u0414\u0436\u0435\u0440\u0435\u043B\u043E", s.ddb === null ? "" : `S${String(s.ddb)}`],
+      ["\u0422\u0438\u043F", SOURCE_TYPES[s.type] ?? s.type],
+      ["\u0420\u0435\u043F\u043E\u0437\u0438\u0442\u043E\u0440\u0456\u0439", s.repo ?? ""],
+      ["\u0421\u0438\u0433\u043D\u0430\u0442\u0443\u0440\u0430 \u0441\u043F\u0440\u0430\u0432\u0438", s.callno ?? ""],
+      ["\u041D\u0430\u0437\u0432\u0430 \u0441\u043F\u0440\u0430\u0432\u0438", s.title],
+      ["\u041F\u0435\u0440\u0456\u043E\u0434 \u0432\u0456\u0434", s.period_from?.slice(0, 4) ?? ""],
+      ["\u041F\u0435\u0440\u0456\u043E\u0434 \u0434\u043E", s.period_to?.slice(0, 4) ?? ""],
+      ["\u041F\u043E\u0441\u0438\u043B\u0430\u043D\u043D\u044F \u043D\u0430 \u0441\u043A\u0430\u043D\u0438", s.url ?? ""]
+    ];
+    sheets.set(s.id, sheetOf(rows, header));
+  }
+  return { sheets, records, persons: personRows };
+}
+
 // src/export/command.ts
 var HELP = {
   "": `usage: export <format> <case> <folder> [options]
   glx <case> <folder>   write the case as a GLX archive (GenealogiX) into <folder>   [PROBE]
+  sheet <case> <folder> write the case as record sheets (CSV, one per source) into <folder>
 
   Every format takes --help and --json. Exit codes: 0 done, 1 error, 2 wrong arguments.`,
   glx: `usage: export glx <case> <folder> [--workspace DIR] [--biological-parents] [--json]
@@ -805,7 +1241,18 @@ var HELP = {
   the hierarchy of places (the bank has none), the shape of a region (GLX keeps a rectangle in
   pixels; the polygon is in the notes of the citation).
   Not for the bank of a family tree (FamilySearch): it is a tree of other people's data, not a case.
-  People written in an archival document are all exported, the dead and the living alike.`
+  People written in an archival document are all exported, the dead and the living alike.`,
+  sheet: `usage: export sheet <case> <folder> [--workspace DIR] [--json]
+  Writes the bank of <case> as record sheets, the table Predok imports (its
+  docs/indexing/record-sheet.md): one CSV file per source of the bank, named source-<id>.csv
+  (the id of the source in the bank), into <folder>, which must be missing or empty. A sheet is a
+  header of \xABname, value\xBB pairs, an empty row, the row of column names, then each event as a record
+  row with the rows of its persons. Every person has the key \u043F<id in the bank> in \xAB\u041E\u0441\u043E\u0431\u0430\xBB; a role
+  told to other persons of the record than the main one names their keys in \xAB\u0412\u0456\u0434\u043D\u043E\u0441\u043D\u043E\xBB. Paste a
+  file into one tab of a spreadsheet (Google Sheets, Excel) to review or edit it. The bank is opened
+  read-only and never migrated: a bank of another version is refused.
+  Not carried over: the markup of scans (only the text of its lines, in \xAB\u0422\u0435\u043A\u0441\u0442\xBB), runs, review
+  marks, doubts already fixed, the dictionary of the case.`
 };
 var UsageError = class extends Error {
 };
@@ -843,12 +1290,43 @@ function main(argv, io) {
   }
   const [caseArg, folder, ...rest] = args;
   if (caseArg === void 0 || folder === void 0 || rest.length > 0)
-    throw new UsageError("export glx needs a case and a folder");
+    throw new UsageError(`export ${format} needs a case and a folder`);
   const location = localCase(caseArg, localWorkspace(values.workspace, io), io.cwd);
   if (!existsSync(location.bank)) throw new Error(`no bank in ${location.dir}`);
   const target = resolve(io.cwd, folder);
   if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0))
     throw new Error(`${target} is not empty: export into a new folder`);
+  if (format === "sheet") {
+    if (values["biological-parents"] === true)
+      throw new UsageError("--biological-parents is an option of glx");
+    const db2 = new DatabaseSync(location.bank, { readOnly: true });
+    let sheets;
+    try {
+      sheets = exportSheets(db2);
+    } finally {
+      db2.close();
+    }
+    mkdirSync(target, { recursive: true });
+    const files2 = [];
+    for (const [id, csv] of sheets.sheets) {
+      const name = `source-${String(id)}.csv`;
+      writeFileSync(join(target, name), csv);
+      files2.push(name);
+    }
+    const result2 = {
+      case: location.key,
+      folder: target,
+      files: files2,
+      records: sheets.records,
+      persons: sheets.persons
+    };
+    io.stdout(
+      values.json === true ? `${JSON.stringify(result2)}
+` : `${location.key}  ${String(files2.length)} sheets, ${String(sheets.records)} records, ${String(sheets.persons)} person rows in ${target}
+`
+    );
+    return;
+  }
   const db = new DatabaseSync(location.bank, { readOnly: true });
   let report;
   try {
@@ -893,6 +1371,6 @@ ${HELP[""] ?? ""}
 // src/export/cli.ts
 process.exitCode = runExport(process.argv.slice(2), {
   ...processPlace(),
-  stdout: (text2) => process.stdout.write(text2),
-  stderr: (text2) => process.stderr.write(text2)
+  stdout: (text3) => process.stdout.write(text3),
+  stderr: (text3) => process.stderr.write(text3)
 });

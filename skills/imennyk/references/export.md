@@ -1,4 +1,15 @@
-# Exporting a case to GLX (trial)
+# Exporting a case
+
+## Record sheet (spreadsheet)
+
+`node <skill>/scripts/export.mjs sheet <case> <dir> [--json]` writes the bank as **record sheets**: one CSV file per source (`source-<id>.csv`) into a new or empty folder. It is the table Predok imports (Predok's `docs/indexing/record-sheet.md`, template «Predok Template» in Google Sheets): a header of «name, value» pairs (`Джерело` is `S<id>` when the bank knows the source's ddb id), an empty row, the row of column names, then each event as a record row with the rows of its persons below it. Works without sign-in and network; only reads the bank (refuses a bank of another version).
+- Paste a file into one tab of a spreadsheet: one tab is one source.
+- Every person has the key `п<id in the bank>` in «Особа». A role is told to the main person of the record; a role told to other persons of the same record (a son's wife, a grandchild, a child of two parents) names their keys in «Відносно». A person with two roles (a godmother who is also the wife of the father) gets two rows with the same key.
+- The parents of the main person as a couple are not a row: Predok's import makes them spouses with its option `parentCouples`.
+- Ages become ages of the sheet (`37р`, `6м`, `2т`, `4д`; a fraction of a year — months); an age the sheet cannot hold stays in «Примітка» as «вік у документі …».
+- Not carried over: the markup of scans (only the text of its lines, in «Текст»), runs, review marks, doubts already fixed, the dictionary of the case.
+
+## GLX (trial)
 
 `node <skill>/scripts/export.mjs glx <case> <dir> [--biological-parents] [--json]` writes the case's bank as a **GLX** (GenealogiX) archive into a new or empty folder. This is a **trial**: the format and field mapping may change. SQLite stays the basis; GLX is a one-way window so the person can look at the case in research tools. Works without sign-in and network; only reads the bank (does not migrate: refuses a bank of another version).
 
