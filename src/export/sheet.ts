@@ -1,8 +1,8 @@
 // The bank as a record sheet: the table Predok imports (its docs/indexing/record-sheet.md). One sheet
 // per source of the bank: a header of «name, value» pairs, an empty row, the row of column names,
-// then each event as a record row with the rows of its persons below it. A person's role is told to
-// the main person of the record, or, in the column «Відносно», to the persons of the record named by
-// their keys («Особа»), so a household keeps its inner ties (a son's wife, a grandchild).
+// then each event as a record row with the rows of its persons below it. The column «Відносно» names
+// by their keys («Особа») the persons a role is told to: the main person of the record or others of
+// it, so a household keeps its inner ties (a son's wife, a grandchild).
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { SCHEMA_VERSION, selectRows } from "../indexing/db.ts";
@@ -441,7 +441,7 @@ export function exportSheets(db: DatabaseSync): SheetReport {
         personRows++;
         continue;
       }
-      // One row per role; a role told to several persons names them all in «Відносно».
+      // One row per role; «Відносно» names the persons the role is told to, the main person too.
       const roles = new Map<string, { anchors: number[]; relation: string | null }>();
       for (const t of owned.get(p.id) ?? []) {
         const r = roleOf(t, p.id, gender);
@@ -454,13 +454,12 @@ export function exportSheets(db: DatabaseSync): SheetReport {
       let first = true;
       for (const [name, { anchors, relation }] of roles) {
         const role = name.split("\u0000")[0] ?? name;
-        const toMain = anchors.length === 1 && anchors[0] === main.id;
         const relationNote = relation === null ? [] : [`relation: ${relation}`];
         out.push({
           ...base,
           ...(first ? {} : { Примітка: "", Сумнів: "", Стан: "", "Сімейний стан": "" }),
           Роль: role,
-          Відносно: toMain ? "" : anchors.map(key).join(" "),
+          Відносно: anchors.map(key).join(" "),
           Примітка: [...relationNote, ...(first ? notes : [])].join("; "),
         });
         first = false;
