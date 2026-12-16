@@ -9,9 +9,10 @@ const [img, outdir, nameArg] = process.argv.slice(2);
 const name = nameArg ?? path.basename(img, '.jpg');
 fs.mkdirSync(outdir, { recursive: true });
 const [W, H] = execFileSync('magick', ['identify', '-format', '%w %h', img]).toString().split(' ').map(Number);
-// Page table x range as a fraction of the width, y range of the table body.
+// Page table x range as a fraction of the width, y range of the table body. The body runs almost to the
+// edge of the scan: a cut at 0.96 lost the last rows of a page (DAZhO 1/74/407, r51).
 const pages = { L: [0.115, 0.52], R: [0.53, 0.935] };
-const top = Math.round(H * 0.1), bottom = Math.round(H * 0.96), strip = 1500, step = 1350;
+const top = Math.round(H * 0.1), bottom = Math.round(H * 0.995), strip = 1500, step = 1350;
 for (const [p, [a, b]] of Object.entries(pages)) {
   const x0 = Math.round(W * a), w = Math.round(W * (b - a));
   let k = 1;
