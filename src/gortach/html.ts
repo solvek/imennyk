@@ -1,17 +1,11 @@
 // The page frame and style of the Predok site, which Gortach follows.
+import { esc } from "../shared/html.mjs";
 import { FAVICON } from "./brand.ts";
 
 /** Language of a page. */
 export type Locale = "uk" | "en";
 
-/** Escape text for an HTML text node or a double-quoted attribute. */
-export function esc(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
+export { esc };
 
 export function page(locale: Locale, title: string, body: string, head = ""): string {
   return `<!doctype html>

@@ -200,7 +200,7 @@ var sourceLinksSchema = external_exports.looseObject({
   ).default([])
 });
 
-// src/living.ts
+// src/shared/living.mjs
 var LIVING_HORIZON_YEARS = 110;
 function livingState(facts, referenceYear) {
   if (facts.flaggedLiving === true) return "living";

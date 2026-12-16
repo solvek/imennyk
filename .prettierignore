@@ -7,6 +7,7 @@ node_modules/
 dist/
 coverage/
 skills/imennyk/scripts/
+src/shared/
 .env*
 *.env
 probes/

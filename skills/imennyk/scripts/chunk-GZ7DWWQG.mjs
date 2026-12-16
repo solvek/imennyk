@@ -13,7 +13,7 @@ import {
   external_exports
 } from "./chunk-MPNXLOU2.mjs";
 
-// src/indexing/attribute-types.ts
+// src/shared/attribute-types.mjs
 var ATTRIBUTE_TYPES = [
   {
     id: 1,
@@ -143,12 +143,8 @@ var ATTRIBUTE_TYPES = [
   }
 ];
 var ATTR = Object.fromEntries(ATTRIBUTE_TYPES.map((t) => [t.code, t.id]));
-var BY_ID = new Map(
-  ATTRIBUTE_TYPES.map((t) => [t.id, t])
-);
-var BY_CODE = new Map(
-  ATTRIBUTE_TYPES.map((t) => [t.code, t])
-);
+var BY_ID = new Map(ATTRIBUTE_TYPES.map((t) => [t.id, t]));
+var BY_CODE = new Map(ATTRIBUTE_TYPES.map((t) => [t.code, t]));
 function attributeTypeByCode(code) {
   return BY_CODE.get(code);
 }

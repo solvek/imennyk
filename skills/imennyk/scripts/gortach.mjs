@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-K6U5KG4W.mjs";
+} from "./chunk-GZ7DWWQG.mjs";
 import {
   writeRunErrorRate
 } from "./chunk-J7ZHYGOZ.mjs";
@@ -1166,6 +1166,11 @@ function shownSegments(db, segmentIds) {
   return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }
 
+// src/shared/html.mjs
+function esc(value) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+
 // src/gortach/brand.ts
 var IMENNYK_URL = "https://github.com/solvek/imennyk";
 var PREDOK_URL = "https://predok.ai";
@@ -1215,9 +1220,6 @@ var FAVICON = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 // src/gortach/html.ts
-function esc(value) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
 function page(locale, title, body, head = "") {
   return `<!doctype html>
 <html lang="${locale}">
