@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-GZ7DWWQG.mjs";
+} from "./chunk-3QUTDPLY.mjs";
 import {
   writeRunErrorRate
 } from "./chunk-J7ZHYGOZ.mjs";
@@ -1166,7 +1166,7 @@ function shownSegments(db, segmentIds) {
   return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }
 
-// src/shared/html.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+5faadb5e1903be8966e0133760d4f7591e405ea8/node_modules/@predok/commons/src/html.mjs
 function esc(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }

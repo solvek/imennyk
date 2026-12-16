@@ -8,4 +8,4 @@
 ## 2. Перевірка
 
 - [x] 2.1 `pnpm typecheck`, `pnpm lint`, `pnpm test`
-- [ ] 2.2 Власник створює секрет `IMENNYK_SHARED_TOKEN` у репозиторії сайту (інакше копію оновлюють вручну)
+- [x] 2.2 Скасовано 2026-12-16: бібліотека переїхала в публічний `solvek/predok-commons`; замість копії `src/shared/` — залежність `@predok/commons` за тегом, секрет `IMENNYK_SHARED_TOKEN` не потрібен

@@ -200,7 +200,7 @@ var sourceLinksSchema = external_exports.looseObject({
   ).default([])
 });
 
-// src/shared/living.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+5faadb5e1903be8966e0133760d4f7591e405ea8/node_modules/@predok/commons/src/living.mjs
 var LIVING_HORIZON_YEARS = 110;
 function livingState(facts, referenceYear) {
   if (facts.flaggedLiving === true) return "living";

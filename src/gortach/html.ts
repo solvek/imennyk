@@ -1,5 +1,5 @@
 // The page frame and style of the Predok site, which Gortach follows.
-import { esc } from "../shared/html.mjs";
+import { esc } from "@predok/commons/html.mjs";
 import { FAVICON } from "./brand.ts";
 
 /** Language of a page. */

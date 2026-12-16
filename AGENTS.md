@@ -38,7 +38,7 @@ Glossary (as in Predok):
 - Links in the skill stay inside `skills/imennyk/`; commands there are `node <скіл>/scripts/…`, not `pnpm`.
 
 ## Shared library
-`src/shared/` is a **generated copy** of `packages/shared` of the Predok site repository (the workflow `shared-copy.yml` there commits it here; `src/shared/README.md` tells what each module is). Never edit it: a change goes into `packages/shared` of the site repository, otherwise the next copy overwrites it. `src/living.ts`, `src/indexing/attribute-types.ts` and `esc` of `src/gortach/html.ts` re-export from it, so the rest of the code and the tests keep their imports.
+The code Imennyk shares with Predok lives in the public repository github.com/solvek/predok-commons and comes in as the dependency `@predok/commons`, pinned to a version tag in `package.json`. Never copy its modules into this repository: a change goes into predok-commons, gets a new tag there, and the tag is raised here. `src/living.ts`, `src/indexing/attribute-types.ts` and `esc` of `src/gortach/html.ts` re-export from it, so the rest of the code and the tests keep their imports; `pnpm build:skill` bundles it into the skill scripts.
 
 ## English for models
 Hard rule (owner, 2026-12-10): Cyrillic costs 2–3x the tokens of English, and every reading session loads the skill and the prompts again and again. Shorter is cheaper. The line runs between the model and the person: what only a model reads (the skill, prompts, orders, the recognition process) is English; what a person sees (the agent's answers and questions, notes and doubt comments in a bank, which the Gortach shows) is in the person's language.

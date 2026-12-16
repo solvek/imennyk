@@ -1,3 +1,3 @@
-// Attribute types are constants in code. The code is the shared library of Predok (`src/shared/attribute-types.mjs`,
-// a generated copy: see `src/shared/README.md`), so Imennyk and Predok use the same fixed ids.
-export * from "../shared/attribute-types.mjs";
+// Attribute types are constants in code. The code is the shared library of Predok (`@predok/commons/attribute-types.mjs`,
+// github.com/solvek/predok-commons), so Imennyk and Predok use the same fixed ids.
+export * from "@predok/commons/attribute-types.mjs";

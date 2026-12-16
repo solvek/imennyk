@@ -13,8 +13,6 @@ export default tseslint.config(
       "dist/",
       "coverage/",
       "skills/imennyk/scripts/",
-      // Generated copy of the shared library of Predok (src/shared/README.md): never edited here.
-      "src/shared/",
       // Worktrees of parallel sessions: each one lints itself.
       ".claude/worktrees/",
       // Throwaway measurements with their own package.json and tsconfig (docs/changes/l1-segmenter-probe.md).

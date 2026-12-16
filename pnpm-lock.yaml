@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@predok/commons':
+        specifier: github:solvek/predok-commons#v0.1.0
+        version: https://codeload.github.com/solvek/predok-commons/tar.gz/5faadb5e1903be8966e0133760d4f7591e405ea8
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
@@ -481,6 +484,11 @@ packages:
 
   '@oxc-project/types@0.155.0':
     resolution: {integrity: sha512-SeE8JPwW1xs1tHeNycjUtUBdhorRa8o4jlvjwk49R7/Z291i+4DQa7JJIgOm/TaYQZx+QrPQbVJ/9c8dMIZN8Q==}
+
+  '@predok/commons@https://codeload.github.com/solvek/predok-commons/tar.gz/5faadb5e1903be8966e0133760d4f7591e405ea8':
+    resolution: {gitHosted: true, tarball: https://codeload.github.com/solvek/predok-commons/tar.gz/5faadb5e1903be8966e0133760d4f7591e405ea8}
+    version: 0.1.0
+    engines: {node: '>=20'}
 
   '@rolldown/binding-android-arm-eabi@1.2.15':
     resolution: {integrity: sha512-aLcgK9gIJ3YRvrrtfSBbRa27F5WrpiTaPulnFpsHPxpUHgFlSgnU4854MHwoRGEBhfRJDWCS2WQ7lIjskE9Olw==}
@@ -1600,6 +1608,8 @@ snapshots:
   '@opentelemetry/api@1.10.0': {}
 
   '@oxc-project/types@0.155.0': {}
+
+  '@predok/commons@https://codeload.github.com/solvek/predok-commons/tar.gz/5faadb5e1903be8966e0133760d4f7591e405ea8': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.15':
     optional: true

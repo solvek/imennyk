@@ -13,7 +13,7 @@ import {
   external_exports
 } from "./chunk-MPNXLOU2.mjs";
 
-// src/shared/attribute-types.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+5faadb5e1903be8966e0133760d4f7591e405ea8/node_modules/@predok/commons/src/attribute-types.mjs
 var ATTRIBUTE_TYPES = [
   {
     id: 1,
@@ -142,7 +142,9 @@ var ATTRIBUTE_TYPES = [
     format: "markdown"
   }
 ];
-var ATTR = Object.fromEntries(ATTRIBUTE_TYPES.map((t) => [t.code, t.id]));
+var ATTR = Object.fromEntries(
+  ATTRIBUTE_TYPES.map((t) => [t.code, t.id])
+);
 var BY_ID = new Map(ATTRIBUTE_TYPES.map((t) => [t.id, t]));
 var BY_CODE = new Map(ATTRIBUTE_TYPES.map((t) => [t.code, t]));
 function attributeTypeByCode(code) {
