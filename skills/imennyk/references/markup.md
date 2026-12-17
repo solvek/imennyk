@@ -1,6 +1,6 @@
 # Scan markup («Розмітка скана»)
 
-**Markup** — the lines of text on a scan with outlines (in fractions of the scan size, 0–1). The model finds only lines; reading builds records from lines and words from reading boxes. Markup is required for indexing: run it on every scan before reading ([workflow.md](workflow.md), step 5). Reading with boxes alone is left only for old banks. It works without sign-in to Predok and without network.
+**Markup** — the lines of text on a scan with outlines (in fractions of the scan size, 0–1). The model finds only lines; reading builds records from lines and words from reading boxes. Markup is required for indexing (skip only when the person explicitly says so): run it on every scan before reading ([workflow.md](workflow.md), step 5). Reading with boxes alone is left only for old banks. It works without sign-in to Predok and without network.
 
 ## Commands
 `node <skill>/scripts/markup.mjs <run|lines|crop> <case> …`; all have `--help` and `--json`.

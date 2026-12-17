@@ -24,7 +24,7 @@ Imennyk prepares data for loading into a genealogy database: the agent reads the
 | 0. Where we work, who indexes (the author in every run) | [references/workspace.md](references/workspace.md) |
 | 1. Scans: download from FamilySearch (if needed; in the person's own Chrome the download is often disabled: tiles in an overlay) | [references/familysearch-scans.md](references/familysearch-scans.md) |
 | — or the scans are already in the person's folder: index from it, determine and check the links | [references/local-scans.md](references/local-scans.md) |
-| 2. Line markup by the model (**required** before reading: a scan is not read without it) | [references/markup.md](references/markup.md) |
+| 2. Line markup by the model (**required** before reading: a scan is not read without it, unless the person says to skip it) | [references/markup.md](references/markup.md) |
 | 3. Predok dictionaries for the case (optional, sign-in needed) | [references/dictionaries.md](references/dictionaries.md) |
 | 4. Reading and writing into the bank (the main part) | [references/workflow.md](references/workflow.md) |
 | — scans seen only in the person's own Chrome: a compact one-line prompt; web Gemini (needs the person at hand) or a Claude subagent reading saved strips | [references/web-gemini.md](references/web-gemini.md) |
