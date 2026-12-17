@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { BaseDictionary } from "../dictionary/base.ts";
 import { selectRows } from "./db.ts";
+import { derivedPartSql } from "./derive-names.ts";
 
 export const NAME_KINDS = ["given", "patronymic", "surname"] as const;
 export type NameKind = (typeof NAME_KINDS)[number];
@@ -81,7 +82,8 @@ export function baseHints(base: BaseDictionary, kind?: NameKind): DictionaryHint
 
 /**
  * The dictionary of the case and the distinct given names, patronymics and surnames of its persons
- * (as they stand now, with the fixes of the review), with how often each occurs. `kind` narrows
+ * (as they stand now, with the fixes of the review), with how often each occurs; a part derived
+ * from the household (`deriveNames`) was not read and is not counted. `kind` narrows
  * both to one kind of word. `base` (the snapshots of Predok) lies under the dictionary of the case:
  * its words come after those of the case, and a word the case has is not repeated from the base.
  */
@@ -102,7 +104,8 @@ export function caseHints(
     selectRows(
       db,
       nameRow,
-      `select ${kind} as text, count(*) as count from person where ${kind} is not null
+      `select ${kind} as text, count(*) as count from person p where ${kind} is not null
+          and not ${derivedPartSql(kind)}
         group by ${kind} order by count(*) desc, ${kind}`,
     ).map((row) => ({ kind, text: row.text, count: row.count })),
   );

@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { BaseDictionary } from "../dictionary/base.ts";
 import { type CompactSummary, type CompactTail, compactToReading } from "./compact.ts";
 import { selectRows } from "./db.ts";
+import { type DerivedNames, deriveNames } from "./derive-names.ts";
 import { type IngestResult, ingestReading } from "./ingest.ts";
 import { modelLines } from "./reading-segments.ts";
 
@@ -73,12 +74,16 @@ export function runTail(db: DatabaseSync, runId: number): CompactTail | undefine
 export interface CompactIntoRun {
   readonly summary: CompactSummary;
   readonly result: IngestResult;
+  /** The name parts the register does not write, derived from the households of the run. */
+  readonly derived: DerivedNames;
 }
 
 /**
  * Reads one file of the compact notation and writes it into the run: the counters continue from
  * the last serial numbers of the run, `-` continues its last household, place and section, and
- * the rows of a scan marked up by the model go onto its lines.
+ * the rows of a scan marked up by the model go onto its lines. Then the empty surnames and
+ * patronymics of the run are derived from its households (`deriveNames`), so a household continued
+ * on this scan gets them too.
  */
 export function compactIntoRun(
   db: DatabaseSync,
@@ -98,5 +103,5 @@ export function compactIntoRun(
     reading,
     options.base === undefined ? {} : { base: options.base },
   );
-  return { summary, result };
+  return { summary, result, derived: deriveNames(db, runId) };
 }

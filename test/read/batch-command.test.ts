@@ -294,7 +294,8 @@ page L
         z.object({ surname: z.string().nullable() }),
         "select surname from person order by id",
       ),
-    ).toEqual([{ surname: "Вигаданюкъ" }, { surname: null }]);
+      // The wife has no surname in the row: hers is derived from the corrected one of her husband.
+    ).toEqual([{ surname: "Вигаданюкъ" }, { surname: "Вигаданюкъ" }]);
     check.close();
   });
 

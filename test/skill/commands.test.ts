@@ -266,6 +266,7 @@ describe("commands of the command lines", () => {
         "indexing run-report",
         "indexing households",
         "indexing compact",
+        "indexing derive-names",
         "indexing merge",
         "indexing dump",
         "workspace init",

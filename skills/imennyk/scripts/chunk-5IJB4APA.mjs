@@ -456,6 +456,271 @@ function loadBase(store) {
   return baseOf(storedSnapshots(store));
 }
 
+// src/indexing/derive-names.ts
+var DERIVE_RULES = ["father", "mother", "husband", "sibling"];
+var SOURCE = {
+  father: "\u0437 \u0437\u0430\u043F\u0438\u0441\u0443 \u0431\u0430\u0442\u044C\u043A\u0430",
+  mother: "\u0437 \u0437\u0430\u043F\u0438\u0441\u0443 \u043C\u0430\u0442\u0435\u0440\u0456",
+  husband: "\u0437 \u0437\u0430\u043F\u0438\u0441\u0443 \u0447\u043E\u043B\u043E\u0432\u0456\u043A\u0430",
+  sibling: "\u0437 \u0437\u0430\u043F\u0438\u0441\u0443 \u0433\u043E\u043B\u043E\u0432\u0438 \u0434\u0432\u043E\u0440\u0443 (\u0431\u0440\u0430\u0442\u0430 \u0447\u0438 \u0441\u0435\u0441\u0442\u0440\u0438)"
+};
+var TAIL = "; \u0443 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0456 \u043D\u0435 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043E";
+function derivedNote(parts, rule) {
+  const what = parts.has("surname") && parts.has("patronymic") ? "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435 \u0439 \u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456" : parts.has("surname") ? "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435" : "\u041F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456";
+  return `${what} \u0432\u0438\u0432\u0435\u0434\u0435\u043D\u043E ${SOURCE[rule]}${TAIL}`;
+}
+var NOTE = /^(Прізвище й по батькові|Прізвище|По батькові) виведено з запису .+; у документі не записано$/u;
+function derivedPartsOf(note) {
+  const what = NOTE.exec(note)?.[1];
+  if (what === void 0) return [];
+  if (what === "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435") return ["surname"];
+  if (what === "\u041F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456") return ["patronymic"];
+  return ["surname", "patronymic"];
+}
+function derivedPartSql(kind, person = "p") {
+  const values = kind === "surname" ? ["\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435", "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435 \u0439 \u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456"] : kind === "patronymic" ? ["\u041F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456", "\u041F\u0440\u0456\u0437\u0432\u0438\u0449\u0435 \u0439 \u043F\u043E \u0431\u0430\u0442\u044C\u043A\u043E\u0432\u0456"] : [];
+  if (values.length === 0) return "0";
+  const likes = values.map((v) => `a.value like '${v} \u0432\u0438\u0432\u0435\u0434\u0435\u043D\u043E \u0437 \u0437\u0430\u043F\u0438\u0441\u0443 %${TAIL}'`).join(" or ");
+  return `exists (select 1 from attribute a where a.person_id = ${person}.id and a.type = 'note' and (${likes}))`;
+}
+var KIN_SIBLING = /* @__PURE__ */ new Set(["\u0431\u0440\u0430\u0442", "\u0441\u0435\u0441\u0442\u0440\u0430"]);
+function plain(word) {
+  return word.trim().toLowerCase().replace(/ъ$/u, "");
+}
+function surnameFor(surname, from, to) {
+  if (from === to) return surname;
+  if (to === "female") {
+    const adjective2 = /^(.*[кгх])(ій|ий)$/u.exec(surname);
+    if (adjective2?.[1] !== void 0) return `${adjective2[1]}\u0430\u044F`;
+    const hard = /^(.*)(ый|ой)$/u.exec(surname);
+    if (hard?.[1] !== void 0 && hard[1] !== "") return `${hard[1]}\u0430\u044F`;
+    return surname;
+  }
+  const adjective = /^(.*[кгх])ая$/u.exec(surname);
+  if (adjective?.[1] !== void 0) return `${adjective[1]}\u0456\u0439`;
+  if (/(ая|ова|ева|ёва|ина|ына|ска|цка)$/u.test(surname)) return void 0;
+  return surname;
+}
+var POSSESSIVE_STEM = {
+  \u043F\u0430\u0432\u0435\u043B\u044A: "\u041F\u0430\u0432\u043B\u043E\u0432",
+  \u043F\u0430\u0432\u0435\u043B: "\u041F\u0430\u0432\u043B\u043E\u0432",
+  \u043B\u0435\u0432\u044A: "\u041B\u044C\u0432\u043E\u0432",
+  \u043B\u0435\u0432: "\u041B\u044C\u0432\u043E\u0432",
+  \u043C\u0438\u0445\u0430\u0438\u043B\u044A: "\u041C\u0438\u0445\u0430\u0439\u043B\u043E\u0432",
+  \u043C\u0438\u0445\u0430\u0438\u043B: "\u041C\u0438\u0445\u0430\u0439\u043B\u043E\u0432",
+  \u044F\u043A\u043E\u0432\u044A: "\u042F\u043A\u043E\u0432\u043B\u0435\u0432",
+  \u044F\u043A\u043E\u0432: "\u042F\u043A\u043E\u0432\u043B\u0435\u0432",
+  \u0456\u0430\u043A\u043E\u0432\u044A: "\u0406\u0430\u043A\u043E\u0432\u043B\u0435\u0432",
+  \u0438\u0430\u043A\u043E\u0432\u044A: "\u0418\u0430\u043A\u043E\u0432\u043B\u0435\u0432",
+  \u0438\u043B\u0456\u044F: "\u0418\u043B\u044C\u0438\u043D",
+  \u0456\u043B\u0456\u044F: "\u0406\u043B\u044C\u0438\u043D",
+  \u0438\u043B\u044C\u044F: "\u0418\u043B\u044C\u0438\u043D"
+};
+function possessiveOf(given, hard) {
+  const name = given.trim();
+  if (name === "" || /\s/u.test(name)) return void 0;
+  const sign = hard ? "\u044A" : "";
+  const special = POSSESSIVE_STEM[name.toLowerCase()];
+  if (special !== void 0) return `${special}${sign}`;
+  let m = /^(.+[жшчщц])ъ?$/u.exec(name);
+  if (m?.[1] !== void 0) return `${m[1]}\u0435\u0432${sign}`;
+  m = /^(.+[бвгдзклмнпрстфхѳө])ъ?$/u.exec(name);
+  if (m?.[1] !== void 0) return `${m[1]}\u043E\u0432${sign}`;
+  m = /^(.+)ь$/u.exec(name);
+  if (m?.[1] !== void 0 && /[бвгдзклмнпрстфх]$/u.test(m[1])) return `${m[1]}\u0435\u0432${sign}`;
+  m = /^(.+[аеѣиіоуыэюя])й$/u.exec(name);
+  if (m?.[1] !== void 0) return `${m[1]}\u0435\u0432${sign}`;
+  m = /^(.+[бвгдзклмнпрстфхѳө])а$/u.exec(name);
+  if (m?.[1] !== void 0) return `${m[1]}\u0438\u043D${sign}`;
+  return void 0;
+}
+function patronymicFor(patronymic, to) {
+  const m = /^(.+(?:ов|ев|ёв|ин|ын))ъ?$/u.exec(patronymic.trim());
+  if (m?.[1] === void 0) return void 0;
+  return to === "female" ? `${m[1]}\u0430` : patronymic.trim();
+}
+var personRow = external_exports.object({
+  id: external_exports.number(),
+  scan_id: external_exports.number(),
+  event_id: external_exports.number().nullable(),
+  gender: external_exports.enum(["male", "female"]).nullable(),
+  given: external_exports.string().nullable(),
+  patronymic: external_exports.string().nullable(),
+  surname: external_exports.string().nullable()
+});
+var tieRow = external_exports.object({
+  person_id: external_exports.number(),
+  other_id: external_exports.number(),
+  type: external_exports.string(),
+  relation: external_exports.string().nullable(),
+  up: external_exports.number().nullable(),
+  down: external_exports.number().nullable()
+});
+var noteRow = external_exports.object({ person_id: external_exports.number(), value: external_exports.string() });
+function filled(value) {
+  return value !== null && value.trim() !== "";
+}
+function possessiveStyle(rows, derived) {
+  let possessive = 0;
+  let formal = 0;
+  for (const row of rows) {
+    if (!filled(row.patronymic) || derived.get(row.id)?.has("patronymic") === true) continue;
+    if (/(ов|ев|ёв|ин|ын)[ъа]?$/u.test(row.patronymic)) possessive += 1;
+    else if (/(ичъ|ич|вна|ична|чна)$/u.test(row.patronymic)) formal += 1;
+  }
+  return possessive >= formal;
+}
+function deriveNames(db, runId) {
+  const rows = selectRows(
+    db,
+    personRow,
+    `select id, scan_id, event_id, gender, given, patronymic, surname from person
+      where run_id = ? order by id`,
+    [runId]
+  );
+  const persons = new Map(rows.map((row) => [row.id, { ...row }]));
+  const ties = selectRows(
+    db,
+    tieRow,
+    "select person_id, other_id, type, relation, up, down from tie where run_id = ? order by id",
+    [runId]
+  );
+  const heads = new Set(
+    selectRows(
+      db,
+      external_exports.object({ head: external_exports.number() }),
+      "select main_person_id as head from event where run_id = ? and main_person_id is not null",
+      [runId]
+    ).map((row) => row.head)
+  );
+  const derived = /* @__PURE__ */ new Map();
+  for (const note of selectRows(
+    db,
+    noteRow,
+    `select a.person_id, a.value from attribute a join person p on p.id = a.person_id
+      where p.run_id = ? and a.type = 'note'`,
+    [runId]
+  )) {
+    for (const part of derivedPartsOf(note.value)) {
+      const set = derived.get(note.person_id) ?? /* @__PURE__ */ new Set();
+      set.add(part);
+      derived.set(note.person_id, set);
+    }
+  }
+  const hard = rows.some(
+    (row) => [row.given, row.surname, row.patronymic].some((w) => w?.trim().endsWith("\u044A") === true)
+  );
+  const patronymics = possessiveStyle(rows, derived);
+  const parents = /* @__PURE__ */ new Map();
+  const spouses = /* @__PURE__ */ new Map();
+  const isParent = /* @__PURE__ */ new Set();
+  const siblingOf = /* @__PURE__ */ new Map();
+  const add = (map, key, value) => {
+    map.set(key, [...map.get(key) ?? [], value]);
+  };
+  for (const tie of ties) {
+    if (tie.type === "child") {
+      add(parents, tie.person_id, tie.other_id);
+      isParent.add(tie.other_id);
+    } else if (tie.type === "spouse") {
+      add(spouses, tie.person_id, tie.other_id);
+      add(spouses, tie.other_id, tie.person_id);
+    } else if (tie.type === "kin" && tie.up === 1 && tie.down === 1 && tie.relation !== null && KIN_SIBLING.has(plain(tie.relation))) {
+      if (heads.has(tie.other_id)) siblingOf.set(tie.person_id, tie.other_id);
+      else if (heads.has(tie.person_id)) siblingOf.set(tie.other_id, tie.person_id);
+    }
+  }
+  const done = /* @__PURE__ */ new Map();
+  const count = {
+    surnames: { father: 0, mother: 0, husband: 0, sibling: 0 },
+    patronymics: { father: 0, mother: 0, husband: 0, sibling: 0 }
+  };
+  const fill = (person, part, value, rule) => {
+    if (value === void 0 || value.trim() === "" || filled(person[part])) return false;
+    person[part] = value;
+    const entry = done.get(person.id) ?? /* @__PURE__ */ new Map();
+    entry.set(part, rule);
+    done.set(person.id, entry);
+    const set = derived.get(person.id) ?? /* @__PURE__ */ new Set();
+    set.add(part);
+    derived.set(person.id, set);
+    count[part === "surname" ? "surnames" : "patronymics"][rule] += 1;
+    return true;
+  };
+  const gendered = (p, gender) => p?.gender === gender ? p : void 0;
+  const sibling = (person) => {
+    const id = siblingOf.get(person.id);
+    return id === void 0 ? void 0 : gendered(persons.get(id), "male");
+  };
+  const surnameOf = (person, gender) => {
+    const own = (parents.get(person.id) ?? []).map((id) => persons.get(id));
+    const father = own.map((p) => gendered(p, "male")).find((p) => p !== void 0);
+    const mother = own.map((p) => gendered(p, "female")).find((p) => p !== void 0);
+    const husband = gender === "female" ? (spouses.get(person.id) ?? []).map((id) => gendered(persons.get(id), "male")).find((p) => p !== void 0) : void 0;
+    if (husband !== void 0) {
+      return filled(husband.surname) ? [surnameFor(husband.surname, "male", "female"), "husband"] : void 0;
+    }
+    if (gender === "female" && isParent.has(person.id)) return void 0;
+    if (father !== void 0) {
+      return filled(father.surname) ? [surnameFor(father.surname, "male", gender), "father"] : void 0;
+    }
+    if (mother !== void 0) {
+      return filled(mother.surname) && derived.get(mother.id)?.has("surname") !== true ? [surnameFor(mother.surname, "female", gender), "mother"] : void 0;
+    }
+    const head = sibling(person);
+    return head !== void 0 && filled(head.surname) ? [surnameFor(head.surname, "male", gender), "sibling"] : void 0;
+  };
+  const patronymicOf = (person, gender) => {
+    if (!patronymics) return void 0;
+    const father = (parents.get(person.id) ?? []).map((id) => gendered(persons.get(id), "male")).find((p) => p !== void 0);
+    if (father !== void 0) {
+      if (!filled(father.given)) return void 0;
+      const male = possessiveOf(father.given, hard);
+      return [male === void 0 ? void 0 : patronymicFor(male, gender), "father"];
+    }
+    if ((parents.get(person.id)?.length ?? 0) > 0) return void 0;
+    const head = sibling(person);
+    return head !== void 0 && filled(head.patronymic) && derived.get(head.id)?.has("patronymic") !== true ? [patronymicFor(head.patronymic, gender), "sibling"] : void 0;
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const person of persons.values()) {
+      const gender = person.gender;
+      if (gender === null) continue;
+      if (!filled(person.surname)) {
+        const found = surnameOf(person, gender);
+        if (found !== void 0) changed = fill(person, "surname", ...found) || changed;
+      }
+      if (!filled(person.patronymic)) {
+        const found = patronymicOf(person, gender);
+        if (found !== void 0) changed = fill(person, "patronymic", ...found) || changed;
+      }
+    }
+  }
+  inTransaction(db, () => {
+    const setSurname = db.prepare(
+      "update person set surname = ? where id = ? and (surname is null or trim(surname) = '')"
+    );
+    const setPatronymic = db.prepare(
+      "update person set patronymic = ? where id = ? and (patronymic is null or trim(patronymic) = '')"
+    );
+    const note = db.prepare(
+      "insert into attribute (run_id, scan_id, type, person_id, value) values (?, ?, 'note', ?, ?)"
+    );
+    for (const [id, entry] of done) {
+      const person = persons.get(id);
+      if (person === void 0) continue;
+      if (entry.has("surname")) setSurname.run(person.surname, id);
+      if (entry.has("patronymic")) setPatronymic.run(person.patronymic, id);
+      for (const rule of DERIVE_RULES) {
+        const parts = new Set([...entry].filter(([, r]) => r === rule).map(([part]) => part));
+        if (parts.size > 0) note.run(runId, person.scan_id, id, derivedNote(parts, rule));
+      }
+    }
+  });
+  return { persons: done.size, ...count };
+}
+
 // src/indexing/hints.ts
 var NAME_KINDS = ["given", "patronymic", "surname"];
 function parseNameKind(value) {
@@ -508,7 +773,8 @@ function caseHints(db, options = {}) {
       selectRows(
         db,
         nameRow,
-        `select ${kind} as text, count(*) as count from person where ${kind} is not null
+        `select ${kind} as text, count(*) as count from person p where ${kind} is not null
+          and not ${derivedPartSql(kind)}
         group by ${kind} order by count(*) desc, ${kind}`
       ).map((row) => ({ kind, text: row.text, count: row.count }))
     )
@@ -1697,7 +1963,7 @@ function compactIntoRun(db, runId, text2, options = {}) {
     reading,
     options.base === void 0 ? {} : { base: options.base }
   );
-  return { summary, result };
+  return { summary, result, derived: deriveNames(db, runId) };
 }
 
 export {
@@ -1708,6 +1974,7 @@ export {
   surnamesOf,
   adoptSource,
   loadBase,
+  deriveNames,
   parseNameKind,
   caseHints,
   formatHints,

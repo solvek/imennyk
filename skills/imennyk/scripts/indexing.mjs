@@ -7,11 +7,12 @@ import {
   adoptSource,
   caseHints,
   compactIntoRun,
+  deriveNames,
   formatHints,
   ingestReading,
   loadBase,
   parseNameKind
-} from "./chunk-LZG6FCT5.mjs";
+} from "./chunk-5IJB4APA.mjs";
 import "./chunk-3QUTDPLY.mjs";
 import {
   runSummary,
@@ -438,6 +439,8 @@ var USAGE = `usage: indexing <command> <case> [options]
   run-report <run id>                 print what the bank says about the run (counts, error rate)
   households                          give a household to persons of an old bank that has none (the loading into a database needs it)
   compact <run id> <file>             read a scan from the compact notation (references/document-types/confession.md) and ingest it
+  derive-names <run id>               fill the surnames and patronymics a confession register does not write
+                                      (children, wives, siblings of the head) from the households of the run
   merge <source case>                 add the bank of another case to this one (scans must differ)
   dump <file.sqlite>                  text dump for git diff (the first argument is the file)
 every command takes -h, --help; every command but dump takes --json (one JSON object on stdout)
@@ -482,6 +485,12 @@ var COMMAND_HELP = {
   Gives a household to the persons of an old bank that has none.`,
   compact: `usage: indexing compact <case> <run id> <file> [--json]
   Reads a scan from the compact notation and ingests it; prints {summary, result} (JSON).`,
+  "derive-names": `usage: indexing derive-names <case> <run id> [--json]
+  Fills the empty surnames and patronymics of the run's persons from their households: a child of a
+  father takes his surname and the possessive patronymic of his given name, a child of a mother only
+  her surname, a wife her husband's surname, a brother or unmarried sister of the head his surname
+  and patronymic. A read part is never changed; every derived part gets a note of the person and no
+  name mention. Running it again changes nothing. Prints the counts by source.`,
   merge: `usage: indexing merge <case> <source case> [--json]
   Adds the bank of another case to this one (scans must differ).`,
   dump: `usage: indexing dump <file.sqlite> [--help]
@@ -619,12 +628,21 @@ function main(argv, io) {
     case "compact": {
       const runId = Number(requireArg(arg, "run id"));
       const file = requireArg(positionals[3], "compact file");
-      const { summary, result } = compactIntoRun(db, runId, readFileSync(file, "utf8"), {
+      const { summary, result, derived } = compactIntoRun(db, runId, readFileSync(file, "utf8"), {
         base: base()
       });
-      io.stdout(`${JSON.stringify({ summary, result })}
+      io.stdout(`${JSON.stringify({ summary, result, derived })}
 `);
       warn(result.warnings);
+      return 0;
+    }
+    case "derive-names": {
+      const derived = deriveNames(db, Number(requireArg(arg, "run id")));
+      print(
+        `${String(derived.persons)} persons: surnames ${JSON.stringify(derived.surnames)}, patronymics ${JSON.stringify(derived.patronymics)}
+`,
+        derived
+      );
       return 0;
     }
     case "merge": {
