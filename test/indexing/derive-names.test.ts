@@ -8,6 +8,8 @@ import {
   deriveNames,
   derivedNote,
   derivedPartsOf,
+  formalOf,
+  patronymicFor,
   possessiveOf,
   surnameFor,
 } from "../../src/indexing/derive-names.ts";
@@ -196,7 +198,7 @@ page L
     ]);
   });
 
-  it("derives no patronymic where the register writes «-вичъ» forms", () => {
+  it("derives the formal patronymic where the register writes «-вичъ» forms", () => {
     const { db, run } = bank();
     ingestOnly(
       db,
@@ -207,10 +209,74 @@ cols L 100 900
 page L
 1000;H;m;Иванъ;Петровичъ;Вигаданецъ;60;;
 1100;S;m;Петръ;;;30;;
+1150;D;f;Анна;;;28;;
+1200;K:братъ:1:1;m;Лука;;;55;;
+1250;K:сестра:1:1;f;Ирина;;;50;;
 `,
     );
     deriveNames(db, run);
-    expect(persons(db)).toEqual(["Иванъ Петровичъ Вигаданецъ", "Петръ Вигаданецъ"]);
+    expect(persons(db)).toEqual([
+      "Иванъ Петровичъ Вигаданецъ",
+      "Петръ Ивановичъ Вигаданецъ",
+      "Анна Ивановна Вигаданецъ",
+      "Лука Петровичъ Вигаданецъ",
+      "Ирина Петровна Вигаданецъ",
+    ]);
+  });
+
+  it("gives a sibling of a woman head her patronymic but not her surname", () => {
+    const { db, run } = bank();
+    ingestOnly(
+      db,
+      run,
+      `scan s1
+year 1946
+cols L 100 900
+page L
+1000;H;f;Анна;Ильинична;Вигаданая;30;;
+1100;K:брат:1:1;m;Петр;;;35;;
+`,
+    );
+    deriveNames(db, run);
+    expect(persons(db)).toEqual(["Анна Ильинична Вигаданая", "Петр Ильич"]);
+  });
+
+  it("takes a sibling from a «kin» tie without a relation word and from a «relative» «брат»", () => {
+    const { db, run } = bank();
+    ingestOnly(
+      db,
+      run,
+      `scan s1
+year 1946
+cols L 100 900
+page L
+1000;H;m;Иван;Петрович;Вигаданюк;40;;
+1100;K:брат:1:1;m;Семен;;;35;;
+`,
+    );
+    db.prepare("update tie set relation = null where type = 'kin'").run();
+    deriveNames(db, run);
+    expect(persons(db)).toEqual(["Иван Петрович Вигаданюк", "Семен Петрович Вигаданюк"]);
+
+    const other = bank();
+    ingestOnly(
+      other.db,
+      other.run,
+      `scan s1
+year 1946
+cols L 100 900
+page L
+1000;H;m;Иван;Петрович;Вигаданюк;40;;
+1100;K:брат:1:1;m;Семен;;;35;;
+`,
+    );
+    other.db
+      .prepare(
+        "update tie set type = 'relative', relation = 'брат', up = null, down = null where type = 'kin'",
+      )
+      .run();
+    deriveNames(other.db, other.run);
+    expect(persons(other.db)).toEqual(["Иван Петрович Вигаданюк", "Семен Петрович Вигаданюк"]);
   });
 
   it("is applied by `compact`, also to a household continued on the next scan", () => {
@@ -290,6 +356,41 @@ describe("name forms", () => {
     for (const given of ["Павло", "Захарія", "", "Иванъ Петръ"]) {
       expect(possessiveOf(given, true)).toBeUndefined();
     }
+  });
+
+  it("builds the formal patronymic of a father's given name", () => {
+    const cases: [string, string][] = [
+      ["Иван", "Иванович"],
+      ["Андрей", "Андреевич"],
+      ["Николай", "Николаевич"],
+      ["Василий", "Васильевич"],
+      ["Григорий", "Григорьевич"],
+      ["Дмитрий", "Дмитриевич"],
+      ["Яков", "Яковлевич"],
+      ["Павел", "Павлович"],
+      ["Михаил", "Михайлович"],
+      ["Лев", "Львович"],
+      ["Игорь", "Игоревич"],
+      ["Илья", "Ильич"],
+      ["Лука", "Лукич"],
+      ["Никита", "Никитич"],
+    ];
+    for (const [given, patronymic] of cases) expect(formalOf(given, false)).toBe(patronymic);
+    expect(formalOf("Иванъ", true)).toBe("Ивановичъ");
+    expect(formalOf("Василій", true)).toBe("Василіевичъ");
+    for (const given of ["Павло", "Захарія", "Анна", ""])
+      expect(formalOf(given, false)).toBeUndefined();
+  });
+
+  it("puts a patronymic into the form of the other gender in its own style", () => {
+    expect(patronymicFor("Иванович", "female")).toBe("Ивановна");
+    expect(patronymicFor("Ивановичъ", "female")).toBe("Ивановна");
+    expect(patronymicFor("Ивановна", "male")).toBe("Иванович");
+    expect(patronymicFor("Ильич", "female")).toBe("Ильинична");
+    expect(patronymicFor("Ильинична", "male")).toBe("Ильич");
+    expect(patronymicFor("Гордѣевъ", "female")).toBe("Гордѣева");
+    expect(patronymicFor("Гордѣева", "female")).toBe("Гордѣева");
+    expect(patronymicFor("Гордѣева", "male")).toBeUndefined();
   });
 
   it("puts a surname into the form of the other gender only where it is safe", () => {

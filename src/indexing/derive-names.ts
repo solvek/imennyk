@@ -3,7 +3,10 @@
 // A child of a father takes his surname (in the gender form) and the patronymic from his given
 // name in the possessive style of the register («Гордѣевъ», «Гордѣева»); a child of a mother only
 // (a widow's household) takes her surname as read and no patronymic; a wife takes the surname of
-// her husband; a brother or an unmarried sister of a male head takes his surname and patronymic.
+// her husband; a brother or an unmarried sister of a male head takes his surname and patronymic,
+// a sibling of a female head her patronymic only. Where the read patronymics of the run are mostly
+// the formal «-вичъ», «-вна» (an anketa, a list of the 20th century), a patronymic is built in that
+// style: «Иванъ» → «Ивановичъ», «Ивановна».
 // Works on a run already in the bank (the ties of its households, not the text), fills only empty
 // parts and marks every derived part with a `note` of the person; a derived part has no
 // `name_mention`, since nothing was read. Running it again changes nothing.
@@ -64,7 +67,7 @@ export function derivedPartSql(kind: string, person = "p"): string {
   return `exists (select 1 from attribute a where a.person_id = ${person}.id and a.type = 'note' and (${likes}))`;
 }
 
-const KIN_SIBLING = new Set(["брат", "сестра"]);
+const KIN_SIBLING = new Set(["брат", "сестра", "брат/сестра"]);
 
 /** Lower case, without a final hard sign: «Братъ» → «брат». */
 function plain(word: string): string {
@@ -135,11 +138,96 @@ export function possessiveOf(given: string, hard: boolean): string | undefined {
   return undefined;
 }
 
-/** A male possessive patronymic in the form of a gender: «Гордѣевъ» → «Гордѣевъ», «Гордѣева». */
+/** Given names whose formal patronymic does not follow the rule: the male form without «ъ». */
+const FORMAL_STEM: Readonly<Record<string, string>> = {
+  павелъ: "Павлович",
+  павел: "Павлович",
+  левъ: "Львович",
+  лев: "Львович",
+  михаилъ: "Михайлович",
+  михаил: "Михайлович",
+  яковъ: "Яковлевич",
+  яков: "Яковлевич",
+  дмитрий: "Дмитриевич",
+  илія: "Ильич",
+  ілія: "Ільич",
+  илья: "Ильич",
+  лука: "Лукич",
+  ѳома: "Ѳомич",
+  фома: "Фомич",
+  кузьма: "Кузьмич",
+  никита: "Никитич",
+  савва: "Саввич",
+};
+
+/** Female forms of the formal patronymics in «-ич» that are not «-вич». */
+const FORMAL_FEMALE: Readonly<Record<string, string>> = {
+  ильич: "Ильинична",
+  ільич: "Ільинична",
+  лукич: "Лукинична",
+  ѳомич: "Ѳоминична",
+  фомич: "Фоминична",
+  кузьмич: "Кузьминична",
+  никитич: "Никитична",
+  саввич: "Саввична",
+};
+
+/**
+ * The male formal patronymic of a father's given name: «Иванъ» → «Ивановичъ», «Андрей» →
+ * «Андреевич», «Василий» → «Васильевич», «Василій» → «Василіевичъ», «Лука» → «Лукич».
+ * `hard` adds the final hard sign of the old spelling. Undefined when no form can be built safely.
+ */
+export function formalOf(given: string, hard: boolean): string | undefined {
+  const name = given.trim();
+  if (name === "" || /\s/u.test(name)) return undefined;
+  const sign = hard ? "ъ" : "";
+  const special = FORMAL_STEM[name.toLowerCase()];
+  if (special !== undefined) return `${special}${sign}`;
+  let m = /^(.+[жшчщц])ъ?$/u.exec(name);
+  if (m?.[1] !== undefined) return `${m[1]}евич${sign}`;
+  m = /^(.+[бвгдзклмнпрстфхѳө])ъ?$/u.exec(name);
+  if (m?.[1] !== undefined) return `${m[1]}ович${sign}`;
+  m = /^(.+)ь$/u.exec(name);
+  if (m?.[1] !== undefined && /[бвгдзклмнпрстфх]$/u.test(m[1])) return `${m[1]}евич${sign}`;
+  m = /^(.+)ий$/u.exec(name);
+  if (m?.[1] !== undefined) return `${m[1]}ьевич${sign}`;
+  m = /^(.+[аеѣиіоуыэюя])й$/u.exec(name);
+  if (m?.[1] !== undefined) return `${m[1]}евич${sign}`;
+  return undefined;
+}
+
+/**
+ * A patronymic in the form of a gender, in the style it is written in: possessive «Гордѣевъ» ↔
+ * «Гордѣева», formal «Ивановичъ» ↔ «Ивановна», «Ильичъ» ↔ «Ильинична». Undefined when the form
+ * cannot be told safely.
+ */
 export function patronymicFor(patronymic: string, to: Gender): string | undefined {
-  const m = /^(.+(?:ов|ев|ёв|ин|ын))ъ?$/u.exec(patronymic.trim());
-  if (m?.[1] === undefined) return undefined;
-  return to === "female" ? `${m[1]}а` : patronymic.trim();
+  const word = patronymic.trim();
+  const formalMale = /^(.+в)ичъ?$/u.exec(word);
+  if (formalMale?.[1] !== undefined) return to === "female" ? `${formalMale[1]}на` : word;
+  const formalFemale = /^(.+в)на$/u.exec(word);
+  if (formalFemale?.[1] !== undefined) {
+    if (to === "female") return word;
+    return `${formalFemale[1]}ич${word.includes("ъ") ? "ъ" : ""}`;
+  }
+  const shortMale = /^(.+ич)ъ?$/u.exec(word);
+  if (shortMale?.[1] !== undefined) {
+    if (to === "male") return word;
+    return FORMAL_FEMALE[shortMale[1].toLowerCase()];
+  }
+  const shortFemale = Object.entries(FORMAL_FEMALE).find(
+    ([, f]) => f.toLowerCase() === word.toLowerCase(),
+  );
+  if (shortFemale !== undefined) {
+    if (to === "female") return word;
+    const male = shortFemale[0];
+    return `${male.charAt(0).toUpperCase()}${male.slice(1)}`;
+  }
+  const possessive = /^(.+(?:ов|ев|ёв|ин|ын))[ъа]?$/u.exec(word);
+  if (possessive?.[1] === undefined) return undefined;
+  if (to === "female") return `${possessive[1]}а`;
+  // A female possessive form does not tell whether the male one ends in «ъ».
+  return word.endsWith("а") ? undefined : word;
 }
 
 const personRow = z.object({
@@ -231,7 +319,7 @@ export function deriveNames(db: DatabaseSync, runId: number): DerivedNames {
   const hard = rows.some((row) =>
     [row.given, row.surname, row.patronymic].some((w) => w?.trim().endsWith("ъ") === true),
   );
-  const patronymics = possessiveStyle(rows, derived);
+  const possessive = possessiveStyle(rows, derived);
 
   const parents = new Map<number, number[]>();
   const spouses = new Map<number, number[]>();
@@ -248,11 +336,13 @@ export function deriveNames(db: DatabaseSync, runId: number): DerivedNames {
       add(spouses, tie.person_id, tie.other_id);
       add(spouses, tie.other_id, tie.person_id);
     } else if (
-      tie.type === "kin" &&
-      tie.up === 1 &&
-      tie.down === 1 &&
-      tie.relation !== null &&
-      KIN_SIBLING.has(plain(tie.relation))
+      // A sibling: `kin` 1:1 (the relation word, if any, says brother or sister), or a
+      // `relative` written «брат», «сестра».
+      (tie.type === "kin" &&
+        tie.up === 1 &&
+        tie.down === 1 &&
+        (tie.relation === null || KIN_SIBLING.has(plain(tie.relation)))) ||
+      (tie.type === "relative" && tie.relation !== null && KIN_SIBLING.has(plain(tie.relation)))
     ) {
       if (heads.has(tie.other_id)) siblingOf.set(tie.person_id, tie.other_id);
       else if (heads.has(tie.person_id)) siblingOf.set(tie.other_id, tie.person_id);
@@ -281,11 +371,13 @@ export function deriveNames(db: DatabaseSync, runId: number): DerivedNames {
   const gendered = (p: Row | undefined, gender: Gender): Row | undefined =>
     p?.gender === gender ? p : undefined;
 
-  /** The male head whose brother or sister the person is. */
-  const sibling = (person: Row): Row | undefined => {
+  /** The head whose brother or sister the person is. */
+  const siblingHead = (person: Row): Row | undefined => {
     const id = siblingOf.get(person.id);
-    return id === undefined ? undefined : gendered(persons.get(id), "male");
+    return id === undefined ? undefined : persons.get(id);
   };
+  /** The male head whose brother or sister the person is: a woman's surname may be her husband's. */
+  const sibling = (person: Row): Row | undefined => gendered(siblingHead(person), "male");
   /** The surname of a person and its rule, or undefined. */
   const surnameOf = (person: Row, gender: Gender): [string | undefined, DeriveRule] | undefined => {
     const own = (parents.get(person.id) ?? []).map((id) => persons.get(id));
@@ -326,18 +418,18 @@ export function deriveNames(db: DatabaseSync, runId: number): DerivedNames {
     person: Row,
     gender: Gender,
   ): [string | undefined, DeriveRule] | undefined => {
-    if (!patronymics) return undefined;
     const father = (parents.get(person.id) ?? [])
       .map((id) => gendered(persons.get(id), "male"))
       .find((p) => p !== undefined);
     if (father !== undefined) {
       if (!filled(father.given)) return undefined;
-      const male = possessiveOf(father.given, hard);
+      const male = possessive ? possessiveOf(father.given, hard) : formalOf(father.given, hard);
       return [male === undefined ? undefined : patronymicFor(male, gender), "father"];
     }
     // A child of a mother only: the father is not known.
     if ((parents.get(person.id)?.length ?? 0) > 0) return undefined;
-    const head = sibling(person);
+    // The patronymic is the same for a brother or sister of a head of either gender.
+    const head = siblingHead(person);
     return head !== undefined &&
       filled(head.patronymic) &&
       derived.get(head.id)?.has("patronymic") !== true
