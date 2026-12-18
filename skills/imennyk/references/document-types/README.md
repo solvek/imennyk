@@ -8,6 +8,7 @@ Each type of archival document Imennyk indexes has its own file here: what a pag
 | Metric books (births, marriages, deaths) | [metric-books.md](metric-books.md) | `birth`, `marriage`, `death` — in `events[]` of the reading | child, parents, godparents, priest, witnesses… |
 | Galician metric books: marriages, Latin form «Sponsus — Sponsa — Testes» (the old form of the 1780s – 1860s and the bilingual one of the 1870s and later; order of reading a record, letters that get confused, checking against other records of the parish) | [metric-books-latin.md](metric-books-latin.md) | `marriage` — in `events[]` | groom, bride, their parents, witnesses, priest |
 | Soviet civil registry act books (ZAGS / RAGS, 1940s): marriages; one act per scan, its back on the next scan, numbering per village council | [civil-acts-ussr.md](civil-acts-ussr.md) | `marriage` — in `events[]` | groom, bride (only the important fields) |
+| Soviet civil registry act books (ZAGS / RAGS, 1940s): deaths; the same layout as marriages, two printings, councils bound in reverse order | [civil-acts-ussr-deaths.md](civil-acts-ussr-deaths.md) | `death` — in `events[]` | the deceased, the informant (only the important fields) |
 
 A confession household is a `confession` event, read as `households[]`. All other documents are records (metric entries, marriage banns, notarial deeds): an event with a date and place in `events[]`, people with role ties; format — [workflow.md](../workflow.md), "Reading into JSON".
 
