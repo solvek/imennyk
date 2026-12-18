@@ -23,7 +23,7 @@ The person usually wants only the important fields of these books: the persons, 
 
 ## What it becomes in the bank
 One act is one event `marriage` in `events[]`:
-- `number` — the act number as written; `date` — the date of the act (`YYYY-MM` when the day is lost); `place` — the village council (a place of type `village`, named by the council's village as the contents page gives it).
+- `number` — the act number as written; `date` — the date of the act (`YYYY-MM` when the day is lost); `place` — the village council (a place of type `settlement`, named by the council's village as the contents page gives it).
 - Members: the groom (`main: true`, `gender: male`) and the bride (`gender: female`), tie `spouse`.
 - **Surname:** a person whose surname changed gets both surnames in one field, the one before the marriage first: «Іваненко Петренко» (loading takes the first as the surname from birth, the second as a changed one). A person whose surname did not change has one.
 - `age` — the number of «Минуло … років» (whole years; loading turns it into a birth range).
