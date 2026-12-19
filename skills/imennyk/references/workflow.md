@@ -148,3 +148,5 @@ No separate folder is created. In the folder that already has `bank.sqlite`:
 
 ## After review
 The run's error rate is in the bank (table `run`). The bank is loaded into a database by that database's own tools; Imennyk does not do it.
+
+Before the bank goes to loading, check the place of every village: a place matched by name (a snapshot, a hint) can be a namesake elsewhere (DAZhO 1/74/407 r85: «Мокре» went to a namesake about 100 km away and the parish had to be reversed and loaded again). Each village of a parish lies within a few kilometres of the others: look its place up in Predok (`place`, `nearby`) and fix a far one in the bank before loading. Predok's loader stops at a village more than 25 km from the other places of the case, and its dry run lists the place and that distance for every village: read those lines before the real load. A reload changes the ids of the persons in the database, so a small error found after loading (a village, a name) is fixed there in place, not by reloading.
