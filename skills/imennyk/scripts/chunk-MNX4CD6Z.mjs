@@ -13,7 +13,7 @@ import {
   external_exports
 } from "./chunk-MPNXLOU2.mjs";
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+65b0b4891fd5ccfa4ea35e46c84424ad47efbba4/node_modules/@predok/commons/src/attribute-types.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+02dc61f40f2a2e9f4a4d9be9eb10b587f0c5754d/node_modules/@predok/commons/src/attribute-types.mjs
 var ATTRIBUTE_TYPES = [
   {
     id: 1,
