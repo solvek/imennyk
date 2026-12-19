@@ -182,7 +182,7 @@ describe("a scan with its markup", () => {
 
   it("lays the segments of the default layout over the image from the raw store", async () => {
     const html = await page(at(A, `/scans/n_1`));
-    expect(html).toContain(`<img src="/c/${encodeURIComponent(A)}/raw/n_1.jpg"`);
+    expect(html).toContain(`<img class="g-pic" src="/c/${encodeURIComponent(A)}/raw/n_1.jpg"`);
     expect(html).toContain('viewBox="0 0 600 800"');
     // The first line of the reading: 0.1–0.9 × 0.25–0.29 of 600 × 800 pixels.
     expect(html).toContain('class="k-line" data-seg="5" points="60,200 540,200 540,232 60,232"');
@@ -219,8 +219,8 @@ describe("a scan with its markup", () => {
 
   it("loads the image of a scan from its address when the raw store has no file", async () => {
     const html = await page(at(A, `/scans/n_3`));
-    expect(html).toContain('<img src="https://example.org/n_3.jpg"');
-    expect(html).toContain("onerror=");
+    expect(html).toContain('<img class="g-pic" src="https://example.org/n_3.jpg"');
+    expect(html).toContain(`pic.addEventListener("error", () => scan.classList.add("img-failed"))`);
   });
 });
 
