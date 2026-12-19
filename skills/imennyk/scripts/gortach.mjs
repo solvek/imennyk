@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-3SHBKG35.mjs";
+} from "./chunk-7X3Q7VJ6.mjs";
 import {
   writeRunErrorRate
 } from "./chunk-J7ZHYGOZ.mjs";
@@ -1166,7 +1166,7 @@ function shownSegments(db, segmentIds) {
   return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+461e7b13ad59af50373b59f04ced1777463df07c/node_modules/@predok/commons/src/html.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+65b0b4891fd5ccfa4ea35e46c84424ad47efbba4/node_modules/@predok/commons/src/html.mjs
 function esc(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
@@ -2295,17 +2295,17 @@ function findBlock(panel, segment) {
   return walk(panel.blocks);
 }
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+461e7b13ad59af50373b59f04ced1777463df07c/node_modules/@predok/commons/src/scan-viewer/core.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+65b0b4891fd5ccfa4ea35e46c84424ad47efbba4/node_modules/@predok/commons/src/scan-viewer/core.mjs
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+461e7b13ad59af50373b59f04ced1777463df07c/node_modules/@predok/commons/src/reports/kit/embed.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+65b0b4891fd5ccfa4ea35e46c84424ad47efbba4/node_modules/@predok/commons/src/reports/kit/embed.mjs
 function jsonForScript(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(new RegExp("\\u2028", "g"), "\\u2028").replace(new RegExp("\\u2029", "g"), "\\u2029");
 }
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+461e7b13ad59af50373b59f04ced1777463df07c/node_modules/@predok/commons/src/scan-viewer/look.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+65b0b4891fd5ccfa4ea35e46c84424ad47efbba4/node_modules/@predok/commons/src/scan-viewer/look.mjs
 function hotkeyAction(e) {
   if (e.altKey) return null;
   const ctrl = e.ctrlKey || e.metaKey;
@@ -2452,7 +2452,7 @@ function homeView(width, height, scanWidth, share, box, keep2) {
   };
 }
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+461e7b13ad59af50373b59f04ced1777463df07c/node_modules/@predok/commons/src/scan-viewer/core.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+65b0b4891fd5ccfa4ea35e46c84424ad47efbba4/node_modules/@predok/commons/src/scan-viewer/core.mjs
 var here = dirname(fileURLToPath(import.meta.url));
 var CORE = readFileSync(join(here, "core.js"), "utf8");
 var DEFAULT_WIDTH_SHARE = 0.5;

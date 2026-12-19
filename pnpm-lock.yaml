@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@predok/commons':
-        specifier: github:solvek/predok-commons#461e7b13ad59af50373b59f04ced1777463df07c
-        version: https://codeload.github.com/solvek/predok-commons/tar.gz/461e7b13ad59af50373b59f04ced1777463df07c
+        specifier: github:solvek/predok-commons#65b0b4891fd5ccfa4ea35e46c84424ad47efbba4
+        version: https://codeload.github.com/solvek/predok-commons/tar.gz/65b0b4891fd5ccfa4ea35e46c84424ad47efbba4
       onnxruntime-node:
         specifier: 1.31.1
         version: 1.31.1
@@ -485,8 +485,8 @@ packages:
   '@oxc-project/types@0.155.0':
     resolution: {integrity: sha512-SeE8JPwW1xs1tHeNycjUtUBdhorRa8o4jlvjwk49R7/Z291i+4DQa7JJIgOm/TaYQZx+QrPQbVJ/9c8dMIZN8Q==}
 
-  '@predok/commons@https://codeload.github.com/solvek/predok-commons/tar.gz/461e7b13ad59af50373b59f04ced1777463df07c':
-    resolution: {gitHosted: true, integrity: sha512-0dD226ZYDySzBt9pvwsv1BgPU08bdpo/asU2hEnPiiIODo95JI353tsDX4mibvPXW8sHjAI610DuqXp0CcIaLQ==, tarball: https://codeload.github.com/solvek/predok-commons/tar.gz/461e7b13ad59af50373b59f04ced1777463df07c}
+  '@predok/commons@https://codeload.github.com/solvek/predok-commons/tar.gz/65b0b4891fd5ccfa4ea35e46c84424ad47efbba4':
+    resolution: {gitHosted: true, integrity: sha512-cv9OxVnd7zXCVMWe7EsIPEF9mhxOin44mvHfC2jhUagsUeML8qc/vUgUbfaVSQUxKtFX2UqwAMZMxbhLr6lqRg==, tarball: https://codeload.github.com/solvek/predok-commons/tar.gz/65b0b4891fd5ccfa4ea35e46c84424ad47efbba4}
     version: 0.8.7
     engines: {node: '>=20'}
 
@@ -1609,7 +1609,7 @@ snapshots:
 
   '@oxc-project/types@0.155.0': {}
 
-  '@predok/commons@https://codeload.github.com/solvek/predok-commons/tar.gz/461e7b13ad59af50373b59f04ced1777463df07c': {}
+  '@predok/commons@https://codeload.github.com/solvek/predok-commons/tar.gz/65b0b4891fd5ccfa4ea35e46c84424ad47efbba4': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.15':
     optional: true
