@@ -1,0 +1,78 @@
+# Raises the dependency @predok/commons (github.com/solvek/predok-commons: the shared code of Gortach and the scan
+# viewer, `living`, attribute types) to its newest version tag. predok-commons tags a version by itself after a green
+# CI run (its Release workflow), and a tag made there starts nothing here, so this workflow looks every hour and when
+# started by hand (owner's decision, 2026-12-19). When a newer tag exists it raises the pin, installs, rebuilds the
+# skill scripts (`pnpm build:skill` bundles the shared code), runs the checks and commits to main. When a check fails
+# nothing is committed and the run fails, so the failure shows in Actions. Imennyk's own version is not touched:
+# that is a release (AGENTS.md, «One version for all Predok projects»).
+name: Commons
+
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: commons
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the newest tag of predok-commons
+        id: tag
+        run: |
+          latest="$(git ls-remote --tags --refs https://github.com/solvek/predok-commons.git 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -1)"
+          [ -n "$latest" ] || { echo "no version tag found" >&2; exit 1; }
+          if grep -q "\"github:solvek/predok-commons#${latest}\"" package.json; then
+            echo "@predok/commons is already at ${latest}."
+            echo "latest=" >> "$GITHUB_OUTPUT"
+          else
+            echo "latest=${latest}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: pnpm/action-setup@v4
+        if: steps.tag.outputs.latest != ''
+      - uses: actions/setup-node@v4
+        if: steps.tag.outputs.latest != ''
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Raise the pin, install and rebuild the skill scripts
+        if: steps.tag.outputs.latest != ''
+        env:
+          LATEST: ${{ steps.tag.outputs.latest }}
+        run: |
+          sed -i -E "s|(github:solvek/predok-commons#)[^\"]*|\1${LATEST}|" package.json
+          pnpm install --no-frozen-lockfile
+          pnpm build:skill
+
+      - name: Checks
+        if: steps.tag.outputs.latest != ''
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+
+      - name: Commit
+        if: steps.tag.outputs.latest != ''
+        env:
+          LATEST: ${{ steps.tag.outputs.latest }}
+        run: |
+          git add -A package.json pnpm-lock.yaml skills
+          if git diff --cached --quiet; then
+            echo "Nothing changed."
+            exit 0
+          fi
+          git config user.name "predok-commons[bot]"
+          git config user.email "support@predok.ai"
+          git commit -m "Take predok-commons ${LATEST}"
+          git push
