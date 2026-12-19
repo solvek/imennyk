@@ -23,42 +23,27 @@ import { esc } from "./html.ts";
 import { scanHref, scanPath, sectionHref } from "./nav.ts";
 import { elementLabel, STATUS_LABELS } from "./pages.ts";
 import {
-  adjustLook,
-  HOTKEYS,
-  hotkeyAction,
-  lookFilter,
-  readLook,
-  turnBox,
-  turnTransform,
-} from "./scan-hotkeys.ts";
+  DEFAULT_WIDTH_SHARE,
+  keysDialog,
+  layerBoxes,
+  markupSvg,
+  pictureHtml,
+  SCAN_STYLE,
+  scanScript,
+  sidePanel,
+  viewportHtml,
+} from "@predok/commons/scan-viewer/core.mjs";
+import { HOTKEYS } from "./scan-hotkeys.ts";
 import type { BlockPerson, Jumps, Neighbour, ScanBlock, ScanPanel } from "./scan-blocks.ts";
 
-/** The share of the width of a scan the viewport shows at first: a hand is read without zooming. */
-export const DEFAULT_WIDTH_SHARE = 0.5;
+// The viewport, the look, the keys of the viewer, the fullscreen and the selection of a segment and its block are
+// the shared core of the scan viewer (`@predok/commons/scan-viewer/`), the same as in the read-only viewer of Predok.
+// This page adds what Gortach does over it: the blocks with their forms, the check mark (Space), the editor of a
+// name (Enter), the jumps to doubts and to unchecked blocks.
+export { DEFAULT_WIDTH_SHARE };
+export { homeView } from "@predok/commons/scan-viewer/look.mjs";
 
-/**
- * Where the viewport stands: without a box, the default scale from the top left corner; with a box
- * (x, y, w, h in pixels of the scan), the box in the centre at the scale `keep` (the default one
- * when null), or smaller when the box does not fit. Runs in the browser as well: its source is
- * put into the page, so it uses nothing outside itself.
- */
-export function homeView(
-  width: number,
-  height: number,
-  scanWidth: number,
-  share: number,
-  box: readonly [number, number, number, number] | null,
-  keep: number | null,
-): { scale: number; tx: number; ty: number } {
-  const typical = width / (scanWidth * share);
-  if (box === null) return { scale: typical, tx: 0, ty: 0 };
-  const [x, y, w, h] = box;
-  let scale = keep ?? typical;
-  if (w * scale > width * 0.9 || h * scale > height * 0.9)
-    scale = Math.min((width * 0.9) / w, (height * 0.9) / h);
-  return { scale, tx: width / 2 - (x + w / 2) * scale, ty: height / 2 - (y + h / 2) * scale };
-}
-
+/** The style of what Gortach adds to the shared viewer: persons, doubts, editors, the jumps. */
 const STYLE = `<style>
   :root { --amber: #b7791f; --amber-tint: #fbf1dc; --sky: #1b6fae; --sky-tint: #e3f0fa; --danger-tint: #f8e6e3; }
   html[data-theme="night"] { --amber: #e0a94a; --amber-tint: #3a2f1a; --sky: #62b6ea; --sky-tint: #18303f; --danger-tint: #3a2220; }
@@ -67,46 +52,13 @@ const STYLE = `<style>
   .g-layouts a[aria-current="page"] { border-color: var(--grape); font-weight: 600; }
   .g-scanhead { display: flex; align-items: center; gap: 16px; margin: 20px 0 4px; }
   .g-scanhead h2 { margin: 0; }
-  .vp-nav { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; }
-  .g-arrow { padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--card); white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
-  .g-arrow.off { color: var(--muted); opacity: 0.6; }
   .g-todo { display: inline-flex; gap: 4px; align-items: center; order: 3; flex-basis: 100%; }
   .g-todo button { font: inherit; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
-  .g-scan { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
-  @media (max-width: 860px) { .g-scan { grid-template-columns: 1fr; } }
-  .vp { position: relative; overflow: hidden; height: clamp(360px, 76vh, 1000px); border: 1px solid var(--line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
-  .vp.drag { cursor: grabbing; }
-  .vp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .vp-in img { display: block; max-width: none; pointer-events: none; }
-  .vp-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
-  .vp-zoom button { width: 32px; padding: 2px 0; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
   .vp-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 6px 0; }
   .vp-tools a { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); }
-  .g-mk { position: absolute; left: 0; top: 0; overflow: visible; }
-  .g-mk polygon { fill: transparent; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: pointer; }
-  .g-mk .k-record { stroke: var(--grape); stroke-dasharray: 6 4; }
-  .g-mk .k-line { stroke: #2f7fb5; }
-  .g-mk .k-word { stroke: #c27c0e; }
-  .g-mk polygon.sel { stroke: var(--danger); stroke-width: 3; fill: rgb(163 53 43 / 0.12); }
-  .vp.hide-record .k-record, .vp.hide-line .k-line, .vp.hide-word .k-word { display: none; }
-  .g-scan-side { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-  .g-side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
-  .g-side-head label { display: inline-flex; gap: 4px; align-items: center; }
-  .g-side-toggle { display: none; margin-left: auto; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; padding: 2px 10px; }
-  .g-side-body { position: relative; max-height: 76vh; overflow: auto; padding: 6px 10px 12px; }
   .g-run { margin: 12px 0 4px; color: var(--grape); font-size: 13px; font-weight: 600; }
-  .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 8px; cursor: pointer; }
-  .g-blk .g-blk { margin: 6px 0 0 6px; }
   .g-blk.b-ok { border-color: var(--leaf); background: var(--leaf-tint); }
-  /* The selected block: a thick dark frame, never green, which means «all checked». */
-  .g-blk.sel { outline: 3px solid var(--ink); outline-offset: 1px; }
-  .g-blk.k-record > .g-tx { color: var(--muted); font-size: 13px; }
-  .g-tx { font: 17px/1.45 var(--serif); display: flex; gap: 6px; align-items: baseline; }
-  .g-tx .t { flex: 1; }
-  .g-tx mark { background: transparent; border-bottom: 2px solid #c27c0e; color: inherit; }
-  .g-tx mark.sel { background: rgb(194 124 14 / 0.25); }
   .g-rest > .g-tx { font: 13px var(--sans); color: var(--muted); }
-  .g-note { color: var(--muted); font-style: italic; }
   .g-p { margin: 6px 0 0; padding: 4px 8px; border-left: 4px solid var(--line); border-radius: 4px; cursor: default; }
   .g-p.v-1 { border-left-color: var(--leaf); background: var(--leaf-tint); }
   .g-p.has-doubt { border-left-color: var(--amber); background: var(--amber-tint); }
@@ -136,156 +88,19 @@ const STYLE = `<style>
   .g-it.tone-error { background: var(--danger-tint); box-shadow: inset 4px 0 var(--danger); }
   .g-it .read { font: 500 16px var(--serif); }
   .g-it .meta { color: var(--muted); }
-  .g-ev, .g-tie { margin: 4px 0 0; font-size: 14px; cursor: default; }
   .g-ev::before { content: "подія: "; color: var(--muted); }
   .g-err { color: var(--danger); font-size: 14px; margin: 4px 0 0; }
-  .g-imgfail { display: none; }
-  .img-failed .g-imgfail { display: block; }
-  html.g-lock { overflow: hidden; }
-  .g-scan.g-full { position: fixed; inset: 0; z-index: 1000; display: block; background: #2c2824; }
-  .g-scan.g-full .vp { height: 100vh; border: 0; }
-  .g-scan.g-full .vp-tools, .g-scan.g-full .g-imgfail { display: none; }
-  .g-scan.g-full .g-scan-side { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: min(440px, 42vw); box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); z-index: 3; }
-  .g-scan.g-full .g-side-body { max-height: 78vh; }
-  .g-scan.g-full .g-side-toggle { display: inline-block; }
-  .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
-  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
-  .g-keys-open { margin-left: auto; font: inherit; font-weight: 600; width: 26px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }
-  .g-keys-open + .g-side-toggle { margin-left: 0; }
-  .g-keys { max-width: min(560px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 12px 16px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
-  .g-keys::backdrop { background: rgb(0 0 0 / 0.3); }
-  .g-keys h3 { margin: 0 0 8px; }
-  .g-keys table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  .g-keys td { padding: 4px 8px; border-top: 1px solid var(--soft); vertical-align: top; }
-  .g-keys td:first-child { white-space: nowrap; }
-  .g-keys kbd { font: 600 12px var(--mono, monospace); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper, transparent); }
-  .g-keys .g-keys-acts { display: flex; gap: 8px; justify-content: flex-end; margin: 10px 0 0; }
-  .g-keys button { font: inherit; font-size: 14px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
 </style>`;
 
-const SCRIPT = `<script>
-document.addEventListener("DOMContentLoaded", () => {
-  const scan = document.querySelector(".g-scan");
-  if (!scan || !scan.querySelector(".vp")) return;
-  const homeView = ${homeView.toString()};
-  const hotkeyAction = ${hotkeyAction.toString()};
-  const adjustLook = ${adjustLook.toString()};
-  const lookFilter = ${lookFilter.toString()};
-  const readLook = ${readLook.toString()};
-  const turnBox = ${turnBox.toString()};
-  const turnTransform = ${turnTransform.toString()};
-  // How the image is shown (filters, turn): kept for the session of the tab, so it stays on the
-  // next scan, whether it comes as a new page or in place in fullscreen.
-  const LOOK_KEY = "gortach-look";
-  const stored = () => { try { return sessionStorage.getItem(LOOK_KEY); } catch (error) { return null; } };
-  let look = readLook(stored());
-  const keepLook = () => { try { sessionStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (error) { /* no storage: the look lives on this page only */ } };
-  // What the scan shown does when the fullscreen goes on or off, and on a hot key; set by init.
-  let onFull = () => {}, observer = null, onKey = () => false;
-  const setFull = (on) => {
-    scan.classList.toggle("g-full", on);
-    document.documentElement.classList.toggle("g-lock", on);
-    const button = scan.querySelector('[data-act="full"]');
-    if (button) button.setAttribute("aria-pressed", String(on));
-    if (on && scan.requestFullscreen && !document.fullscreenElement) scan.requestFullscreen().catch(() => {});
-    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    requestAnimationFrame(() => onFull());
-  };
-  document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
-  });
-  // A field to type in: keys there are its own (a check box is not one).
-  const FIELD = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]';
-  document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing) return;
-    const target = e.target instanceof Element ? e.target : null;
-    if (target && target.closest(FIELD)) {
-      // Esc in the editor of a name closes it; Enter there saves the form (the browser does it).
-      const editor = target.closest(".g-edit");
-      if (e.key === "Escape" && editor) { e.preventDefault(); editor.open = false; target.blur(); }
-      return;
-    }
-    if (document.querySelector("dialog[open]")) return;
-    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) { setFull(false); return; }
-    const act = hotkeyAction(e);
-    if (!act) return;
-    // Enter on a link, button or summary the keyboard reached keeps its own meaning.
-    if (act === "edit" && target && target.closest("a, button, summary")) return;
-    if (onKey(act)) e.preventDefault();
-  });
-  // A button clicked with the mouse gives the focus back, so Space and Enter stay hot keys.
-  scan.addEventListener("click", (e) => {
-    const button = e.detail > 0 && e.target instanceof Element ? e.target.closest("button, summary, input[type=checkbox]") : null;
-    if (button) button.blur();
-  });
-  // Another scan. A new page would leave the fullscreen (a browser lets a page go into it only on a
-  // click), so in fullscreen the page loads the scan and puts it in place: the element in
-  // fullscreen stays, only what is in it and around it changes.
-  const go = async (href) => {
-    if (!scan.classList.contains("g-full")) { location.href = href; return; }
-    let doc = null;
-    try {
-      const answer = await fetch(href);
-      if (answer.ok) doc = new DOMParser().parseFromString(await answer.text(), "text/html");
-    } catch (error) { doc = null; }
-    const fresh = doc && doc.querySelector(".g-scan");
-    if (!fresh) { location.href = href; return; }
-    const collapsed = scan.querySelector(".g-scan-side.g-collapsed") !== null;
-    for (const node of [...scan.parentNode.childNodes]) if (node !== scan) node.remove();
-    let before = true;
-    for (const node of [...fresh.parentNode.childNodes]) {
-      if (node === fresh) { before = false; continue; }
-      const copy = document.importNode(node, true);
-      if (before) scan.before(copy); else scan.parentNode.append(copy);
-    }
-    scan.classList.remove("img-failed");
-    scan.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
-    document.title = doc.title;
-    history.pushState(null, "", href);
-    init();
-    const side = scan.querySelector(".g-scan-side");
-    const toggle = scan.querySelector(".g-side-toggle");
-    if (collapsed && side && toggle) toggle.click();
-    const button = scan.querySelector('[data-act="full"]');
-    if (button) button.setAttribute("aria-pressed", "true");
-  };
-  scan.addEventListener("click", (e) => {
-    const a = e.target.closest("a.g-arrow, a[data-jump]");
-    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || !scan.classList.contains("g-full")) return;
-    e.preventDefault();
-    go(a.href);
-  });
-  // A page put in place by go has its own address: going back loads the page of that address.
-  window.addEventListener("popstate", () => location.reload());
-  const init = () => {
-  const vp = scan.querySelector(".vp");
-  if (!vp) return;
-  const side = scan.querySelector(".g-scan-side");
-  const body = side.querySelector(".g-side-body");
-  const inner = vp.querySelector(".vp-in");
-  const sw = +vp.dataset.sw, share = +vp.dataset.share;
-  let scale = 1, tx = 0, ty = 0, touched = false, focus = null, current = null;
-  const sh = +vp.dataset.sh;
-  const img = inner.querySelector("img");
-  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ") " + turnTransform(look.turns, sw, sh); };
-  const place = (keep) => {
-    const wide = look.turns % 2 === 1 ? sh : sw;
-    const v = homeView(vp.clientWidth, vp.clientHeight, wide, share, focus && turnBox(focus, look.turns, sw, sh), keep);
-    scale = v.scale; tx = v.tx; ty = v.ty; apply();
-  };
-  const paintLook = () => { if (img) img.style.filter = lookFilter(look); };
-  paintLook();
-  const zoom = (k, cx, cy) => {
-    touched = true;
-    const next = Math.min(8, Math.max(0.02, scale * k));
-    tx = cx - (cx - tx) * next / scale;
-    ty = cy - (cy - ty) * next / scale;
-    scale = next;
-    apply();
-  };
-  const center = (blk) => {
-    body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
-  };
+/**
+ * What Gortach adds to the core of the viewer in the browser (`window.scanViewerExtension`, called by the core on
+ * every init): blocks painted green when all their persons are checked, forms of a block sent in the background
+ * with the block the server answers put in place, «‹ неперевірений ›», Ctrl+← / Ctrl+→ through open doubts, Space
+ * (check the block) and Enter (the editor of a name).
+ */
+const EXTENSION = `
+window.scanViewerExtension = (api) => {
+  const { vp, side, body, select, selected, goBlock, go } = api;
   // A block is green when nobody in it (and in its lines) is left unchecked.
   const paint = () => {
     for (const b of body.querySelectorAll("[data-blk]")) b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"));
@@ -294,87 +109,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const el = body.querySelector('[data-seg="' + id + '"]');
     return el ? [el, el.closest("[data-blk]")] : [null, null];
   };
-  // how.panel: bring the block to the middle of the panel; how.scan: "home" (default scale) or
-  // "keep" (the scale as it is) puts the segment in the middle of the viewport, null leaves it.
-  const select = (id, how) => {
-    for (const el of scan.querySelectorAll(".sel")) el.classList.remove("sel");
-    current = id;
-    if (!id) return;
-    const poly = vp.querySelector('polygon[data-seg="' + id + '"]');
-    const [el, blk] = blockOf(id);
-    if (poly) poly.classList.add("sel");
-    if (el) el.classList.add("sel");
-    if (blk) blk.classList.add("sel");
-    if (how.panel && blk) center(blk);
-    if (poly) {
-      const b = poly.getBBox();
-      focus = [b.x, b.y, b.width, b.height];
-      if (how.scan === "home") { touched = false; place(null); }
-      else if (how.scan === "keep") { touched = true; place(scale); }
-    }
-    const url = new URL(location.href);
-    url.searchParams.set("seg", id);
-    url.hash = "";
-    history.replaceState(null, "", url);
-  };
-  let last = null, down = null;
-  vp.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button, a")) return;
-    const poly = e.target.closest("polygon");
-    down = [poly ? poly.dataset.seg : null, e.clientX, e.clientY];
-    last = [e.clientX, e.clientY];
-    vp.setPointerCapture(e.pointerId);
-    vp.classList.add("drag");
-  });
-  vp.addEventListener("pointermove", (e) => {
-    if (!last) return;
-    touched = true;
-    tx += e.clientX - last[0];
-    ty += e.clientY - last[1];
-    last = [e.clientX, e.clientY];
-    apply();
-  });
-  const stop = (e) => {
-    // A click on a segment, not a drag of the scan: the pointer moved less than a few pixels.
-    if (down && down[0] && e && Math.abs(e.clientX - down[1]) + Math.abs(e.clientY - down[2]) < 5)
-      select(down[0], { panel: true, scan: null });
-    last = null; down = null;
-    vp.classList.remove("drag");
-  };
-  vp.addEventListener("pointerup", stop);
-  vp.addEventListener("pointercancel", () => stop(null));
-  vp.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const r = vp.getBoundingClientRect();
-    // Lines and pages are turned into pixels so that a mouse wheel and a touchpad zoom alike.
-    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientHeight : 1);
-    zoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.002), e.clientX - r.left, e.clientY - r.top);
-  }, { passive: false });
-  onFull = () => { if (focus) place(touched ? scale : null); else if (!touched) place(null); };
-  for (const button of vp.querySelectorAll("button[data-act]")) {
-    button.addEventListener("click", () => {
-      const W = vp.clientWidth, H = vp.clientHeight, act = button.dataset.act;
-      if (act === "in") zoom(1.5, W / 2, H / 2);
-      else if (act === "out") zoom(1 / 1.5, W / 2, H / 2);
-      else if (act === "full") setFull(!scan.classList.contains("g-full"));
-      else { touched = false; place(null); }
-    });
-  }
-  const toggle = side.querySelector(".g-side-toggle");
-  if (toggle) toggle.addEventListener("click", () => {
-    const collapsed = side.classList.toggle("g-collapsed");
-    toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.textContent = collapsed ? "⟨ блоки" : "⟩";
-  });
-  for (const box of side.querySelectorAll("[data-layer]"))
-    box.addEventListener("change", () => vp.classList.toggle("hide-" + box.dataset.layer, !box.checked));
-  // A click on a block (not on a link or a field) selects its segment and brings it to the middle
-  // of the viewport at the scale as it is.
-  body.addEventListener("click", (e) => {
-    if (e.target.closest("a, button, input, textarea, select, summary, label, form, .g-p, .g-ev, .g-tie")) return;
-    const el = e.target.closest("[data-seg]");
-    if (el) select(el.dataset.seg, { panel: false, scan: "keep" });
-  });
   body.addEventListener("change", (e) => {
     if (e.target.matches("input[data-auto]")) e.target.form.requestSubmit();
   });
@@ -399,6 +133,7 @@ document.addEventListener("DOMContentLoaded", () => {
         blk.replaceWith(fresh);
       }
       paint();
+      const current = api.current();
       if (current) {
         const [el, again] = blockOf(current);
         if (el) el.classList.add("sel");
@@ -421,22 +156,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   // The blocks with a person nobody has checked yet, in reading order.
   const todos = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.v-0"));
-  const goBlock = (b, scanHow) => {
-    if (b.dataset.seg) { select(b.dataset.seg, { panel: true, scan: scanHow }); return; }
-    select(null, {});
-    b.classList.add("sel");
-    center(b);
-    const url = new URL(location.href);
-    url.searchParams.delete("seg");
-    url.hash = "";
-    history.replaceState(null, "", url);
-  };
   const todoNav = side.querySelector(".g-todo");
   if (todoNav) for (const button of todoNav.querySelectorAll("button[data-todo]")) {
     button.addEventListener("click", () => {
       const forward = button.dataset.todo === "next";
       const list = todos();
-      const cur = body.querySelector("[data-blk].sel");
+      const cur = selected();
       const after = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       const before = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
       const target = !cur
@@ -448,18 +173,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (href) go(href + (forward ? "#todo-first" : "#todo-last"));
     });
   }
-  // The selected block, the blocks in reading order, the persons of a block (not of its lines).
-  const selected = () => body.querySelector("[data-blk].sel");
   const personsOf = (blk) => [...blk.querySelectorAll(":scope > .g-p")];
-  // Past the first or the last block, the neighbour scan at its last or first block.
-  const stepBlock = (by) => {
-    const list = [...body.querySelectorAll("[data-blk]")];
-    const cur = selected();
-    const target = cur ? list[list.indexOf(cur) + by] : by > 0 ? list[0] : list[list.length - 1];
-    if (target) { goBlock(target, "keep"); return; }
-    const a = vp.querySelector(by > 0 ? "a.g-arrow[rel=next]" : "a.g-arrow[rel=prev]");
-    if (a) go(a.href + (by > 0 ? "#blk-first" : "#blk-last"));
-  };
   // The blocks with an open doubt (of a person, or about a place), in reading order.
   const doubtful = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.has-doubt, :scope > .g-it.open"));
   // Ctrl+← / Ctrl+→: the previous or next block with an open doubt; past the ends of the scan, the
@@ -503,111 +217,30 @@ document.addEventListener("DOMContentLoaded", () => {
     const field = editor.querySelector("input:not([type=hidden])");
     if (field) field.focus();
   };
-  // The scan turns about the middle of the viewport: the point there stays there.
-  const turn = () => {
-    const W = vp.clientWidth, H = vp.clientHeight, odd = look.turns % 2 === 1;
-    const at = turnBox([(W / 2 - tx) / scale, (H / 2 - ty) / scale, 0, 0], (4 - look.turns) % 4, odd ? sh : sw, odd ? sw : sh);
-    look = adjustLook(look, "turn");
-    keepLook();
-    const to = turnBox([at[0], at[1], 0, 0], look.turns, sw, sh);
-    touched = true;
-    tx = W / 2 - to[0] * scale; ty = H / 2 - to[1] * scale;
-    apply();
-  };
-  const download = () => {
-    if (!img) return;
-    const a = document.createElement("a");
-    a.href = img.currentSrc || img.src;
-    a.download = "";
-    a.target = "_blank";
-    a.rel = "noopener";
-    document.body.append(a);
-    a.click();
-    a.remove();
-  };
-  const keysDialog = scan.querySelector("dialog.g-keys");
-  const help = () => { if (keysDialog && !keysDialog.open) keysDialog.showModal(); };
-  const helpButton = side.querySelector(".g-keys-open");
-  if (helpButton) helpButton.addEventListener("click", help);
-  const plain = keysDialog && keysDialog.querySelector("[data-look=plain]");
-  if (plain) plain.addEventListener("click", () => {
-    look = readLook(null);
-    keepLook();
-    paintLook();
-    touched = false;
-    place(focus ? scale : null);
-  });
-  onKey = (act) => {
-    const W = vp.clientWidth, H = vp.clientHeight, step = Math.min(W, H) / 5;
-    switch (act) {
-      case "zoom-in": zoom(1.5, W / 2, H / 2); return true;
-      case "zoom-out": zoom(1 / 1.5, W / 2, H / 2); return true;
-      case "pan-up": touched = true; ty += step; apply(); return true;
-      case "pan-down": touched = true; ty -= step; apply(); return true;
-      case "pan-left": touched = true; tx += step; apply(); return true;
-      case "pan-right": touched = true; tx -= step; apply(); return true;
-      case "turn": turn(); return true;
-      case "download": download(); return true;
-      case "prev-scan":
-      case "next-scan": {
-        const a = vp.querySelector(act === "prev-scan" ? "a.g-arrow[rel=prev]" : "a.g-arrow[rel=next]");
-        if (a) a.click();
-        return true;
+  return {
+    onKey: (act) => {
+      switch (act) {
+        case "prev-doubt": stepDoubt(-1); return true;
+        case "next-doubt": stepDoubt(1); return true;
+        case "check": if (!selected()) return false; checkBlock(); return true;
+        case "edit": if (!selected()) return false; editBlock(); return true;
+        default: return false;
       }
-      case "prev-block": stepBlock(-1); return true;
-      case "next-block": stepBlock(1); return true;
-      case "prev-doubt": stepDoubt(-1); return true;
-      case "next-doubt": stepDoubt(1); return true;
-      case "check": if (!selected()) return false; checkBlock(); return true;
-      case "edit": if (!selected()) return false; editBlock(); return true;
-      case "help": help(); return true;
-      default:
-        look = adjustLook(look, act);
-        keepLook();
-        paintLook();
-        return true;
-    }
+    },
+    arrivals: {
+      "#todo-first": () => todos()[0],
+      "#todo-last": () => todos().pop(),
+      "#doubt-first": () => doubtful()[0],
+      "#doubt-last": () => doubtful().pop(),
+    },
   };
-  if (observer) observer.disconnect();
-  observer = new ResizeObserver(() => { if (!touched) place(null); });
-  observer.observe(vp);
-  const blocks = () => [...body.querySelectorAll("[data-blk]")];
-  const arrivals = { "#todo-first": () => todos()[0], "#todo-last": () => todos().pop(), "#blk-first": () => blocks()[0], "#blk-last": () => blocks().pop(), "#doubt-first": () => doubtful()[0], "#doubt-last": () => doubtful().pop() };
-  const arrived = arrivals[location.hash] ? arrivals[location.hash]() : undefined;
-  if (arrived) goBlock(arrived, "home");
-  else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
-  else place(null);
-  };
-  init();
-});
-</script>`;
+};
+`;
+const SCRIPT = scanScript({ lang: "uk", extension: EXTENSION });
 
 // --- Pieces -------------------------------------------------------------------------------------
 
-/** The help of the hot keys: a dialog inside the scan, so it shows in fullscreen as well. */
-function keysDialog(): string {
-  const rows = HOTKEYS.map(
-    (k) =>
-      `<tr><td>${k.keys
-        .split(" + ")
-        .map((key) => `<kbd>${esc(key)}</kbd>`)
-        .join(" + ")}</td><td>${esc(k.what)}</td></tr>`,
-  ).join("");
-  return `<dialog class="g-keys" aria-label="Гарячі клавіші"><form method="dialog"><h3>Гарячі клавіші</h3><table>${rows}</table><p class="fine">Ctrl+Shift+J і Ctrl+Shift+K деякі браузери забирають собі (інструменти розробника).</p><div class="g-keys-acts"><button type="button" data-look="plain">скинути вигляд</button><button autofocus>закрити</button></div></form></dialog>`;
-}
-
-const KIND_ORDER: Readonly<Record<string, number>> = { record: 0, line: 1, word: 2 };
-
 const num = (n: number): string => String(n);
-
-function points(segment: SegmentView, width: number, height: number): string {
-  return (segment.polygon ?? [])
-    .map(
-      ([x, y]) =>
-        `${String(Math.round(x * width * 10) / 10)},${String(Math.round(y * height * 10) / 10)}`,
-    )
-    .join(" ");
-}
 
 /**
  * Every layout of the scan; with two readings or more, «усе прочитане» comes first and is the
@@ -903,49 +536,54 @@ export function scanPage(data: ScanPageData): string {
   const ctx = contextOf(data);
   const { width, height } = view.scan;
   const src = imageSrc(caseName, data.image);
-  const shape = view.segments
-    .filter((s) => s.polygon !== null)
-    .toSorted((a, b) => (KIND_ORDER[a.kind] ?? 0) - (KIND_ORDER[b.kind] ?? 0))
-    .map(
-      (s) =>
-        `<polygon class="k-${s.kind}" data-seg="${num(s.id)}" points="${points(s, width, height)}"><title>${esc(`${word(SEGMENT_LABELS, s.kind)} ${num(s.ord)}${s.text === null ? "" : `: ${s.text}`}`)}</title></polygon>`,
-    )
-    .join("");
-  const img =
-    src === null
-      ? ""
-      : `<img src="${esc(src)}" width="${num(width)}" height="${num(height)}" alt="скан ${esc(view.scan.name)}" draggable="false" onerror="this.closest('.g-scan').classList.add('img-failed')">`;
+  const svg = markupSvg(
+    view.segments.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      polygon: s.polygon,
+      title: `${word(SEGMENT_LABELS, s.kind)} ${num(s.ord)}${s.text === null ? "" : `: ${s.text}`}`,
+    })),
+    width,
+    height,
+  );
+  const picture =
+    src === null ? "" : pictureHtml({ src, width, height, alt: `скан ${view.scan.name}` });
   const noImage =
     src === null
       ? `<p class="g-note">Зображення скана немає: файла ${esc(view.scan.name)}.jpg немає в сховищі сирих сканів, а адреса скана не http(s). Розмітку й транскрипцію показано без нього.</p>`
       : "";
   const failed = `<p class="g-note g-imgfail">Зображення не завантажилось${data.image?.kind === "url" ? " за адресою скана (можливо, це сторінка переглядача, а не зображення)" : ""}. Розмітку й транскрипцію показано без нього.</p>`;
-  const sel = view.selected === null ? "" : ` data-sel="${num(view.selected)}"`;
-  const viewport = `<div class="vp" data-sw="${num(width)}" data-sh="${num(height)}" data-share="${String(DEFAULT_WIDTH_SHARE)}"${sel}>
-      <div class="vp-in" style="width:${num(width)}px;height:${num(height)}px">${img}<svg class="g-mk" viewBox="0 0 ${num(width)} ${num(height)}" width="${num(width)}" height="${num(height)}">${shape}</svg></div>
-      <div class="vp-zoom"><button type="button" data-act="out" title="менше">−</button><button type="button" data-act="home" title="типовий масштаб">◎</button><button type="button" data-act="in" title="більше">+</button><button type="button" data-act="full" title="на весь екран і назад" aria-pressed="false">⛶</button></div>
-      <nav class="vp-nav" aria-label="Сусідні скани">${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}</nav>
-    </div>
+  const viewport = `${viewportHtml({
+    width,
+    height,
+    picture,
+    svg,
+    nav: `${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}`,
+    selected: view.selected,
+    share: DEFAULT_WIDTH_SHARE,
+    lang: "uk",
+  })}
     <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">відкрити скан повністю</a>`}<span class="fine">тягніть, щоб посунути; колесо — масштаб; клік по сегменту — його блок; клік по блоку — його місце на скані; ⛶ — на весь екран; ? — гарячі клавіші</span></div>`;
-  const layers = (["record", "line", "word"] as const)
-    .map(
-      (k) =>
-        `<label><input type="checkbox" data-layer="${k}" checked> ${word(SEGMENT_LABELS, k)}</label>`,
-    )
-    .join("");
   const original = /^https?:\/\//iu.test(view.scan.url)
     ? ` · <a href="${esc(view.scan.url)}" target="_blank" rel="noopener">оригінал ↗</a>`
     : "";
+  const side = sidePanel({
+    head: `${view.shown.length === 0 ? "" : layerBoxes("uk")}${todoNav(ctx, panel)}`,
+    body: blocksHtml(ctx, view, panel),
+    attrs: doubtScanData(ctx, panel),
+    lang: "uk",
+  });
+  const keys = keysDialog(
+    HOTKEYS.map((k) => [k.keys, k.what] as const),
+    "uk",
+  );
   const body = `<div class="g-scanhead"><h2>Скан ${esc(view.scan.name)}</h2></div>
     <p class="fine">${num(width)} × ${num(height)}${original}</p>
     ${layoutPicker(ctx, view)}${noImage}
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
-      <aside class="g-scan-side" aria-label="Прочитане на скані"${doubtScanData(ctx, panel)}>
-        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-keys-open" title="гарячі клавіші" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="згорнути чи розгорнути панель">⟩</button></div>
-        <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
-      </aside>
-      ${keysDialog()}
+      ${side}
+      ${keys}
     </div>`;
-  return frame(caseName, `скан ${view.scan.name}`, "scans", body, STYLE + SCRIPT);
+  return frame(caseName, `скан ${view.scan.name}`, "scans", body, SCAN_STYLE + STYLE + SCRIPT);
 }

@@ -190,7 +190,7 @@ describe("the second round of the scan page", () => {
     html = page(db, ids.scans.n1);
     expect(opening(html, "4")).toContain("b-ok");
     // The selected block is framed, not coloured: green means «all checked» only.
-    expect(html).toContain(".g-blk.sel { outline: 3px solid var(--ink);");
+    expect(html).toContain(".g-blk.sel { outline: 3px solid var(--sv-ink);");
     expect(html).not.toMatch(/\.g-blk\.sel \{[^}]*(--tint|--grape|--leaf)/u);
     // The script paints a block again when a form brings it back.
     expect(html).toContain('b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"))');
@@ -240,7 +240,8 @@ describe("the second round of the scan page", () => {
     expect(html).toContain('if (href) go(href + (forward ? "#todo-first" : "#todo-last"))');
     // ↑ / ↓ past the first or last block: the neighbour scan at its last or first block.
     expect(html).toContain('if (a) go(a.href + (by > 0 ? "#blk-first" : "#blk-last"))');
-    expect(html).toContain('"#blk-first": () => blocks()[0], "#blk-last": () => blocks().pop()');
+    expect(html).toContain('"#blk-first": () => blocks()[0],');
+    expect(html).toContain('"#blk-last": () => blocks().pop(),');
     // Ctrl+← / Ctrl+→: the blocks with an open doubt, then the nearest scan with one.
     expect(html).toContain('case "next-doubt": stepDoubt(1); return true;');
     expect(html).toContain('if (href) go(href + (by > 0 ? "#doubt-first" : "#doubt-last"))');

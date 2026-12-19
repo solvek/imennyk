@@ -215,7 +215,7 @@ describe("scans in a folder of the person", () => {
     expect(image.status).toBe(200);
     expect(await image.text()).toBe("person-jpeg");
     expect(await (await get("/c/case-d/scans/n_1")).text()).toContain(
-      '<img src="/c/case-d/raw/n_1.jpg"',
+      '<img class="g-pic" src="/c/case-d/raw/n_1.jpg"',
     );
   });
 

@@ -207,7 +207,7 @@ describe("the page of a scan", () => {
 
   it("puts the functions of the keys into a script that parses", () => {
     const page = html();
-    const start = page.lastIndexOf("<script>", page.indexOf("const homeView"));
+    const start = page.lastIndexOf("<script>", page.indexOf("function homeView("));
     const source = page.slice(start + "<script>".length, page.indexOf("</script>", start));
     for (const fn of [
       "hotkeyAction",
@@ -217,7 +217,7 @@ describe("the page of a scan", () => {
       "turnBox",
       "turnTransform",
     ])
-      expect(source).toContain(`const ${fn} = function ${fn}(`);
+      expect(source).toContain(`function ${fn}(`);
     expect(source).not.toContain("__name");
     // Compiled, never run: the script of the page is valid JavaScript.
     expect(() => new Script(source)).not.toThrow();

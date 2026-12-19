@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   namePart
-} from "./chunk-3QUTDPLY.mjs";
+} from "./chunk-ZCNC2LVQ.mjs";
 import {
   writeRunErrorRate
 } from "./chunk-J7ZHYGOZ.mjs";
@@ -36,7 +36,7 @@ import {
 
 // src/gortach/cli.ts
 import { hostname, userInfo } from "node:os";
-import { dirname } from "node:path";
+import { dirname as dirname2 } from "node:path";
 
 // src/gortach/command.ts
 import { parseArgs } from "node:util";
@@ -1166,7 +1166,7 @@ function shownSegments(db, segmentIds) {
   return new Set(rows.filter((r) => shown.has(r.layout_id)).map((r) => r.id));
 }
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+5faadb5e1903be8966e0133760d4f7591e405ea8/node_modules/@predok/commons/src/html.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+3eea5d97a86d37e9d319118352cde6cdf6cd5c24/node_modules/@predok/commons/src/html.mjs
 function esc(value) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
@@ -2295,7 +2295,17 @@ function findBlock(panel, segment) {
   return walk(panel.blocks);
 }
 
-// src/gortach/scan-hotkeys.ts
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+3eea5d97a86d37e9d319118352cde6cdf6cd5c24/node_modules/@predok/commons/src/scan-viewer/core.mjs
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+3eea5d97a86d37e9d319118352cde6cdf6cd5c24/node_modules/@predok/commons/src/reports/kit/embed.mjs
+function jsonForScript(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(new RegExp("\\u2028", "g"), "\\u2028").replace(new RegExp("\\u2029", "g"), "\\u2029");
+}
+
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+3eea5d97a86d37e9d319118352cde6cdf6cd5c24/node_modules/@predok/commons/src/scan-viewer/look.mjs
 function hotkeyAction(e) {
   if (e.altKey) return null;
   const ctrl = e.ctrlKey || e.metaKey;
@@ -2351,15 +2361,26 @@ function hotkeyAction(e) {
     case "Enter":
     case "NumpadEnter":
       return "edit";
+    case "KeyF":
+      return "full";
     default:
       return null;
   }
 }
+var PLAIN_LOOK = Object.freeze({
+  invert: false,
+  brightness: 1,
+  contrast: 1,
+  turns: 0
+});
 function adjustLook(look, action) {
   const by = action === "brighter" || action === "more-contrast" ? 0.1 : action === "darker" || action === "less-contrast" ? -0.1 : 0;
   const part = action === "brighter" || action === "darker" ? "brightness" : "contrast";
   if (by !== 0) {
-    const level = Math.min(3, Math.max(0.2, Math.round((look[part] + by) * 10) / 10));
+    const level = Math.min(
+      3,
+      Math.max(0.2, Math.round((look[part] + by) * 10) / 10)
+    );
     return part === "brightness" ? { ...look, brightness: level } : { ...look, contrast: level };
   }
   if (action === "invert") return { ...look, invert: !look.invert };
@@ -2369,13 +2390,13 @@ function adjustLook(look, action) {
 function lookFilter(look) {
   const parts = [];
   if (look.invert) parts.push("invert(1)");
-  if (look.brightness !== 1) parts.push(`brightness(${String(look.brightness)})`);
-  if (look.contrast !== 1) parts.push(`contrast(${String(look.contrast)})`);
+  if (look.brightness !== 1) parts.push(`brightness(${look.brightness})`);
+  if (look.contrast !== 1) parts.push(`contrast(${look.contrast})`);
   return parts.join(" ");
 }
 function readLook(text) {
   const plain = { invert: false, brightness: 1, contrast: 1, turns: 0 };
-  if (text === null) return plain;
+  if (text === null || text === void 0) return plain;
   let value;
   try {
     value = JSON.parse(text);
@@ -2383,11 +2404,11 @@ function readLook(text) {
     return plain;
   }
   if (typeof value !== "object" || value === null) return plain;
-  const v = { ...value };
-  const { invert, brightness, contrast, turns } = v;
+  const { invert, brightness, contrast, turns } = value;
   if (typeof invert !== "boolean" || typeof brightness !== "number" || typeof contrast !== "number")
     return plain;
-  if (brightness < 0.2 || brightness > 3 || contrast < 0.2 || contrast > 3) return plain;
+  if (brightness < 0.2 || brightness > 3 || contrast < 0.2 || contrast > 3)
+    return plain;
   if (turns !== 0 && turns !== 1 && turns !== 2 && turns !== 3) return plain;
   return { invert, brightness, contrast, turns };
 }
@@ -2407,53 +2428,329 @@ function turnBox(box, turns, width, height) {
 function turnTransform(turns, width, height) {
   switch ((turns % 4 + 4) % 4) {
     case 1:
-      return `translate(${String(height)}px,0px) rotate(90deg)`;
+      return `translate(${height}px,0px) rotate(90deg)`;
     case 2:
-      return `translate(${String(width)}px,${String(height)}px) rotate(180deg)`;
+      return `translate(${width}px,${height}px) rotate(180deg)`;
     case 3:
-      return `translate(0px,${String(width)}px) rotate(270deg)`;
+      return `translate(0px,${width}px) rotate(270deg)`;
     default:
       return "";
   }
 }
-var HOTKEYS = [
-  { keys: "Ctrl + /", what: "\u0456\u043D\u0432\u0435\u0440\u0442\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u043B\u044C\u043E\u0440\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F" },
-  { keys: "Ctrl + K", what: "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u044F\u0441\u043A\u0440\u0430\u0432\u0456\u0441\u0442\u044C" },
-  { keys: "Ctrl + J", what: "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u044F\u0441\u043A\u0440\u0430\u0432\u0456\u0441\u0442\u044C" },
-  { keys: "Ctrl + Shift + K", what: "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442" },
-  { keys: "Ctrl + Shift + J", what: "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442" },
-  { keys: "=", what: "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u043C\u0430\u0441\u0448\u0442\u0430\u0431" },
-  { keys: "-", what: "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u043C\u0430\u0441\u0448\u0442\u0430\u0431" },
-  { keys: "Shift + R", what: "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u0440\u0430\u0432\u043E\u0440\u0443\u0447" },
-  { keys: "Shift + \u2191 \u2193 \u2190 \u2192", what: "\u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438 \u0441\u043A\u0430\u043D" },
-  { keys: "Shift + D", what: "\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F" },
-  { keys: "\u2190", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0441\u043A\u0430\u043D" },
-  { keys: "\u2192", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0441\u043A\u0430\u043D" },
-  { keys: "\u2191", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A (\u0437 \u043F\u0435\u0440\u0448\u043E\u0433\u043E \u2014 \u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u0431\u043B\u043E\u043A \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430)" },
-  { keys: "\u2193", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A (\u0437 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u2014 \u043F\u0435\u0440\u0448\u0438\u0439 \u0431\u043B\u043E\u043A \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430)" },
-  { keys: "Ctrl + \u2190", what: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A \u0456\u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u0441\u0443\u043C\u043D\u0456\u0432\u043E\u043C, \u0445\u043E\u0447 \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456" },
-  { keys: "Ctrl + \u2192", what: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A \u0456\u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u0441\u0443\u043C\u043D\u0456\u0432\u043E\u043C, \u0445\u043E\u0447 \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456" },
-  { keys: "Space", what: "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E: \u0443\u0441\u0456 \u043B\u044E\u0434\u0438 \u0431\u043B\u043E\u043A\u0443 (\u0430\u0431\u043E \u0437\u043D\u044F\u0442\u0438 \u0437 \u0443\u0441\u0456\u0445)" },
-  {
-    keys: "Enter",
-    what: "\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043C'\u044F \u043B\u044E\u0434\u0438\u043D\u0438 \u0431\u043B\u043E\u043A\u0443; \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456 \u2014 \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0439 \u043F\u043E\u0437\u043D\u0430\u0447\u0438\u0442\u0438 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E\u044E"
-  },
-  { keys: "Tab", what: "\u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456 \u2014 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u043F\u043E\u043B\u0435 (\u0442\u0435\u043A\u0441\u0442 \u0432\u0438\u0434\u0456\u043B\u044F\u0454\u0442\u044C\u0441\u044F)" },
-  { keys: "Esc", what: "\u0437\u0430\u043A\u0440\u0438\u0442\u0438 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u0447\u0438 \u0446\u044E \u043F\u0456\u0434\u043A\u0430\u0437\u043A\u0443" },
-  { keys: "?", what: "\u0446\u044F \u043F\u0456\u0434\u043A\u0430\u0437\u043A\u0430" }
-];
-
-// src/gortach/scan-page.ts
-var DEFAULT_WIDTH_SHARE = 0.5;
 function homeView(width, height, scanWidth, share, box, keep2) {
   const typical = width / (scanWidth * share);
-  if (box === null) return { scale: typical, tx: 0, ty: 0 };
+  if (box === null || box === void 0)
+    return { scale: typical, tx: 0, ty: 0 };
   const [x, y, w, h] = box;
   let scale = keep2 ?? typical;
   if (w * scale > width * 0.9 || h * scale > height * 0.9)
     scale = Math.min(width * 0.9 / w, height * 0.9 / h);
-  return { scale, tx: width / 2 - (x + w / 2) * scale, ty: height / 2 - (y + h / 2) * scale };
+  return {
+    scale,
+    tx: width / 2 - (x + w / 2) * scale,
+    ty: height / 2 - (y + h / 2) * scale
+  };
 }
+
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+3eea5d97a86d37e9d319118352cde6cdf6cd5c24/node_modules/@predok/commons/src/scan-viewer/core.mjs
+var here = dirname(fileURLToPath(import.meta.url));
+var CORE = readFileSync(join(here, "core.js"), "utf8");
+var DEFAULT_WIDTH_SHARE = 0.5;
+var LABELS = {
+  uk: {
+    record: "\u0437\u0430\u043F\u0438\u0441",
+    line: "\u0440\u044F\u0434\u043E\u043A",
+    word: "\u0441\u043B\u043E\u0432\u043E",
+    zoomOut: "\u043C\u0435\u043D\u0448\u0435",
+    zoomHome: "\u0442\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0441\u0448\u0442\u0430\u0431",
+    zoomIn: "\u0431\u0456\u043B\u044C\u0448\u0435",
+    full: "\u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D \u0456 \u043D\u0430\u0437\u0430\u0434",
+    neighbours: "\u0421\u0443\u0441\u0456\u0434\u043D\u0456 \u0441\u043A\u0430\u043D\u0438",
+    prev: "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0441\u043A\u0430\u043D",
+    next: "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0441\u043A\u0430\u043D",
+    side: "\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456",
+    keys: "\u0413\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456",
+    reset: "\u0441\u043A\u0438\u043D\u0443\u0442\u0438 \u0432\u0438\u0433\u043B\u044F\u0434",
+    close: "\u0437\u0430\u043A\u0440\u0438\u0442\u0438",
+    toggle: "\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C",
+    blocks: "\u27E8 \u0431\u043B\u043E\u043A\u0438",
+    devtools: "Ctrl+Shift+J \u0456 Ctrl+Shift+K \u0434\u0435\u044F\u043A\u0456 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0438 \u0437\u0430\u0431\u0438\u0440\u0430\u044E\u0442\u044C \u0441\u043E\u0431\u0456 (\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438 \u0440\u043E\u0437\u0440\u043E\u0431\u043D\u0438\u043A\u0430).",
+    imgFailed: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u043D\u0430 \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u043B\u043E\u0441\u044C: \u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0443 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u0431\u0435\u0437 \u043D\u044C\u043E\u0433\u043E.",
+    imgPartial: "\u0427\u0430\u0441\u0442\u0438\u043D\u0430 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u043D\u0430 \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u043B\u0430\u0441\u044C.",
+    noImage: "\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u043D\u0430 \u0442\u0443\u0442 \u043D\u0435\u043C\u0430\u0454: \u0440\u043E\u0437\u043C\u0456\u0442\u043A\u0443 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u043D\u0430 \u043F\u043E\u0440\u043E\u0436\u043D\u044C\u043E\u043C\u0443 \u0430\u0440\u043A\u0443\u0448\u0456.",
+    hint: "\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0439\u043E\u0433\u043E \u0431\u043B\u043E\u043A; \u043A\u043B\u0456\u043A \u043F\u043E \u0431\u043B\u043E\u043A\u0443 \u2014 \u0439\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456; \u26F6 \u2014 \u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D; ? \u2014 \u0433\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456"
+  },
+  en: {
+    record: "record",
+    line: "line",
+    word: "word",
+    zoomOut: "smaller",
+    zoomHome: "default scale",
+    zoomIn: "larger",
+    full: "full screen and back",
+    neighbours: "Neighbour scans",
+    prev: "previous scan",
+    next: "next scan",
+    side: "What is read on the scan",
+    keys: "Hot keys",
+    reset: "reset the look",
+    close: "close",
+    toggle: "fold or unfold the panel",
+    blocks: "\u27E8 blocks",
+    devtools: "Some browsers take Ctrl+Shift+J and Ctrl+Shift+K for themselves (developer tools).",
+    imgFailed: "The image of the scan did not load: the markup is shown without it.",
+    imgPartial: "A part of the image of the scan did not load.",
+    noImage: "No image of the scan here: the markup is shown on a blank sheet.",
+    hint: "drag to move; wheel to zoom; a click on a segment shows its block; a click on a block shows its place on the scan; \u26F6 full screen; ? hot keys"
+  },
+  pl: {
+    record: "wpis",
+    line: "wiersz",
+    word: "s\u0142owo",
+    zoomOut: "mniej",
+    zoomHome: "domy\u015Blna skala",
+    zoomIn: "wi\u0119cej",
+    full: "pe\u0142ny ekran i z powrotem",
+    neighbours: "S\u0105siednie skany",
+    prev: "poprzedni skan",
+    next: "nast\u0119pny skan",
+    side: "Odczytane na skanie",
+    keys: "Skr\xF3ty klawiszowe",
+    reset: "przywr\xF3\u0107 wygl\u0105d",
+    close: "zamknij",
+    toggle: "zwi\u0144 lub rozwi\u0144 panel",
+    blocks: "\u27E8 bloki",
+    devtools: "Niekt\xF3re przegl\u0105darki zabieraj\u0105 Ctrl+Shift+J i Ctrl+Shift+K dla siebie (narz\u0119dzia programisty).",
+    imgFailed: "Obraz skanu si\u0119 nie wczyta\u0142: znaczniki pokazano bez niego.",
+    imgPartial: "Cz\u0119\u015B\u0107 obrazu skanu si\u0119 nie wczyta\u0142a.",
+    noImage: "Nie ma tu obrazu skanu: znaczniki pokazano na pustym arkuszu.",
+    hint: "przeci\u0105gnij, aby przesun\u0105\u0107; k\xF3\u0142ko \u2014 skala; klik w segment \u2014 jego blok; klik w blok \u2014 jego miejsce na skanie; \u26F6 \u2014 pe\u0142ny ekran; ? \u2014 skr\xF3ty"
+  }
+};
+function scanLabels(lang) {
+  return LABELS[lang] ?? LABELS.uk;
+}
+var CORE_KEYS = {
+  uk: [
+    ["Ctrl + /", "\u0456\u043D\u0432\u0435\u0440\u0442\u0443\u0432\u0430\u0442\u0438 \u043A\u043E\u043B\u044C\u043E\u0440\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F"],
+    ["Ctrl + K", "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u044F\u0441\u043A\u0440\u0430\u0432\u0456\u0441\u0442\u044C"],
+    ["Ctrl + J", "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u044F\u0441\u043A\u0440\u0430\u0432\u0456\u0441\u0442\u044C"],
+    ["Ctrl + Shift + K", "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442"],
+    ["Ctrl + Shift + J", "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442"],
+    ["=", "\u0437\u0431\u0456\u043B\u044C\u0448\u0438\u0442\u0438 \u043C\u0430\u0441\u0448\u0442\u0430\u0431"],
+    ["-", "\u0437\u043C\u0435\u043D\u0448\u0438\u0442\u0438 \u043C\u0430\u0441\u0448\u0442\u0430\u0431"],
+    ["Shift + R", "\u043F\u043E\u0432\u0435\u0440\u043D\u0443\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u0440\u0430\u0432\u043E\u0440\u0443\u0447"],
+    ["Shift + \u2191 \u2193 \u2190 \u2192", "\u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438 \u0441\u043A\u0430\u043D"],
+    ["Shift + D", "\u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u0442\u0438 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F"],
+    ["F", "\u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D \u0456 \u043D\u0430\u0437\u0430\u0434"],
+    ["\u2191", "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A (\u0437 \u043F\u0435\u0440\u0448\u043E\u0433\u043E \u2014 \u043E\u0441\u0442\u0430\u043D\u043D\u0456\u0439 \u0431\u043B\u043E\u043A \u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u044C\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430)"],
+    ["\u2193", "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A (\u0437 \u043E\u0441\u0442\u0430\u043D\u043D\u044C\u043E\u0433\u043E \u2014 \u043F\u0435\u0440\u0448\u0438\u0439 \u0431\u043B\u043E\u043A \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430)"],
+    ["?", "\u0446\u044F \u043F\u0456\u0434\u043A\u0430\u0437\u043A\u0430"]
+  ],
+  en: [
+    ["Ctrl + /", "invert the colours of the image"],
+    ["Ctrl + K", "more brightness"],
+    ["Ctrl + J", "less brightness"],
+    ["Ctrl + Shift + K", "more contrast"],
+    ["Ctrl + Shift + J", "less contrast"],
+    ["=", "zoom in"],
+    ["-", "zoom out"],
+    ["Shift + R", "turn the scan right"],
+    ["Shift + \u2191 \u2193 \u2190 \u2192", "move the scan"],
+    ["Shift + D", "download the image"],
+    ["F", "full screen and back"],
+    [
+      "\u2191",
+      "previous block (from the first, the last block of the previous scan)"
+    ],
+    ["\u2193", "next block (from the last, the first block of the next scan)"],
+    ["?", "this help"]
+  ],
+  pl: [
+    ["Ctrl + /", "odwr\xF3\u0107 kolory obrazu"],
+    ["Ctrl + K", "ja\u015Bniej"],
+    ["Ctrl + J", "ciemniej"],
+    ["Ctrl + Shift + K", "wi\u0119cej kontrastu"],
+    ["Ctrl + Shift + J", "mniej kontrastu"],
+    ["=", "powi\u0119ksz"],
+    ["-", "pomniejsz"],
+    ["Shift + R", "obr\xF3\u0107 skan w prawo"],
+    ["Shift + \u2191 \u2193 \u2190 \u2192", "przesu\u0144 skan"],
+    ["Shift + D", "pobierz obraz"],
+    ["F", "pe\u0142ny ekran i z powrotem"],
+    ["\u2191", "poprzedni blok (z pierwszego \u2014 ostatni blok poprzedniego skanu)"],
+    ["\u2193", "nast\u0119pny blok (z ostatniego \u2014 pierwszy blok nast\u0119pnego skanu)"],
+    ["?", "ta pomoc"]
+  ]
+};
+function coreKeys(lang) {
+  return CORE_KEYS[lang] ?? CORE_KEYS.uk;
+}
+function keysDialog(rows, lang) {
+  const t = scanLabels(lang);
+  const body = rows.map(
+    ([keys, what]) => `<tr><td>${keys.split(" + ").map((key) => `<kbd>${esc(key)}</kbd>`).join(" + ")}</td><td>${esc(what)}</td></tr>`
+  ).join("");
+  return `<dialog class="g-keys" aria-label="${esc(t.keys)}"><form method="dialog"><h3>${esc(t.keys)}</h3><table>${body}</table><p class="fine">${esc(t.devtools)}</p><div class="g-keys-acts"><button type="button" data-look="plain">${esc(t.reset)}</button><button autofocus>${esc(t.close)}</button></div></form></dialog>`;
+}
+function segmentPoints(polygon, width, height) {
+  const pairs = [];
+  if (polygon.length > 0 && Array.isArray(polygon[0])) pairs.push(...polygon);
+  else
+    for (let i = 0; i + 1 < polygon.length; i += 2)
+      pairs.push([polygon[i], polygon[i + 1]]);
+  return pairs.map(
+    ([x, y]) => `${String(Math.round(x * width * 10) / 10)},${String(Math.round(y * height * 10) / 10)}`
+  ).join(" ");
+}
+var KIND_ORDER = { record: 0, line: 1, word: 2 };
+function markupSvg(segments, width, height) {
+  const shape = segments.filter((s) => Array.isArray(s.polygon) && s.polygon.length > 0).toSorted((a, b) => (KIND_ORDER[a.kind] ?? 0) - (KIND_ORDER[b.kind] ?? 0)).map(
+    (s) => `<polygon class="k-${esc(s.kind)}" data-seg="${esc(String(s.id))}" points="${segmentPoints(s.polygon, width, height)}">${s.title ? `<title>${esc(s.title)}</title>` : ""}</polygon>`
+  ).join("");
+  return `<svg class="g-mk" viewBox="0 0 ${String(width)} ${String(height)}" width="${String(width)}" height="${String(height)}">${shape}</svg>`;
+}
+function pictureHtml({ src, tiles, level, width, height, alt = "" }) {
+  const size = `width:${String(width)}px;height:${String(height)}px`;
+  if (typeof src === "string" && /^(https?:|data:image\/|\/(?!\/))/i.test(src))
+    return `<img class="g-pic" src="${esc(src)}" width="${String(width)}" height="${String(height)}" alt="${esc(alt)}" draggable="false">`;
+  if (typeof tiles === "string" && /^https:\/\//.test(tiles))
+    return `<div class="g-pic g-tiles" style="${size}" data-tiles="${esc(tiles)}"${level ? ` data-level="${String(level)}"` : ""}></div>`;
+  return `<div class="g-pic g-blank" style="${size}"></div>`;
+}
+function viewportHtml({
+  width,
+  height,
+  picture,
+  svg,
+  nav = "",
+  selected = null,
+  share = DEFAULT_WIDTH_SHARE,
+  address = true,
+  lang
+}) {
+  const t = scanLabels(lang);
+  const sel = selected === null || selected === void 0 ? "" : ` data-sel="${esc(String(selected))}"`;
+  return `<div class="vp" data-sw="${String(width)}" data-sh="${String(height)}" data-share="${String(share)}"${sel}${address ? "" : ' data-address="off"'}>
+      <div class="vp-in" style="width:${String(width)}px;height:${String(height)}px">${picture}${svg}</div>
+      <div class="vp-zoom"><button type="button" data-act="out" title="${esc(t.zoomOut)}">\u2212</button><button type="button" data-act="home" title="${esc(t.zoomHome)}">\u25CE</button><button type="button" data-act="in" title="${esc(t.zoomIn)}">+</button><button type="button" data-act="full" title="${esc(t.full)}" aria-pressed="false">\u26F6</button></div>
+      ${nav === "" ? "" : `<nav class="vp-nav" aria-label="${esc(t.neighbours)}">${nav}</nav>`}
+    </div>`;
+}
+function layerBoxes(lang) {
+  const t = scanLabels(lang);
+  return `<span class="g-layers">${["record", "line", "word"].map(
+    (k) => `<label><input type="checkbox" data-layer="${k}" checked> ${esc(t[k])}</label>`
+  ).join("")}</span>`;
+}
+function sidePanel({ head = "", body, lang, attrs = "" }) {
+  const t = scanLabels(lang);
+  return `<aside class="g-scan-side" aria-label="${esc(t.side)}"${attrs}>
+        <div class="g-side-head">${head}<button type="button" class="g-keys-open" title="${esc(t.keys)}" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="${esc(t.toggle)}">\u27E9</button></div>
+        <div class="g-side-body">${body}</div>
+      </aside>`;
+}
+var SCAN_STYLE = `<style>
+  .g-scan { --sv-line: var(--line, #d6d2c8); --sv-card: var(--card, #fff); --sv-ink: var(--ink, #1f241f); --sv-muted: var(--muted, #6b706a); --sv-soft: var(--soft, #e8e5de); --sv-accent: var(--grape, #2e7d32); --sv-danger: var(--danger, #a3352b); display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .g-scan { grid-template-columns: 1fr; } }
+  .vp { position: relative; overflow: hidden; height: clamp(360px, 76vh, 1000px); border: 1px solid var(--sv-line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
+  .vp.drag { cursor: grabbing; }
+  .vp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .vp-in img.g-pic { display: block; max-width: none; pointer-events: none; }
+  .g-tiles { position: relative; overflow: hidden; pointer-events: none; }
+  .g-tiles img { position: absolute; transform-origin: 0 0; max-width: none; visibility: hidden; }
+  .g-tiles img.ok { visibility: visible; }
+  .g-blank { background: repeating-linear-gradient(45deg, #ece9df 0 40px, #e4e0d3 40px 80px); }
+  .vp-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
+  .vp-zoom button { width: 32px; padding: 2px 0; font: inherit; border: 1px solid var(--sv-line); border-radius: 6px; background: var(--sv-card); color: var(--sv-ink); cursor: pointer; }
+  .vp-nav { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; }
+  .g-arrow { padding: 4px 14px; border: 1px solid var(--sv-line); border-radius: 6px; color: var(--sv-ink); text-decoration: none; background: var(--sv-card); white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+  .g-arrow.off { color: var(--sv-muted); opacity: 0.6; }
+  .g-mk { position: absolute; left: 0; top: 0; overflow: visible; }
+  .g-mk polygon { fill: transparent; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: pointer; }
+  .g-mk .k-record { stroke: var(--sv-accent); stroke-dasharray: 6 4; }
+  .g-mk .k-line { stroke: #2f7fb5; }
+  .g-mk .k-word { stroke: #c27c0e; }
+  .g-mk polygon.sel { stroke: var(--sv-danger); stroke-width: 3; fill: rgb(163 53 43 / 0.12); }
+  .vp.hide-record .k-record, .vp.hide-line .k-line, .vp.hide-word .k-word { display: none; }
+  .g-note { color: var(--sv-muted); font-style: italic; }
+  .g-imgfail, .g-imgpart { display: none; }
+  .img-failed .g-imgfail, .img-partial:not(.img-failed) .g-imgpart { display: block; }
+  .g-scan-side { position: relative; border: 1px solid var(--sv-line); border-radius: 10px; background: var(--sv-card); }
+  .g-side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--sv-soft); font-size: 14px; color: var(--sv-muted); }
+  .g-side-head label { display: inline-flex; gap: 4px; align-items: center; }
+  .g-side-toggle { display: none; margin-left: auto; font: inherit; border: 1px solid var(--sv-line); border-radius: 6px; background: var(--sv-card); color: var(--sv-ink); cursor: pointer; padding: 2px 10px; }
+  .g-side-body { position: relative; max-height: 76vh; overflow: auto; padding: 6px 10px 12px; }
+  .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--sv-soft); border-radius: 8px; cursor: pointer; }
+  .g-blk .g-blk { margin: 6px 0 0 6px; }
+  /* The selected block: a thick dark frame. */
+  .g-blk.sel { outline: 3px solid var(--sv-ink); outline-offset: 1px; }
+  .g-blk.k-record > .g-tx { color: var(--sv-muted); font-size: 13px; }
+  .g-tx { font: 17px/1.45 var(--serif, Georgia, serif); display: flex; gap: 6px; align-items: baseline; }
+  .g-tx .t { flex: 1; }
+  .g-tx mark { background: transparent; border-bottom: 2px solid #c27c0e; color: inherit; }
+  .g-tx mark.sel { background: rgb(194 124 14 / 0.25); }
+  .g-ev, .g-tie { margin: 4px 0 0; font-size: 14px; cursor: default; }
+  html.g-lock { overflow: hidden; }
+  .g-scan.g-full { position: fixed; inset: 0; z-index: 1000; display: block; background: #2c2824; }
+  .g-scan.g-full .vp { height: 100vh; border: 0; }
+  .g-scan.g-full .vp-tools, .g-scan.g-full .g-imgfail, .g-scan.g-full .g-imgpart { display: none; }
+  .g-scan.g-full .g-scan-side { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: min(440px, 42vw); box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); z-index: 3; }
+  .g-scan.g-full .g-side-body { max-height: 78vh; }
+  .g-scan.g-full .g-side-toggle { display: inline-block; }
+  .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
+  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
+  .g-keys-open { margin-left: auto; font: inherit; font-weight: 600; width: 26px; padding: 0; border: 1px solid var(--sv-line); border-radius: 50%; background: var(--sv-card); color: var(--sv-ink); cursor: pointer; }
+  .g-keys-open + .g-side-toggle { margin-left: 0; }
+  .g-keys { max-width: min(560px, 92vw); border: 1px solid var(--sv-line); border-radius: 10px; background: var(--sv-card); color: var(--sv-ink); padding: 12px 16px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
+  .g-keys::backdrop { background: rgb(0 0 0 / 0.3); }
+  .g-keys h3 { margin: 0 0 8px; }
+  .g-keys table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .g-keys td { padding: 4px 8px; border-top: 1px solid var(--sv-soft); vertical-align: top; }
+  .g-keys td:first-child { white-space: nowrap; }
+  .g-keys kbd { font: 600 12px var(--mono, monospace); padding: 1px 5px; border: 1px solid var(--sv-line); border-radius: 4px; background: var(--paper, transparent); }
+  .g-keys .g-keys-acts { display: flex; gap: 8px; justify-content: flex-end; margin: 10px 0 0; }
+  .g-keys button { font: inherit; font-size: 14px; padding: 3px 10px; border: 1px solid var(--sv-line); border-radius: 6px; background: var(--sv-card); color: var(--sv-ink); cursor: pointer; }
+</style>`;
+var LOOK_FUNCTIONS = [
+  hotkeyAction,
+  adjustLook,
+  lookFilter,
+  readLook,
+  turnBox,
+  turnTransform,
+  homeView
+];
+function scanScript({ lang, extension = "" } = {}) {
+  const ui = { blocks: scanLabels(lang).blocks };
+  const source = `${LOOK_FUNCTIONS.map((f) => f.toString()).join("\n")}
+const SCAN_UI = ${jsonForScript(ui)};
+${extension}
+${CORE}`;
+  return `<script>
+(function () {
+${source.replace(/<\/script/gi, "<\\/script")}
+})();
+</script>`;
+}
+
+// src/gortach/scan-hotkeys.ts
+var GORTACH_KEYS = [
+  ["\u2190", "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0441\u043A\u0430\u043D"],
+  ["\u2192", "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0441\u043A\u0430\u043D"],
+  ["Ctrl + \u2190", "\u043F\u043E\u043F\u0435\u0440\u0435\u0434\u043D\u0456\u0439 \u0431\u043B\u043E\u043A \u0456\u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u0441\u0443\u043C\u043D\u0456\u0432\u043E\u043C, \u0445\u043E\u0447 \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456"],
+  ["Ctrl + \u2192", "\u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0438\u0439 \u0431\u043B\u043E\u043A \u0456\u0437 \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438\u043C \u0441\u0443\u043C\u043D\u0456\u0432\u043E\u043C, \u0445\u043E\u0447 \u043D\u0430 \u0456\u043D\u0448\u043E\u043C\u0443 \u0441\u043A\u0430\u043D\u0456"],
+  ["Space", "\u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E \u043B\u044E\u0434\u0438\u043D\u043E\u044E: \u0443\u0441\u0456 \u043B\u044E\u0434\u0438 \u0431\u043B\u043E\u043A\u0443 (\u0430\u0431\u043E \u0437\u043D\u044F\u0442\u0438 \u0437 \u0443\u0441\u0456\u0445)"],
+  ["Enter", "\u043F\u0440\u0430\u0432\u0438\u0442\u0438 \u0456\u043C'\u044F \u043B\u044E\u0434\u0438\u043D\u0438 \u0431\u043B\u043E\u043A\u0443; \u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456 \u2014 \u0437\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0439 \u043F\u043E\u0437\u043D\u0430\u0447\u0438\u0442\u0438 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0435\u043D\u043E\u044E"],
+  ["Tab", "\u0443 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0456 \u2014 \u043D\u0430\u0441\u0442\u0443\u043F\u043D\u0435 \u043F\u043E\u043B\u0435 (\u0442\u0435\u043A\u0441\u0442 \u0432\u0438\u0434\u0456\u043B\u044F\u0454\u0442\u044C\u0441\u044F)"],
+  ["Esc", "\u0437\u0430\u043A\u0440\u0438\u0442\u0438 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u0447\u0438 \u0446\u044E \u043F\u0456\u0434\u043A\u0430\u0437\u043A\u0443"]
+];
+var HOTKEYS = [
+  ...coreKeys("uk"),
+  ...GORTACH_KEYS
+].map(([keys, what]) => ({ keys, what }));
+
+// src/gortach/scan-page.ts
 var STYLE3 = `<style>
   :root { --amber: #b7791f; --amber-tint: #fbf1dc; --sky: #1b6fae; --sky-tint: #e3f0fa; --danger-tint: #f8e6e3; }
   html[data-theme="night"] { --amber: #e0a94a; --amber-tint: #3a2f1a; --sky: #62b6ea; --sky-tint: #18303f; --danger-tint: #3a2220; }
@@ -2462,46 +2759,13 @@ var STYLE3 = `<style>
   .g-layouts a[aria-current="page"] { border-color: var(--grape); font-weight: 600; }
   .g-scanhead { display: flex; align-items: center; gap: 16px; margin: 20px 0 4px; }
   .g-scanhead h2 { margin: 0; }
-  .vp-nav { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 2; }
-  .g-arrow { padding: 4px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); text-decoration: none; background: var(--card); white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
-  .g-arrow.off { color: var(--muted); opacity: 0.6; }
   .g-todo { display: inline-flex; gap: 4px; align-items: center; order: 3; flex-basis: 100%; }
   .g-todo button { font: inherit; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
-  .g-scan { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
-  @media (max-width: 860px) { .g-scan { grid-template-columns: 1fr; } }
-  .vp { position: relative; overflow: hidden; height: clamp(360px, 76vh, 1000px); border: 1px solid var(--line); background: #2c2824; cursor: grab; touch-action: none; user-select: none; }
-  .vp.drag { cursor: grabbing; }
-  .vp-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  .vp-in img { display: block; max-width: none; pointer-events: none; }
-  .vp-zoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; z-index: 2; }
-  .vp-zoom button { width: 32px; padding: 2px 0; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
   .vp-tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 6px 0; }
   .vp-tools a { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; background: var(--card); }
-  .g-mk { position: absolute; left: 0; top: 0; overflow: visible; }
-  .g-mk polygon { fill: transparent; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: all; cursor: pointer; }
-  .g-mk .k-record { stroke: var(--grape); stroke-dasharray: 6 4; }
-  .g-mk .k-line { stroke: #2f7fb5; }
-  .g-mk .k-word { stroke: #c27c0e; }
-  .g-mk polygon.sel { stroke: var(--danger); stroke-width: 3; fill: rgb(163 53 43 / 0.12); }
-  .vp.hide-record .k-record, .vp.hide-line .k-line, .vp.hide-word .k-word { display: none; }
-  .g-scan-side { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
-  .g-side-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 12px; border-bottom: 1px solid var(--soft); font-size: 14px; color: var(--muted); }
-  .g-side-head label { display: inline-flex; gap: 4px; align-items: center; }
-  .g-side-toggle { display: none; margin-left: auto; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; padding: 2px 10px; }
-  .g-side-body { position: relative; max-height: 76vh; overflow: auto; padding: 6px 10px 12px; }
   .g-run { margin: 12px 0 4px; color: var(--grape); font-size: 13px; font-weight: 600; }
-  .g-blk { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 8px; cursor: pointer; }
-  .g-blk .g-blk { margin: 6px 0 0 6px; }
   .g-blk.b-ok { border-color: var(--leaf); background: var(--leaf-tint); }
-  /* The selected block: a thick dark frame, never green, which means \xABall checked\xBB. */
-  .g-blk.sel { outline: 3px solid var(--ink); outline-offset: 1px; }
-  .g-blk.k-record > .g-tx { color: var(--muted); font-size: 13px; }
-  .g-tx { font: 17px/1.45 var(--serif); display: flex; gap: 6px; align-items: baseline; }
-  .g-tx .t { flex: 1; }
-  .g-tx mark { background: transparent; border-bottom: 2px solid #c27c0e; color: inherit; }
-  .g-tx mark.sel { background: rgb(194 124 14 / 0.25); }
   .g-rest > .g-tx { font: 13px var(--sans); color: var(--muted); }
-  .g-note { color: var(--muted); font-style: italic; }
   .g-p { margin: 6px 0 0; padding: 4px 8px; border-left: 4px solid var(--line); border-radius: 4px; cursor: default; }
   .g-p.v-1 { border-left-color: var(--leaf); background: var(--leaf-tint); }
   .g-p.has-doubt { border-left-color: var(--amber); background: var(--amber-tint); }
@@ -2531,155 +2795,12 @@ var STYLE3 = `<style>
   .g-it.tone-error { background: var(--danger-tint); box-shadow: inset 4px 0 var(--danger); }
   .g-it .read { font: 500 16px var(--serif); }
   .g-it .meta { color: var(--muted); }
-  .g-ev, .g-tie { margin: 4px 0 0; font-size: 14px; cursor: default; }
   .g-ev::before { content: "\u043F\u043E\u0434\u0456\u044F: "; color: var(--muted); }
   .g-err { color: var(--danger); font-size: 14px; margin: 4px 0 0; }
-  .g-imgfail { display: none; }
-  .img-failed .g-imgfail { display: block; }
-  html.g-lock { overflow: hidden; }
-  .g-scan.g-full { position: fixed; inset: 0; z-index: 1000; display: block; background: #2c2824; }
-  .g-scan.g-full .vp { height: 100vh; border: 0; }
-  .g-scan.g-full .vp-tools, .g-scan.g-full .g-imgfail { display: none; }
-  .g-scan.g-full .g-scan-side { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: min(440px, 42vw); box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); z-index: 3; }
-  .g-scan.g-full .g-side-body { max-height: 78vh; }
-  .g-scan.g-full .g-side-toggle { display: inline-block; }
-  .g-scan.g-full .g-scan-side.g-collapsed { width: auto; }
-  .g-scan.g-full .g-scan-side.g-collapsed .g-side-body, .g-scan.g-full .g-scan-side.g-collapsed .g-layers, .g-scan.g-full .g-scan-side.g-collapsed .g-todo { display: none; }
-  .g-keys-open { margin-left: auto; font: inherit; font-weight: 600; width: 26px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--ink); cursor: pointer; }
-  .g-keys-open + .g-side-toggle { margin-left: 0; }
-  .g-keys { max-width: min(560px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 12px 16px; box-shadow: 0 10px 40px rgb(0 0 0 / 0.35); }
-  .g-keys::backdrop { background: rgb(0 0 0 / 0.3); }
-  .g-keys h3 { margin: 0 0 8px; }
-  .g-keys table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  .g-keys td { padding: 4px 8px; border-top: 1px solid var(--soft); vertical-align: top; }
-  .g-keys td:first-child { white-space: nowrap; }
-  .g-keys kbd { font: 600 12px var(--mono, monospace); padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper, transparent); }
-  .g-keys .g-keys-acts { display: flex; gap: 8px; justify-content: flex-end; margin: 10px 0 0; }
-  .g-keys button { font: inherit; font-size: 14px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
 </style>`;
-var SCRIPT = `<script>
-document.addEventListener("DOMContentLoaded", () => {
-  const scan = document.querySelector(".g-scan");
-  if (!scan || !scan.querySelector(".vp")) return;
-  const homeView = ${homeView.toString()};
-  const hotkeyAction = ${hotkeyAction.toString()};
-  const adjustLook = ${adjustLook.toString()};
-  const lookFilter = ${lookFilter.toString()};
-  const readLook = ${readLook.toString()};
-  const turnBox = ${turnBox.toString()};
-  const turnTransform = ${turnTransform.toString()};
-  // How the image is shown (filters, turn): kept for the session of the tab, so it stays on the
-  // next scan, whether it comes as a new page or in place in fullscreen.
-  const LOOK_KEY = "gortach-look";
-  const stored = () => { try { return sessionStorage.getItem(LOOK_KEY); } catch (error) { return null; } };
-  let look = readLook(stored());
-  const keepLook = () => { try { sessionStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch (error) { /* no storage: the look lives on this page only */ } };
-  // What the scan shown does when the fullscreen goes on or off, and on a hot key; set by init.
-  let onFull = () => {}, observer = null, onKey = () => false;
-  const setFull = (on) => {
-    scan.classList.toggle("g-full", on);
-    document.documentElement.classList.toggle("g-lock", on);
-    const button = scan.querySelector('[data-act="full"]');
-    if (button) button.setAttribute("aria-pressed", String(on));
-    if (on && scan.requestFullscreen && !document.fullscreenElement) scan.requestFullscreen().catch(() => {});
-    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    requestAnimationFrame(() => onFull());
-  };
-  document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && scan.classList.contains("g-full")) setFull(false);
-  });
-  // A field to type in: keys there are its own (a check box is not one).
-  const FIELD = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]';
-  document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented || e.isComposing) return;
-    const target = e.target instanceof Element ? e.target : null;
-    if (target && target.closest(FIELD)) {
-      // Esc in the editor of a name closes it; Enter there saves the form (the browser does it).
-      const editor = target.closest(".g-edit");
-      if (e.key === "Escape" && editor) { e.preventDefault(); editor.open = false; target.blur(); }
-      return;
-    }
-    if (document.querySelector("dialog[open]")) return;
-    if (e.key === "Escape" && scan.classList.contains("g-full") && !document.fullscreenElement) { setFull(false); return; }
-    const act = hotkeyAction(e);
-    if (!act) return;
-    // Enter on a link, button or summary the keyboard reached keeps its own meaning.
-    if (act === "edit" && target && target.closest("a, button, summary")) return;
-    if (onKey(act)) e.preventDefault();
-  });
-  // A button clicked with the mouse gives the focus back, so Space and Enter stay hot keys.
-  scan.addEventListener("click", (e) => {
-    const button = e.detail > 0 && e.target instanceof Element ? e.target.closest("button, summary, input[type=checkbox]") : null;
-    if (button) button.blur();
-  });
-  // Another scan. A new page would leave the fullscreen (a browser lets a page go into it only on a
-  // click), so in fullscreen the page loads the scan and puts it in place: the element in
-  // fullscreen stays, only what is in it and around it changes.
-  const go = async (href) => {
-    if (!scan.classList.contains("g-full")) { location.href = href; return; }
-    let doc = null;
-    try {
-      const answer = await fetch(href);
-      if (answer.ok) doc = new DOMParser().parseFromString(await answer.text(), "text/html");
-    } catch (error) { doc = null; }
-    const fresh = doc && doc.querySelector(".g-scan");
-    if (!fresh) { location.href = href; return; }
-    const collapsed = scan.querySelector(".g-scan-side.g-collapsed") !== null;
-    for (const node of [...scan.parentNode.childNodes]) if (node !== scan) node.remove();
-    let before = true;
-    for (const node of [...fresh.parentNode.childNodes]) {
-      if (node === fresh) { before = false; continue; }
-      const copy = document.importNode(node, true);
-      if (before) scan.before(copy); else scan.parentNode.append(copy);
-    }
-    scan.classList.remove("img-failed");
-    scan.replaceChildren(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
-    document.title = doc.title;
-    history.pushState(null, "", href);
-    init();
-    const side = scan.querySelector(".g-scan-side");
-    const toggle = scan.querySelector(".g-side-toggle");
-    if (collapsed && side && toggle) toggle.click();
-    const button = scan.querySelector('[data-act="full"]');
-    if (button) button.setAttribute("aria-pressed", "true");
-  };
-  scan.addEventListener("click", (e) => {
-    const a = e.target.closest("a.g-arrow, a[data-jump]");
-    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || !scan.classList.contains("g-full")) return;
-    e.preventDefault();
-    go(a.href);
-  });
-  // A page put in place by go has its own address: going back loads the page of that address.
-  window.addEventListener("popstate", () => location.reload());
-  const init = () => {
-  const vp = scan.querySelector(".vp");
-  if (!vp) return;
-  const side = scan.querySelector(".g-scan-side");
-  const body = side.querySelector(".g-side-body");
-  const inner = vp.querySelector(".vp-in");
-  const sw = +vp.dataset.sw, share = +vp.dataset.share;
-  let scale = 1, tx = 0, ty = 0, touched = false, focus = null, current = null;
-  const sh = +vp.dataset.sh;
-  const img = inner.querySelector("img");
-  const apply = () => { inner.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ") " + turnTransform(look.turns, sw, sh); };
-  const place = (keep) => {
-    const wide = look.turns % 2 === 1 ? sh : sw;
-    const v = homeView(vp.clientWidth, vp.clientHeight, wide, share, focus && turnBox(focus, look.turns, sw, sh), keep);
-    scale = v.scale; tx = v.tx; ty = v.ty; apply();
-  };
-  const paintLook = () => { if (img) img.style.filter = lookFilter(look); };
-  paintLook();
-  const zoom = (k, cx, cy) => {
-    touched = true;
-    const next = Math.min(8, Math.max(0.02, scale * k));
-    tx = cx - (cx - tx) * next / scale;
-    ty = cy - (cy - ty) * next / scale;
-    scale = next;
-    apply();
-  };
-  const center = (blk) => {
-    body.scrollTop = blk.offsetTop - body.clientHeight / 2 + Math.min(blk.offsetHeight, body.clientHeight) / 2;
-  };
+var EXTENSION = `
+window.scanViewerExtension = (api) => {
+  const { vp, side, body, select, selected, goBlock, go } = api;
   // A block is green when nobody in it (and in its lines) is left unchecked.
   const paint = () => {
     for (const b of body.querySelectorAll("[data-blk]")) b.classList.toggle("b-ok", !b.querySelector(".g-p.v-0"));
@@ -2688,87 +2809,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const el = body.querySelector('[data-seg="' + id + '"]');
     return el ? [el, el.closest("[data-blk]")] : [null, null];
   };
-  // how.panel: bring the block to the middle of the panel; how.scan: "home" (default scale) or
-  // "keep" (the scale as it is) puts the segment in the middle of the viewport, null leaves it.
-  const select = (id, how) => {
-    for (const el of scan.querySelectorAll(".sel")) el.classList.remove("sel");
-    current = id;
-    if (!id) return;
-    const poly = vp.querySelector('polygon[data-seg="' + id + '"]');
-    const [el, blk] = blockOf(id);
-    if (poly) poly.classList.add("sel");
-    if (el) el.classList.add("sel");
-    if (blk) blk.classList.add("sel");
-    if (how.panel && blk) center(blk);
-    if (poly) {
-      const b = poly.getBBox();
-      focus = [b.x, b.y, b.width, b.height];
-      if (how.scan === "home") { touched = false; place(null); }
-      else if (how.scan === "keep") { touched = true; place(scale); }
-    }
-    const url = new URL(location.href);
-    url.searchParams.set("seg", id);
-    url.hash = "";
-    history.replaceState(null, "", url);
-  };
-  let last = null, down = null;
-  vp.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button, a")) return;
-    const poly = e.target.closest("polygon");
-    down = [poly ? poly.dataset.seg : null, e.clientX, e.clientY];
-    last = [e.clientX, e.clientY];
-    vp.setPointerCapture(e.pointerId);
-    vp.classList.add("drag");
-  });
-  vp.addEventListener("pointermove", (e) => {
-    if (!last) return;
-    touched = true;
-    tx += e.clientX - last[0];
-    ty += e.clientY - last[1];
-    last = [e.clientX, e.clientY];
-    apply();
-  });
-  const stop = (e) => {
-    // A click on a segment, not a drag of the scan: the pointer moved less than a few pixels.
-    if (down && down[0] && e && Math.abs(e.clientX - down[1]) + Math.abs(e.clientY - down[2]) < 5)
-      select(down[0], { panel: true, scan: null });
-    last = null; down = null;
-    vp.classList.remove("drag");
-  };
-  vp.addEventListener("pointerup", stop);
-  vp.addEventListener("pointercancel", () => stop(null));
-  vp.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const r = vp.getBoundingClientRect();
-    // Lines and pages are turned into pixels so that a mouse wheel and a touchpad zoom alike.
-    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? vp.clientHeight : 1);
-    zoom(Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.002), e.clientX - r.left, e.clientY - r.top);
-  }, { passive: false });
-  onFull = () => { if (focus) place(touched ? scale : null); else if (!touched) place(null); };
-  for (const button of vp.querySelectorAll("button[data-act]")) {
-    button.addEventListener("click", () => {
-      const W = vp.clientWidth, H = vp.clientHeight, act = button.dataset.act;
-      if (act === "in") zoom(1.5, W / 2, H / 2);
-      else if (act === "out") zoom(1 / 1.5, W / 2, H / 2);
-      else if (act === "full") setFull(!scan.classList.contains("g-full"));
-      else { touched = false; place(null); }
-    });
-  }
-  const toggle = side.querySelector(".g-side-toggle");
-  if (toggle) toggle.addEventListener("click", () => {
-    const collapsed = side.classList.toggle("g-collapsed");
-    toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.textContent = collapsed ? "\u27E8 \u0431\u043B\u043E\u043A\u0438" : "\u27E9";
-  });
-  for (const box of side.querySelectorAll("[data-layer]"))
-    box.addEventListener("change", () => vp.classList.toggle("hide-" + box.dataset.layer, !box.checked));
-  // A click on a block (not on a link or a field) selects its segment and brings it to the middle
-  // of the viewport at the scale as it is.
-  body.addEventListener("click", (e) => {
-    if (e.target.closest("a, button, input, textarea, select, summary, label, form, .g-p, .g-ev, .g-tie")) return;
-    const el = e.target.closest("[data-seg]");
-    if (el) select(el.dataset.seg, { panel: false, scan: "keep" });
-  });
   body.addEventListener("change", (e) => {
     if (e.target.matches("input[data-auto]")) e.target.form.requestSubmit();
   });
@@ -2793,6 +2833,7 @@ document.addEventListener("DOMContentLoaded", () => {
         blk.replaceWith(fresh);
       }
       paint();
+      const current = api.current();
       if (current) {
         const [el, again] = blockOf(current);
         if (el) el.classList.add("sel");
@@ -2815,22 +2856,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   // The blocks with a person nobody has checked yet, in reading order.
   const todos = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.v-0"));
-  const goBlock = (b, scanHow) => {
-    if (b.dataset.seg) { select(b.dataset.seg, { panel: true, scan: scanHow }); return; }
-    select(null, {});
-    b.classList.add("sel");
-    center(b);
-    const url = new URL(location.href);
-    url.searchParams.delete("seg");
-    url.hash = "";
-    history.replaceState(null, "", url);
-  };
   const todoNav = side.querySelector(".g-todo");
   if (todoNav) for (const button of todoNav.querySelectorAll("button[data-todo]")) {
     button.addEventListener("click", () => {
       const forward = button.dataset.todo === "next";
       const list = todos();
-      const cur = body.querySelector("[data-blk].sel");
+      const cur = selected();
       const after = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       const before = (b) => (cur.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
       const target = !cur
@@ -2842,18 +2873,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (href) go(href + (forward ? "#todo-first" : "#todo-last"));
     });
   }
-  // The selected block, the blocks in reading order, the persons of a block (not of its lines).
-  const selected = () => body.querySelector("[data-blk].sel");
   const personsOf = (blk) => [...blk.querySelectorAll(":scope > .g-p")];
-  // Past the first or the last block, the neighbour scan at its last or first block.
-  const stepBlock = (by) => {
-    const list = [...body.querySelectorAll("[data-blk]")];
-    const cur = selected();
-    const target = cur ? list[list.indexOf(cur) + by] : by > 0 ? list[0] : list[list.length - 1];
-    if (target) { goBlock(target, "keep"); return; }
-    const a = vp.querySelector(by > 0 ? "a.g-arrow[rel=next]" : "a.g-arrow[rel=prev]");
-    if (a) go(a.href + (by > 0 ? "#blk-first" : "#blk-last"));
-  };
   // The blocks with an open doubt (of a person, or about a place), in reading order.
   const doubtful = () => [...body.querySelectorAll("[data-blk]")].filter((b) => b.querySelector(":scope > .g-p.has-doubt, :scope > .g-it.open"));
   // Ctrl+\u2190 / Ctrl+\u2192: the previous or next block with an open doubt; past the ends of the scan, the
@@ -2897,97 +2917,27 @@ document.addEventListener("DOMContentLoaded", () => {
     const field = editor.querySelector("input:not([type=hidden])");
     if (field) field.focus();
   };
-  // The scan turns about the middle of the viewport: the point there stays there.
-  const turn = () => {
-    const W = vp.clientWidth, H = vp.clientHeight, odd = look.turns % 2 === 1;
-    const at = turnBox([(W / 2 - tx) / scale, (H / 2 - ty) / scale, 0, 0], (4 - look.turns) % 4, odd ? sh : sw, odd ? sw : sh);
-    look = adjustLook(look, "turn");
-    keepLook();
-    const to = turnBox([at[0], at[1], 0, 0], look.turns, sw, sh);
-    touched = true;
-    tx = W / 2 - to[0] * scale; ty = H / 2 - to[1] * scale;
-    apply();
-  };
-  const download = () => {
-    if (!img) return;
-    const a = document.createElement("a");
-    a.href = img.currentSrc || img.src;
-    a.download = "";
-    a.target = "_blank";
-    a.rel = "noopener";
-    document.body.append(a);
-    a.click();
-    a.remove();
-  };
-  const keysDialog = scan.querySelector("dialog.g-keys");
-  const help = () => { if (keysDialog && !keysDialog.open) keysDialog.showModal(); };
-  const helpButton = side.querySelector(".g-keys-open");
-  if (helpButton) helpButton.addEventListener("click", help);
-  const plain = keysDialog && keysDialog.querySelector("[data-look=plain]");
-  if (plain) plain.addEventListener("click", () => {
-    look = readLook(null);
-    keepLook();
-    paintLook();
-    touched = false;
-    place(focus ? scale : null);
-  });
-  onKey = (act) => {
-    const W = vp.clientWidth, H = vp.clientHeight, step = Math.min(W, H) / 5;
-    switch (act) {
-      case "zoom-in": zoom(1.5, W / 2, H / 2); return true;
-      case "zoom-out": zoom(1 / 1.5, W / 2, H / 2); return true;
-      case "pan-up": touched = true; ty += step; apply(); return true;
-      case "pan-down": touched = true; ty -= step; apply(); return true;
-      case "pan-left": touched = true; tx += step; apply(); return true;
-      case "pan-right": touched = true; tx -= step; apply(); return true;
-      case "turn": turn(); return true;
-      case "download": download(); return true;
-      case "prev-scan":
-      case "next-scan": {
-        const a = vp.querySelector(act === "prev-scan" ? "a.g-arrow[rel=prev]" : "a.g-arrow[rel=next]");
-        if (a) a.click();
-        return true;
+  return {
+    onKey: (act) => {
+      switch (act) {
+        case "prev-doubt": stepDoubt(-1); return true;
+        case "next-doubt": stepDoubt(1); return true;
+        case "check": if (!selected()) return false; checkBlock(); return true;
+        case "edit": if (!selected()) return false; editBlock(); return true;
+        default: return false;
       }
-      case "prev-block": stepBlock(-1); return true;
-      case "next-block": stepBlock(1); return true;
-      case "prev-doubt": stepDoubt(-1); return true;
-      case "next-doubt": stepDoubt(1); return true;
-      case "check": if (!selected()) return false; checkBlock(); return true;
-      case "edit": if (!selected()) return false; editBlock(); return true;
-      case "help": help(); return true;
-      default:
-        look = adjustLook(look, act);
-        keepLook();
-        paintLook();
-        return true;
-    }
+    },
+    arrivals: {
+      "#todo-first": () => todos()[0],
+      "#todo-last": () => todos().pop(),
+      "#doubt-first": () => doubtful()[0],
+      "#doubt-last": () => doubtful().pop(),
+    },
   };
-  if (observer) observer.disconnect();
-  observer = new ResizeObserver(() => { if (!touched) place(null); });
-  observer.observe(vp);
-  const blocks = () => [...body.querySelectorAll("[data-blk]")];
-  const arrivals = { "#todo-first": () => todos()[0], "#todo-last": () => todos().pop(), "#blk-first": () => blocks()[0], "#blk-last": () => blocks().pop(), "#doubt-first": () => doubtful()[0], "#doubt-last": () => doubtful().pop() };
-  const arrived = arrivals[location.hash] ? arrivals[location.hash]() : undefined;
-  if (arrived) goBlock(arrived, "home");
-  else if (vp.dataset.sel) select(vp.dataset.sel, { panel: true, scan: "home" });
-  else place(null);
-  };
-  init();
-});
-</script>`;
-function keysDialog() {
-  const rows = HOTKEYS.map(
-    (k) => `<tr><td>${k.keys.split(" + ").map((key) => `<kbd>${esc(key)}</kbd>`).join(" + ")}</td><td>${esc(k.what)}</td></tr>`
-  ).join("");
-  return `<dialog class="g-keys" aria-label="\u0413\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456"><form method="dialog"><h3>\u0413\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456</h3><table>${rows}</table><p class="fine">Ctrl+Shift+J \u0456 Ctrl+Shift+K \u0434\u0435\u044F\u043A\u0456 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0438 \u0437\u0430\u0431\u0438\u0440\u0430\u044E\u0442\u044C \u0441\u043E\u0431\u0456 (\u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438 \u0440\u043E\u0437\u0440\u043E\u0431\u043D\u0438\u043A\u0430).</p><div class="g-keys-acts"><button type="button" data-look="plain">\u0441\u043A\u0438\u043D\u0443\u0442\u0438 \u0432\u0438\u0433\u043B\u044F\u0434</button><button autofocus>\u0437\u0430\u043A\u0440\u0438\u0442\u0438</button></div></form></dialog>`;
-}
-var KIND_ORDER = { record: 0, line: 1, word: 2 };
+};
+`;
+var SCRIPT = scanScript({ lang: "uk", extension: EXTENSION });
 var num2 = (n) => String(n);
-function points(segment, width, height) {
-  return (segment.polygon ?? []).map(
-    ([x, y]) => `${String(Math.round(x * width * 10) / 10)},${String(Math.round(y * height * 10) / 10)}`
-  ).join(" ");
-}
 function layoutPicker(ctx, view) {
   if (view.layouts.length === 0) return `<p class="g-note">\u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0438 \u0432 \u0446\u044C\u043E\u0433\u043E \u0441\u043A\u0430\u043D\u0430 \u043D\u0435\u043C\u0430\u0454.</p>`;
   const defaults = defaultLayouts(view.layouts);
@@ -3176,35 +3126,50 @@ function scanPage(data) {
   const ctx = contextOf(data);
   const { width, height } = view.scan;
   const src = imageSrc(caseName, data.image);
-  const shape = view.segments.filter((s) => s.polygon !== null).toSorted((a, b) => (KIND_ORDER[a.kind] ?? 0) - (KIND_ORDER[b.kind] ?? 0)).map(
-    (s) => `<polygon class="k-${s.kind}" data-seg="${num2(s.id)}" points="${points(s, width, height)}"><title>${esc(`${word(SEGMENT_LABELS, s.kind)} ${num2(s.ord)}${s.text === null ? "" : `: ${s.text}`}`)}</title></polygon>`
-  ).join("");
-  const img = src === null ? "" : `<img src="${esc(src)}" width="${num2(width)}" height="${num2(height)}" alt="\u0441\u043A\u0430\u043D ${esc(view.scan.name)}" draggable="false" onerror="this.closest('.g-scan').classList.add('img-failed')">`;
+  const svg = markupSvg(
+    view.segments.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      polygon: s.polygon,
+      title: `${word(SEGMENT_LABELS, s.kind)} ${num2(s.ord)}${s.text === null ? "" : `: ${s.text}`}`
+    })),
+    width,
+    height
+  );
+  const picture = src === null ? "" : pictureHtml({ src, width, height, alt: `\u0441\u043A\u0430\u043D ${view.scan.name}` });
   const noImage = src === null ? `<p class="g-note">\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u0441\u043A\u0430\u043D\u0430 \u043D\u0435\u043C\u0430\u0454: \u0444\u0430\u0439\u043B\u0430 ${esc(view.scan.name)}.jpg \u043D\u0435\u043C\u0430\u0454 \u0432 \u0441\u0445\u043E\u0432\u0438\u0449\u0456 \u0441\u0438\u0440\u0438\u0445 \u0441\u043A\u0430\u043D\u0456\u0432, \u0430 \u0430\u0434\u0440\u0435\u0441\u0430 \u0441\u043A\u0430\u043D\u0430 \u043D\u0435 http(s). \u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0443 \u0439 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0446\u0456\u044E \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u0431\u0435\u0437 \u043D\u044C\u043E\u0433\u043E.</p>` : "";
   const failed = `<p class="g-note g-imgfail">\u0417\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F \u043D\u0435 \u0437\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0438\u043B\u043E\u0441\u044C${data.image?.kind === "url" ? " \u0437\u0430 \u0430\u0434\u0440\u0435\u0441\u043E\u044E \u0441\u043A\u0430\u043D\u0430 (\u043C\u043E\u0436\u043B\u0438\u0432\u043E, \u0446\u0435 \u0441\u0442\u043E\u0440\u0456\u043D\u043A\u0430 \u043F\u0435\u0440\u0435\u0433\u043B\u044F\u0434\u0430\u0447\u0430, \u0430 \u043D\u0435 \u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u043D\u044F)" : ""}. \u0420\u043E\u0437\u043C\u0456\u0442\u043A\u0443 \u0439 \u0442\u0440\u0430\u043D\u0441\u043A\u0440\u0438\u043F\u0446\u0456\u044E \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u0431\u0435\u0437 \u043D\u044C\u043E\u0433\u043E.</p>`;
-  const sel = view.selected === null ? "" : ` data-sel="${num2(view.selected)}"`;
-  const viewport = `<div class="vp" data-sw="${num2(width)}" data-sh="${num2(height)}" data-share="${String(DEFAULT_WIDTH_SHARE)}"${sel}>
-      <div class="vp-in" style="width:${num2(width)}px;height:${num2(height)}px">${img}<svg class="g-mk" viewBox="0 0 ${num2(width)} ${num2(height)}" width="${num2(width)}" height="${num2(height)}">${shape}</svg></div>
-      <div class="vp-zoom"><button type="button" data-act="out" title="\u043C\u0435\u043D\u0448\u0435">\u2212</button><button type="button" data-act="home" title="\u0442\u0438\u043F\u043E\u0432\u0438\u0439 \u043C\u0430\u0441\u0448\u0442\u0430\u0431">\u25CE</button><button type="button" data-act="in" title="\u0431\u0456\u043B\u044C\u0448\u0435">+</button><button type="button" data-act="full" title="\u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D \u0456 \u043D\u0430\u0437\u0430\u0434" aria-pressed="false">\u26F6</button></div>
-      <nav class="vp-nav" aria-label="\u0421\u0443\u0441\u0456\u0434\u043D\u0456 \u0441\u043A\u0430\u043D\u0438">${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}</nav>
-    </div>
+  const viewport = `${viewportHtml({
+    width,
+    height,
+    picture,
+    svg,
+    nav: `${neighbourLink(ctx, view, panel.prev, "prev")}${neighbourLink(ctx, view, panel.next, "next")}`,
+    selected: view.selected,
+    share: DEFAULT_WIDTH_SHARE,
+    lang: "uk"
+  })}
     <div class="vp-tools">${src === null ? "" : `<a href="${esc(src)}" target="_blank" rel="noopener">\u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u043A\u0430\u043D \u043F\u043E\u0432\u043D\u0456\u0441\u0442\u044E</a>`}<span class="fine">\u0442\u044F\u0433\u043D\u0456\u0442\u044C, \u0449\u043E\u0431 \u043F\u043E\u0441\u0443\u043D\u0443\u0442\u0438; \u043A\u043E\u043B\u0435\u0441\u043E \u2014 \u043C\u0430\u0441\u0448\u0442\u0430\u0431; \u043A\u043B\u0456\u043A \u043F\u043E \u0441\u0435\u0433\u043C\u0435\u043D\u0442\u0443 \u2014 \u0439\u043E\u0433\u043E \u0431\u043B\u043E\u043A; \u043A\u043B\u0456\u043A \u043F\u043E \u0431\u043B\u043E\u043A\u0443 \u2014 \u0439\u043E\u0433\u043E \u043C\u0456\u0441\u0446\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456; \u26F6 \u2014 \u043D\u0430 \u0432\u0435\u0441\u044C \u0435\u043A\u0440\u0430\u043D; ? \u2014 \u0433\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456</span></div>`;
-  const layers = ["record", "line", "word"].map(
-    (k) => `<label><input type="checkbox" data-layer="${k}" checked> ${word(SEGMENT_LABELS, k)}</label>`
-  ).join("");
   const original = /^https?:\/\//iu.test(view.scan.url) ? ` \xB7 <a href="${esc(view.scan.url)}" target="_blank" rel="noopener">\u043E\u0440\u0438\u0433\u0456\u043D\u0430\u043B \u2197</a>` : "";
+  const side = sidePanel({
+    head: `${view.shown.length === 0 ? "" : layerBoxes("uk")}${todoNav(ctx, panel)}`,
+    body: blocksHtml(ctx, view, panel),
+    attrs: doubtScanData(ctx, panel),
+    lang: "uk"
+  });
+  const keys = keysDialog(
+    HOTKEYS.map((k) => [k.keys, k.what]),
+    "uk"
+  );
   const body = `<div class="g-scanhead"><h2>\u0421\u043A\u0430\u043D ${esc(view.scan.name)}</h2></div>
     <p class="fine">${num2(width)} \xD7 ${num2(height)}${original}</p>
     ${layoutPicker(ctx, view)}${noImage}
     <div class="g-scan">
       <div class="g-vpwrap">${failed}${viewport}</div>
-      <aside class="g-scan-side" aria-label="\u041F\u0440\u043E\u0447\u0438\u0442\u0430\u043D\u0435 \u043D\u0430 \u0441\u043A\u0430\u043D\u0456"${doubtScanData(ctx, panel)}>
-        <div class="g-side-head">${view.shown.length === 0 ? "" : `<span class="g-layers">${layers}</span>`}${todoNav(ctx, panel)}<button type="button" class="g-keys-open" title="\u0433\u0430\u0440\u044F\u0447\u0456 \u043A\u043B\u0430\u0432\u0456\u0448\u0456" aria-haspopup="dialog">?</button><button type="button" class="g-side-toggle" aria-expanded="true" title="\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u0447\u0438 \u0440\u043E\u0437\u0433\u043E\u0440\u043D\u0443\u0442\u0438 \u043F\u0430\u043D\u0435\u043B\u044C">\u27E9</button></div>
-        <div class="g-side-body">${blocksHtml(ctx, view, panel)}</div>
-      </aside>
-      ${keysDialog()}
+      ${side}
+      ${keys}
     </div>`;
-  return frame(caseName, `\u0441\u043A\u0430\u043D ${view.scan.name}`, "scans", body, STYLE3 + SCRIPT);
+  return frame(caseName, `\u0441\u043A\u0430\u043D ${view.scan.name}`, "scans", body, SCAN_STYLE + STYLE3 + SCRIPT);
 }
 
 // src/gortach/server.ts
@@ -3632,7 +3597,7 @@ ${GORTACH_HELP}`);
 } else {
   const workspace = args.root === void 0 ? localWorkspace(args.workspace) : void 0;
   const catalog = workspace === void 0 ? folderCatalog(args.root ?? ".") : workspaceCatalog(workspace);
-  const indexes = diskIndexStore((key) => dirname(catalog.bankPath(key)));
+  const indexes = diskIndexStore((key) => dirname2(catalog.bankPath(key)));
   const gortach = await startGortach({ catalog, indexes, port: args.port, host: "127.0.0.1" });
   console.log(
     startupMessage({
