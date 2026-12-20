@@ -200,7 +200,7 @@ var sourceLinksSchema = external_exports.looseObject({
   ).default([])
 });
 
-// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+4172dc33d129e24178839d998e0d22499e4d5537/node_modules/@predok/commons/src/living.mjs
+// node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+2f2fbe032253c83c86b02f70c654e50e25bb6cd4/node_modules/@predok/commons/src/living.mjs
 var LIVING_HORIZON_YEARS = 110;
 function livingState(facts, referenceYear) {
   if (facts.flaggedLiving === true) return "living";
