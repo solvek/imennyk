@@ -31,6 +31,15 @@ A list of the taxed people of one estate or community, drawn up for a revision: 
 - «1-й», «2-й» after a name tell brothers of the same name apart: they are part of the document's text and go into a `note`.
 - Ages of infants are in months or weeks («½», «3 мѣс.»): kept as a string.
 
+- **Matching totals do not prove the names.** In the trial (13 pages, Gemini 4 Neon, low effort) every page total matched, yet 29 of 106 persons had a wrong letter or a wrong name. The model puts a familiar name in place of a local one: «Павелъ» for «Панасъ», «Олена» for «Оксеня», «Филиповъ» for «Фоминовъ», «Дорофей» for «Дарофей», «Тимоѳей» for «Тымофей». Check every name on the scan.
+- **«6» like a tall «b»** is read as 1 or 15; the last digit of a year (1851 / 1857, 1855 / 1856) is misread too. The age of 1850 plus 7 shows such errors for men; nothing shows them for women and for those who came after 1850.
+- **A bar over a letter** marks both «п» and «т»; a final «к» looks like «н»: surnames with them get a doubt.
+
+## Order of reading
+1. One page — one request, the left page first; the women's page is read with the men's reading at hand, since women are named by their men («Іова Лукова жена Анна»).
+2. The pages of a village are put together by the family number, then the checks below.
+3. Every row is compared with the scan, names first. Then the bank, and `indexing derive-names`: it fills the surnames and patronymics that the list does not write.
+
 ## Checks before writing
 - Men with an age now on the page = the footer of the men's page; women = the footer of the women's page. The sum of the pages = the total of the village. A difference is looked up on the scan and written down; the reading is never fitted to the total.
 - Family numbers of the 10th revision run without gaps within a village.
