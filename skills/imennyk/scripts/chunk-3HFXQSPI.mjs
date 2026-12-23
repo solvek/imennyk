@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-RUQM4YAK.mjs";
+} from "./chunk-M4TLCFGN.mjs";
 import {
   ddbNumber,
   parseSnapshot,
@@ -1179,7 +1179,18 @@ function findHousehold(db, from) {
     "select person_id from tie where event_id = ? and other_id = ? and type = 'spouse' order by id limit 1",
     [event.id, event.main_person_id]
   )[0];
-  return { eventId: event.id, headId: event.main_person_id, spouseId: spouse?.person_id };
+  const memberIds = selectRows(
+    db,
+    external_exports.object({ id: external_exports.number() }),
+    "select id from person where event_id = ? order by id",
+    [event.id]
+  ).map((row) => row.id);
+  return {
+    eventId: event.id,
+    headId: event.main_person_id,
+    spouseId: spouse?.person_id,
+    memberIds
+  };
 }
 function insert(db, sql, params) {
   return Number(db.prepare(sql).run(...params).lastInsertRowid);
@@ -1371,6 +1382,13 @@ function writeReading(db, runId, reading) {
         if (continued === void 0) throw new Error(`\xAB${ref}\xBB is only for a continued household`);
         const id = ref === "@head" ? continued.headId : continued.spouseId;
         if (id === void 0) throw new Error(`the continued household has no ${ref.slice(1)}`);
+        return id;
+      }
+      const position = /^@(\d+)$/.exec(ref)?.[1];
+      if (position !== void 0) {
+        if (continued === void 0) throw new Error(`\xAB${ref}\xBB is only for a continued household`);
+        const id = continued.memberIds[Number(position) - 1];
+        if (id === void 0) throw new Error(`the continued household has no member ${position}`);
         return id;
       }
       return lookup(memberIds, ref, "person");

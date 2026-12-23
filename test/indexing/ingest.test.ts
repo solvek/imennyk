@@ -579,6 +579,24 @@ describe("family of a revision list", () => {
     expect(parents.map((row) => row.given).toSorted()).toEqual(["Іванъ", "Марія"]);
   });
 
+  it("ties a person to any member of the continued family by its number", () => {
+    const { db, run } = read();
+    const nephew = structuredClone(next);
+    const event = nephew.events[0];
+    if (event === undefined) throw new Error("fixture");
+    event.ties = [{ person: "d", other: "@3", type: "child" }];
+    ingestReading(db, run, nephew);
+    const parent = selectRows(
+      db,
+      z.object({ given: z.string() }),
+      `select o.given from tie t join person p on p.id = t.person_id join person o on o.id = t.other_id
+        where p.given = 'Анна'`,
+    );
+    expect(parent).toEqual([{ given: "Семенъ" }]);
+    event.ties = [{ person: "d", other: "@9", type: "child" }];
+    expect(() => ingestReading(db, run, nephew)).toThrow(/has no member 9/);
+  });
+
   it("rejects a continued family with a main person", () => {
     const { db, run } = read();
     const withMain = structuredClone(next);

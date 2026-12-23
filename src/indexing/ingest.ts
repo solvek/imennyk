@@ -91,6 +91,8 @@ interface Continued {
   readonly eventId: number;
   readonly headId: number;
   readonly spouseId: number | undefined;
+  /** Every member, in the order written. */
+  readonly memberIds: readonly number[];
 }
 
 type Household = Reading["households"][number];
@@ -214,7 +216,18 @@ function findHousehold(
     "select person_id from tie where event_id = ? and other_id = ? and type = 'spouse' order by id limit 1",
     [event.id, event.main_person_id],
   )[0];
-  return { eventId: event.id, headId: event.main_person_id, spouseId: spouse?.person_id };
+  const memberIds = selectRows(
+    db,
+    z.object({ id: z.number() }),
+    "select id from person where event_id = ? order by id",
+    [event.id],
+  ).map((row) => row.id);
+  return {
+    eventId: event.id,
+    headId: event.main_person_id,
+    spouseId: spouse?.person_id,
+    memberIds,
+  };
 }
 
 function insert(db: DatabaseSync, sql: string, params: (string | number | null)[]): number {
@@ -444,6 +457,13 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
         if (continued === undefined) throw new Error(`«${ref}» is only for a continued household`);
         const id = ref === "@head" ? continued.headId : continued.spouseId;
         if (id === undefined) throw new Error(`the continued household has no ${ref.slice(1)}`);
+        return id;
+      }
+      const position = /^@(\d+)$/.exec(ref)?.[1];
+      if (position !== undefined) {
+        if (continued === undefined) throw new Error(`«${ref}» is only for a continued household`);
+        const id = continued.memberIds[Number(position) - 1];
+        if (id === undefined) throw new Error(`the continued household has no member ${position}`);
         return id;
       }
       return lookup(memberIds, ref, "person");

@@ -72,7 +72,7 @@ const memberSchema = z.strictObject({
 });
 
 const tieSchema = z.strictObject({
-  /** A key of this household, or `@head` / `@spouse` of the continued household. */
+  /** A key of this household, or, of the continued household, `@head`, `@spouse` or `@<n>`: its n-th member. */
   person: key,
   other: key,
   type: z.enum(TIE_TYPES),
@@ -137,7 +137,8 @@ const eventSchema = z.strictObject({
   ties: z.array(tieSchema).default([]),
   /**
    * A family of a list (a census, a revision) begun on an earlier scan: these members belong to it
-   * (no main person, no new event). Ties may name its head and spouse as `@head` and `@spouse`.
+   * (no main person, no new event). Ties may name its head and spouse as `@head` and `@spouse`,
+   * any member of it as `@<n>`, in the order the earlier scans wrote them (`@1` is the first).
    */
   continues: z.strictObject({ scan: z.string().min(1), household: key }).optional(),
   /** Keys of the lines of the record: with them the record is a record of the markup. */
