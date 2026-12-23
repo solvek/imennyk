@@ -73,7 +73,7 @@ function groupsOf(reading) {
       box: e.box,
       line: e.line,
       lines: e.lines,
-      continues: false
+      continues: e.continues !== void 0
     }))
   ];
 }

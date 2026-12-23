@@ -58,6 +58,11 @@ const memberSchema = z.strictObject({
   gender: z.enum(GENDERS).optional(),
   /** Whole years are turned into a birth range; other forms («1/2») are kept as written. */
   age: z.union([z.int().min(0), z.string().min(1)]).optional(),
+  /**
+   * The year the whole-year age is counted in, when it is not the year of the event: a revision
+   * list gives a man who left only his age at the previous revision.
+   */
+  age_year: z.int().optional(),
   given_box: boxSchema.optional(),
   patronymic_box: boxSchema.optional(),
   surname_box: boxSchema.optional(),
@@ -130,6 +135,11 @@ const eventSchema = z.strictObject({
   attributes: z.array(attributeSchema).default([]),
   members: z.array(eventMemberSchema).min(1),
   ties: z.array(tieSchema).default([]),
+  /**
+   * A family of a list (a census, a revision) begun on an earlier scan: these members belong to it
+   * (no main person, no new event). Ties may name its head and spouse as `@head` and `@spouse`.
+   */
+  continues: z.strictObject({ scan: z.string().min(1), household: key }).optional(),
   /** Keys of the lines of the record: with them the record is a record of the markup. */
   lines: recordLines,
   ...provenance,

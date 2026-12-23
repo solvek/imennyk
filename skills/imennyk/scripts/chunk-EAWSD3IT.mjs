@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-HRIIHMDW.mjs";
+} from "./chunk-RUQM4YAK.mjs";
 import {
   ddbNumber,
   parseSnapshot,
@@ -11,7 +11,7 @@ import {
 import {
   markupPlacer,
   modelLines
-} from "./chunk-UFH547J7.mjs";
+} from "./chunk-7UPMD4IR.mjs";
 import {
   layoutOriginOf,
   rectShape
@@ -1134,7 +1134,7 @@ function groupsOf(reading) {
     attributes: event.attributes,
     members: event.members.map((member) => ({ member, main: member.main, place: member.place })),
     ties: event.ties,
-    continues: void 0,
+    continues: event.continues,
     box: event.box,
     line: event.line,
     lines: event.lines
@@ -1157,6 +1157,10 @@ function datesOf(date) {
     return { from: `${y}-${two(month)}-01`, to: `${y}-${two(month)}-${two(last(month))}` };
   const full = `${y}-${two(month)}-${two(day)}`;
   return { from: full, to: full };
+}
+function ageText(age, year) {
+  if (age === void 0) return null;
+  return year === void 0 ? String(age) : `${String(age)} (${String(year)})`;
 }
 function findHousehold(db, from) {
   const event = selectRows(
@@ -1286,7 +1290,7 @@ function writeReading(db, runId, reading) {
     const memberIds = /* @__PURE__ */ new Map();
     for (const { member, place } of group.members) {
       if (personIds.has(member.key)) throw new Error(`duplicate person key \xAB${member.key}\xBB`);
-      const birth = typeof member.age === "number" ? birthRange(eventYear, member.age) : void 0;
+      const birth = typeof member.age === "number" ? birthRange(member.age_year ?? eventYear, member.age) : void 0;
       const memberAt = at.member(member);
       const id = insert(
         db,
@@ -1301,7 +1305,7 @@ function writeReading(db, runId, reading) {
           member.given ?? null,
           member.patronymic ?? null,
           member.surname ?? null,
-          member.age === void 0 ? null : String(member.age),
+          ageText(member.age, member.age_year),
           birth?.from ?? null,
           birth?.to ?? null,
           birth === void 0 ? null : "calculated",

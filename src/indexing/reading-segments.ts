@@ -113,7 +113,7 @@ function groupsOf(reading: Reading): (PlacedGroup & { readonly id: string })[] {
       box: e.box,
       line: e.line,
       lines: e.lines,
-      continues: false,
+      continues: e.continues !== undefined,
     })),
   ];
 }

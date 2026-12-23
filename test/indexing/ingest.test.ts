@@ -508,6 +508,85 @@ describe("household over a page break", () => {
   });
 });
 
+describe("family of a revision list", () => {
+  const family = {
+    scan: "n_1",
+    year: 1857,
+    events: [
+      {
+        key: "f1",
+        type: "census",
+        number: "1",
+        date: "1857-12-28",
+        members: [
+          { key: "h", main: true, given: "Іванъ", surname: "Тестюкъ", gender: "male", age: 40 },
+          { key: "w", given: "Марія", gender: "female", age: 38 },
+          { key: "b", given: "Семенъ", gender: "male", age: 12, age_year: 1850 },
+        ],
+        ties: [{ person: "w", other: "h", type: "spouse" }],
+      },
+    ],
+  };
+  const next = {
+    scan: "n_2",
+    year: 1857,
+    events: [
+      {
+        key: "f1b",
+        type: "census",
+        date: "1857-12-28",
+        continues: { scan: "n_1", household: "f1" },
+        members: [{ key: "d", given: "Анна", gender: "female", age: 2 }],
+        ties: [
+          { person: "d", other: "@head", type: "child" },
+          { person: "d", other: "@spouse", type: "child" },
+        ],
+      },
+    ],
+  };
+  function read(): { db: DatabaseSync; run: number } {
+    const { db, run } = setup();
+    db.prepare("insert into scan (name, url, width, height) values ('n_2', 'u2', 1000, 800)").run();
+    ingestReading(db, run, family);
+    return { db, run };
+  }
+
+  it("counts an age of the previous revision from its year and keeps the year with it", () => {
+    const { db } = read();
+    const people = selectRows(
+      db,
+      z.object({ given: z.string(), age: z.string(), from: z.number(), to: z.number() }),
+      "select given, age, birth_from as 'from', birth_to as 'to' from person order by id",
+    );
+    expect(people.map(({ given, age }) => [given, age])).toEqual([
+      ["Іванъ", "40"],
+      ["Марія", "38"],
+      ["Семенъ", "12 (1850)"],
+    ]);
+    expect(people[2]).toMatchObject({ from: 1837, to: 1838 });
+  });
+
+  it("adds the members of the next scan to the family without a new event", () => {
+    const { db, run } = read();
+    expect(ingestReading(db, run, next).events).toBe(0);
+    expect(n(db, "event")).toBe(1);
+    const parents = selectRows(
+      db,
+      z.object({ given: z.string() }),
+      `select o.given from tie t join person p on p.id = t.person_id join person o on o.id = t.other_id
+        where p.given = 'Анна'`,
+    );
+    expect(parents.map((row) => row.given).toSorted()).toEqual(["Іванъ", "Марія"]);
+  });
+
+  it("rejects a continued family with a main person", () => {
+    const { db, run } = read();
+    const withMain = structuredClone(next);
+    Object.assign(withMain.events[0]?.members[0] ?? {}, { main: true });
+    expect(() => ingestReading(db, run, withMain)).toThrow(/must have no main person/);
+  });
+});
+
 const marriage = {
   scan: "n_1",
   year: 1882,

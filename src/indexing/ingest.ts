@@ -157,7 +157,7 @@ function groupsOf(reading: Reading): Group[] {
     attributes: event.attributes,
     members: event.members.map((member) => ({ member, main: member.main, place: member.place })),
     ties: event.ties,
-    continues: undefined,
+    continues: event.continues,
     box: event.box,
     line: event.line,
     lines: event.lines,
@@ -184,7 +184,16 @@ export function datesOf(date: string): { from: string; to: string } {
   return { from: full, to: full };
 }
 
-/** The household (confession event) of an earlier reading of `scan` with this key. */
+/**
+ * The age as the bank keeps it. An age of another year carries that year («12 (1850)»), so that no
+ * reader of the bank counts it from the date of the event.
+ */
+function ageText(age: Member["age"], year: number | undefined): string | null {
+  if (age === undefined) return null;
+  return year === undefined ? String(age) : `${String(age)} (${String(year)})`;
+}
+
+/** The household (a confession, a census family) of an earlier reading of `scan` with this key. */
 function findHousehold(
   db: DatabaseSync,
   from: { readonly scan: string; readonly household: string },
@@ -351,7 +360,10 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     const memberIds = new Map<string, number>();
     for (const { member, place } of group.members) {
       if (personIds.has(member.key)) throw new Error(`duplicate person key «${member.key}»`);
-      const birth = typeof member.age === "number" ? birthRange(eventYear, member.age) : undefined;
+      const birth =
+        typeof member.age === "number"
+          ? birthRange(member.age_year ?? eventYear, member.age)
+          : undefined;
       const memberAt = at.member(member);
       const id = insert(
         db,
@@ -366,7 +378,7 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
           member.given ?? null,
           member.patronymic ?? null,
           member.surname ?? null,
-          member.age === undefined ? null : String(member.age),
+          ageText(member.age, member.age_year),
           birth?.from ?? null,
           birth?.to ?? null,
           birth === undefined ? null : "calculated",

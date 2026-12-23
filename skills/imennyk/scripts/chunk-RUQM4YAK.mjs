@@ -187,6 +187,11 @@ var memberSchema = external_exports.strictObject({
   gender: external_exports.enum(GENDERS).optional(),
   /** Whole years are turned into a birth range; other forms («1/2») are kept as written. */
   age: external_exports.union([external_exports.int().min(0), external_exports.string().min(1)]).optional(),
+  /**
+   * The year the whole-year age is counted in, when it is not the year of the event: a revision
+   * list gives a man who left only his age at the previous revision.
+   */
+  age_year: external_exports.int().optional(),
   given_box: boxSchema.optional(),
   patronymic_box: boxSchema.optional(),
   surname_box: boxSchema.optional(),
@@ -243,6 +248,11 @@ var eventSchema = external_exports.strictObject({
   attributes: external_exports.array(attributeSchema).default([]),
   members: external_exports.array(eventMemberSchema).min(1),
   ties: external_exports.array(tieSchema).default([]),
+  /**
+   * A family of a list (a census, a revision) begun on an earlier scan: these members belong to it
+   * (no main person, no new event). Ties may name its head and spouse as `@head` and `@spouse`.
+   */
+  continues: external_exports.strictObject({ scan: external_exports.string().min(1), household: key }).optional(),
   /** Keys of the lines of the record: with them the record is a record of the markup. */
   lines: recordLines,
   ...provenance
