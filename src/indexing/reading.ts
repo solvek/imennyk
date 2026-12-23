@@ -59,8 +59,9 @@ const memberSchema = z.strictObject({
   /** Whole years are turned into a birth range; other forms («1/2») are kept as written. */
   age: z.union([z.int().min(0), z.string().min(1)]).optional(),
   /**
-   * The year the whole-year age is counted in, when it is not the year of the event: a revision
-   * list gives a man who left only his age at the previous revision.
+   * The year the age is counted in, when it is not the year of the event: a revision list gives a
+   * man who left only his age at the previous revision. With it a fraction («40 1/2») is turned
+   * into a birth range too, by its whole years.
    */
   age_year: z.int().optional(),
   given_box: boxSchema.optional(),

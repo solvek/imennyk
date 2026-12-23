@@ -187,12 +187,26 @@ export function datesOf(date: string): { from: string; to: string } {
 }
 
 /**
- * The age as the bank keeps it. An age of another year carries that year («12 (1850)»), so that no
- * reader of the bank counts it from the date of the event.
+ * The age as the bank keeps it. An age of another year than that of the event carries its year
+ * («12 (1850)»), so that no reader of the bank counts it from the date of the event.
  */
-function ageText(age: Member["age"], year: number | undefined): string | null {
-  if (age === undefined) return null;
-  return year === undefined ? String(age) : `${String(age)} (${String(year)})`;
+function ageText(member: Member, eventYear: number): string | null {
+  if (member.age === undefined) return null;
+  const { age, age_year: year } = member;
+  return year === undefined || year === eventYear
+    ? String(age)
+    : `${String(age)} (${String(year)})`;
+}
+
+/**
+ * The whole years to count the birth from: of a number, and of a fraction («40 1/2», «1/2») when
+ * the reading says the year the age is counted in.
+ */
+function wholeYears(member: Member): number | undefined {
+  if (typeof member.age === "number") return member.age;
+  if (member.age === undefined || member.age_year === undefined) return undefined;
+  const fraction = /^(?:(\d+) )?\d+\/\d+$/.exec(member.age);
+  return fraction === null ? undefined : Number(fraction[1] ?? 0);
 }
 
 /** The household (a confession, a census family) of an earlier reading of `scan` with this key. */
@@ -373,10 +387,9 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
     const memberIds = new Map<string, number>();
     for (const { member, place } of group.members) {
       if (personIds.has(member.key)) throw new Error(`duplicate person key «${member.key}»`);
+      const years = wholeYears(member);
       const birth =
-        typeof member.age === "number"
-          ? birthRange(member.age_year ?? eventYear, member.age)
-          : undefined;
+        years === undefined ? undefined : birthRange(member.age_year ?? eventYear, years);
       const memberAt = at.member(member);
       const id = insert(
         db,
@@ -391,7 +404,7 @@ function writeReading(db: DatabaseSync, runId: number, reading: Reading): Ingest
           member.given ?? null,
           member.patronymic ?? null,
           member.surname ?? null,
-          ageText(member.age, member.age_year),
+          ageText(member, eventYear),
           birth?.from ?? null,
           birth?.to ?? null,
           birth === undefined ? null : "calculated",

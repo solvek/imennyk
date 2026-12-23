@@ -566,6 +566,27 @@ describe("family of a revision list", () => {
     expect(people[2]).toMatchObject({ from: 1837, to: 1838 });
   });
 
+  it("counts a fraction by its whole years when the year of the age is given", () => {
+    const { db, run } = setup();
+    const halves = structuredClone(family);
+    const members = halves.events[0]?.members;
+    if (members === undefined) throw new Error("fixture");
+    Object.assign(members[0] ?? {}, { age: "40 1/2", age_year: 1857 });
+    Object.assign(members[1] ?? {}, { age: "1/2" });
+    Object.assign(members[2] ?? {}, { age: "1/2", age_year: 1850 });
+    ingestReading(db, run, halves);
+    const ages = selectRows(
+      db,
+      z.object({ age: z.string(), from: z.number().nullable(), to: z.number().nullable() }),
+      "select age, birth_from as 'from', birth_to as 'to' from person order by id",
+    );
+    expect(ages).toEqual([
+      { age: "40 1/2", from: 1816, to: 1817 },
+      { age: "1/2", from: null, to: null },
+      { age: "1/2 (1850)", from: 1849, to: 1850 },
+    ]);
+  });
+
   it("adds the members of the next scan to the family without a new event", () => {
     const { db, run } = read();
     expect(ingestReading(db, run, next).events).toBe(0);

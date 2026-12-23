@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-M4TLCFGN.mjs";
+} from "./chunk-YG7D2VPF.mjs";
 import {
   ddbNumber,
   parseSnapshot,
@@ -1158,9 +1158,16 @@ function datesOf(date) {
   const full = `${y}-${two(month)}-${two(day)}`;
   return { from: full, to: full };
 }
-function ageText(age, year) {
-  if (age === void 0) return null;
-  return year === void 0 ? String(age) : `${String(age)} (${String(year)})`;
+function ageText(member, eventYear) {
+  if (member.age === void 0) return null;
+  const { age, age_year: year } = member;
+  return year === void 0 || year === eventYear ? String(age) : `${String(age)} (${String(year)})`;
+}
+function wholeYears(member) {
+  if (typeof member.age === "number") return member.age;
+  if (member.age === void 0 || member.age_year === void 0) return void 0;
+  const fraction = /^(?:(\d+) )?\d+\/\d+$/.exec(member.age);
+  return fraction === null ? void 0 : Number(fraction[1] ?? 0);
 }
 function findHousehold(db, from) {
   const event = selectRows(
@@ -1301,7 +1308,8 @@ function writeReading(db, runId, reading) {
     const memberIds = /* @__PURE__ */ new Map();
     for (const { member, place } of group.members) {
       if (personIds.has(member.key)) throw new Error(`duplicate person key \xAB${member.key}\xBB`);
-      const birth = typeof member.age === "number" ? birthRange(member.age_year ?? eventYear, member.age) : void 0;
+      const years = wholeYears(member);
+      const birth = years === void 0 ? void 0 : birthRange(member.age_year ?? eventYear, years);
       const memberAt = at.member(member);
       const id = insert(
         db,
@@ -1316,7 +1324,7 @@ function writeReading(db, runId, reading) {
           member.given ?? null,
           member.patronymic ?? null,
           member.surname ?? null,
-          ageText(member.age, member.age_year),
+          ageText(member, eventYear),
           birth?.from ?? null,
           birth?.to ?? null,
           birth === void 0 ? null : "calculated",

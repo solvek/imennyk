@@ -29,7 +29,8 @@ A list of the taxed people of one estate or community, drawn up for a revision: 
 - A blank age now means the man is not present; it is not an unread cell. A person present has no entry in the column of those who left.
 - The ages of 1850 and of the list stand in different columns: do not swap them. The difference is about 7 years.
 - «1-й», «2-й» after a name tell brothers of the same name apart: they are part of the document's text and go into a `note`.
-- Ages of infants are in months or weeks («½», «3 мѣс.»): kept as a string.
+- Ages with a fraction («1/2», «40 1/2») are written as they stand, with `age_year` even for the age now (`1857`): then the birth is counted from the whole years. Months and weeks stay a string without a birth year.
+- A man born after 1850 («новорожденный») who also left has no age at all: only the notes.
 
 - **Matching totals do not prove the names.** In the trial (13 pages, Gemini 4 Neon, low effort) every page total matched, yet 29 of 106 persons had a wrong letter or a wrong name. The model puts a familiar name in place of a local one: «Павелъ» for «Панасъ», «Олена» for «Оксеня», «Филиповъ» for «Фоминовъ», «Дорофей» for «Дарофей», «Тимоѳей» for «Тымофей». Check every name on the scan.
 - **«6» like a tall «b»** is read as 1 or 15; the last digit of a year (1851 / 1857, 1855 / 1856) is misread too. The age of 1850 plus 7 shows such errors for men; nothing shows them for women and for those who came after 1850.
