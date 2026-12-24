@@ -1,6 +1,6 @@
 # Revision lists («ревизскія сказки», «ревізькі казки»)
 
-A list of the taxed people of one estate or community, drawn up for a revision: every man and woman of each family, with ages, and what became of the men since the previous revision. This file covers the printed form of the 10th revision (1857–1858) for landowners' peasants, seen in `ДАЖО` f. 118, op. 14 (Volodymyr county). Described from one village of file 302 (7 spreads); compare the first scans of another case with it.
+A list of the taxed people of one estate or community, drawn up for a revision: every man and woman of each family, with ages, and what became of the men since the previous revision. This file covers the printed form of the 10th revision (1857–1858) for landowners' peasants, seen in `ДАЖО` f. 118, op. 14 (Volodymyr county). Described from about seventy lists of file 302, by some thirty clerks; compare the first scans of another case with it.
 
 ## What a page looks like
 - **Title page of a village:** «Ревизская Сказка. Тысяча восемсотъ … года … дня, … губерніи … уѣзда деревни … помѣщика … о состоящихъ мужескаго и женскаго пола крестьянахъ». It gives the date of the list, the village and the owner. A case holds many villages, each with its own title, date and family numbers from 1.
@@ -36,15 +36,23 @@ A list of the taxed people of one estate or community, drawn up for a revision: 
 - **«6» like a tall «b»** is read as 1 or 15; the last digit of a year (1851 / 1857, 1855 / 1856) is misread too. The age of 1850 plus 7 shows such errors for men; nothing shows them for women and for those who came after 1850.
 - **A bar over a letter** marks both «п» and «т»; a final «к» looks like «н»: surnames with them get a doubt.
 
+- **One village, several lists.** Each owner's part has its own list, title and numbers; household people («дворовые») come before the peasants and number their families from 1 again, sometimes on the same page, where the footer counts only one of the two groups. Short supplements of a few weeks later («дополнительная») hold one to three families with numbers of the main list.
+- **The name of the village is not its identity.** Several villages of the county share a name, and the title writes a case form («Мельниковъ» — «Мовники»). Compare the surnames with a later confession list of each candidate.
+- **A leaf may be missing on the film or bound in the wrong place:** a gap in the numbers of the 10th revision shows it. A sheet put into another family is moved by its 9th number and by the men its rows name.
+- **The clerk's own slips stay:** a 9th number that differs between the pages, an age that does not add up to 7 years, a total one off. They are written down as they are, with a remark.
+- **«X онъ же Y», «X или Y»** (a surname or a given name): the first in the field, the second in a `note`.
+- **Letters of these hands that mislead a model:** «к» in the middle of a word like «н» or «п» (endings «-укъ», «-ичъ» read as «-унъ», «-инъ»); «ст», «т» like «ф» («Анафасія» for «Анастасія», «Марфа» for «Марта»); «л» with a bar over it like «т» («Войтощукъ» for «Волощукъ», «Буксато» for «Буксало»); a capital «Р» with a loop like «Д» («Доманюкъ» for «Романюкъ»); a final «ъ» like «а» («Мысюка» for «Мысюкъ»); «ы» like «ви» («Хотвинія» for «Хотынія»); «ч» like «г» («Ангарукъ» for «Анчарукъ»). The same surname elsewhere in the list, and the surnames of a later list of the village, settle most of them.
+
 ## Order of reading
 1. One page — one request, the left page first; the women's page is read with the men's reading at hand, since women are named by their men («Іова Лукова жена Анна»).
 2. The pages of a village are put together by the family number, then the checks below.
 3. Every row is compared with the scan, names first. Then the bank, and `indexing derive-names`: it fills the surnames and patronymics that the list does not write.
 
 ## Checks before writing
+- A tie to a person absent from the list (a widow's husband, the mother of an illegitimate child) finds nobody: that is a remark, not an error.
 - Men with an age now on the page = the footer of the men's page; women = the footer of the women's page. The sum of the pages = the total of the village. A difference is looked up on the scan and written down; the reading is never fitted to the total.
 - Family numbers of the 10th revision run without gaps within a village.
 - Every family number of the women's page is on the men's page, or the family has a note (a family of women only).
 
 ## Markup
-The record of a family is the lines of its members on both pages; a person's line is the line in the name column. How the model cuts this form is not measured: check it on the first scans of a case.
+The record of a family is the lines of its members on both pages; a person's line is the line in the name column. The model finds nearly every line; one or two persons in a hundred need a box of their own. Mark up all the scans of a list before its readings are linked and loaded.
