@@ -417,7 +417,7 @@ var package_default = {
     benchmark: "tsx src/benchmark/cli.ts"
   },
   dependencies: {
-    "@predok/commons": "github:solvek/predok-commons#v0.8.19",
+    "@predok/commons": "github:solvek/predok-commons#v0.8.20",
     "onnxruntime-node": "1.31.1",
     sharp: "0.35.6",
     yaml: "^2.9.1",

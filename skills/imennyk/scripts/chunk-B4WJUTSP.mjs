@@ -2,7 +2,7 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   readingSchema
-} from "./chunk-TJBS6TSH.mjs";
+} from "./chunk-52JZCB3T.mjs";
 import {
   ddbNumber,
   parseSnapshot,
