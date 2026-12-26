@@ -17,5 +17,5 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "test", "*.config.ts", ".claude/skills/prd-stack/*.ts"]
+  "include": ["src", "test", "*.config.ts"]
 }
