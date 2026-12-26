@@ -25,6 +25,171 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// src/markup/correlate-wasm.ts
+var BLOCK = 8;
+function leb(value) {
+  const out = [];
+  let rest = value;
+  while (rest > 127) {
+    out.push(rest & 127 | 128);
+    rest >>>= 7;
+  }
+  return [...out, rest];
+}
+var I32 = 127;
+var V128 = 123;
+var get = (local) => [32, local];
+var set = (local) => [33, local];
+var i32Const = (value) => [65, value];
+var I32_ADD = [106];
+var I32_SUB = [107];
+var simd = (op) => [253, ...leb(op)];
+var loadPair = (offset) => [...simd(0), 3, ...leb(offset)];
+var LOAD_SPLAT = [...simd(10), 3, 0];
+var storeFour = (offset) => [...simd(11), 2, ...leb(offset)];
+var LOW_HALVES = [
+  ...simd(13),
+  ...[0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23]
+];
+var F64_ADD = simd(240);
+var F64_SUB = simd(241);
+var F64_MUL = simd(242);
+var TO_F32 = simd(94);
+var increase = (local, value) => [
+  ...get(local),
+  ...value,
+  ...I32_ADD,
+  ...set(local)
+];
+var decrease = (local, value) => [
+  ...get(local),
+  ...value,
+  ...I32_SUB,
+  ...set(local)
+];
+var countdown = (counter, body) => [
+  ...[2, 64, 3, 64],
+  // block, loop
+  ...[...get(counter), 69, 13, 1],
+  // leave the block when the counter is zero
+  ...body,
+  ...decrease(counter, i32Const(1)),
+  ...[12, 0, 11, 11]
+  // back to the loop; end, end
+];
+function kernelCode(order, minus) {
+  const [src, srcStep, out, outStep, blocks, stride, weights, radius] = [0, 1, 2, 3, 4, 5, 6, 7];
+  const [ahead, behind, weight, left] = [8, 9, 10, 11];
+  const w = 12;
+  const sums = [13, 14, 15, 16];
+  const join3 = minus ? F64_SUB : F64_ADD;
+  const at = (pointer, k) => [...get(pointer), ...loadPair(k * 16)];
+  const tap = (sum, k) => order === "apart" ? [
+    ...[...get(sum), ...get(w), ...at(ahead, k), ...F64_MUL, ...F64_ADD],
+    ...[...get(w), ...at(behind, k), ...F64_MUL, ...join3, ...set(sum)]
+  ] : [
+    ...[...get(sum), ...get(w), ...at(ahead, k), ...at(behind, k), ...join3],
+    ...[...F64_MUL, ...F64_ADD, ...set(sum)]
+  ];
+  const store = (low, high, offset) => [
+    ...get(out),
+    ...[...get(low), ...TO_F32, ...get(high), ...TO_F32, ...LOW_HALVES],
+    ...storeFour(offset)
+  ];
+  return countdown(blocks, [
+    ...[...get(weights), ...LOAD_SPLAT, ...set(w)],
+    ...sums.flatMap((sum, k) => [...get(w), ...at(src, k), ...F64_MUL, ...set(sum)]),
+    ...[...get(src), ...get(stride), ...I32_ADD, ...set(ahead)],
+    ...[...get(src), ...get(stride), ...I32_SUB, ...set(behind)],
+    ...[...get(weights), ...i32Const(8), ...I32_ADD, ...set(weight)],
+    ...[...get(radius), ...set(left)],
+    ...countdown(left, [
+      ...[...get(weight), ...LOAD_SPLAT, ...set(w)],
+      ...sums.flatMap(tap),
+      ...increase(ahead, get(stride)),
+      ...decrease(behind, get(stride)),
+      ...increase(weight, i32Const(8))
+    ]),
+    ...store(13, 14, 0),
+    ...store(15, 16, 16),
+    ...increase(src, get(srcStep)),
+    ...increase(out, get(outStep))
+  ]);
+}
+var KERNELS = [
+  { name: "apart+", order: "apart", minus: false },
+  { name: "apart-", order: "apart", minus: true },
+  { name: "paired+", order: "paired", minus: false },
+  { name: "paired-", order: "paired", minus: true }
+];
+function moduleBytes() {
+  const section = (id, content) => [id, ...leb(content.length), ...content];
+  const vector = (items) => [...leb(items.length), ...items.flat()];
+  const text = (s) => vector(Array.from(s, (c) => [c.charCodeAt(0)]));
+  const params = Array.from({ length: 8 }, () => [I32]);
+  const bodies = KERNELS.map((k) => {
+    const locals = vector([
+      [4, I32],
+      [5, V128]
+    ]);
+    const body = [...locals, ...kernelCode(k.order, k.minus), 11];
+    return [...leb(body.length), ...body];
+  });
+  return Uint8Array.from([
+    ...[0, 97, 115, 109, 1, 0, 0, 0],
+    ...section(1, vector([[96, ...vector(params), 0]])),
+    ...section(3, vector(KERNELS.map(() => [0]))),
+    ...section(5, vector([[0, 1]])),
+    // one memory of one page, grown on demand
+    ...section(
+      7,
+      vector([[...text("memory"), 2, 0], ...KERNELS.map((k, i) => [...text(k.name), 0, i])])
+    ),
+    ...section(10, vector(bodies))
+  ]);
+}
+var isMemory = (value) => typeof value === "object" && value !== null && "buffer" in value && "grow" in value;
+var isKernel = (value) => typeof value === "function";
+var loaded;
+function kernels() {
+  if (loaded !== void 0) return loaded;
+  const { exports } = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes()));
+  const { memory } = exports;
+  if (!isMemory(memory)) throw new Error("the correlation module exports no memory");
+  loaded = {
+    memory,
+    run(order, minus) {
+      const kernel = exports[`${order}${minus ? "-" : "+"}`];
+      if (!isKernel(kernel)) throw new Error("the correlation module lacks a kernel");
+      return kernel;
+    }
+  };
+  return loaded;
+}
+var PAGE = 65536;
+function correlator(half, minus, direction2, blocks) {
+  const { memory, run } = kernels();
+  const radius = half.length - 1;
+  const step = direction2 === "down" ? BLOCK : 1;
+  const inputLength = blocks * BLOCK + 2 * radius * step;
+  const weightsBytes = Math.ceil(half.length / 8) * 64;
+  const inputBytes = Math.ceil(inputLength / 8) * 64;
+  const outputLength = blocks * BLOCK;
+  const missing = weightsBytes + inputBytes + outputLength * 4 - memory.buffer.byteLength;
+  if (missing > 0) memory.grow(Math.ceil(missing / PAGE));
+  new Float64Array(memory.buffer, 0, half.length).set(half);
+  const kernel = run(direction2 === "down" ? "apart" : "paired", minus);
+  const centre = weightsBytes + radius * step * 8;
+  const output = weightsBytes + inputBytes;
+  return {
+    input: new Float64Array(memory.buffer, weightsBytes, inputLength),
+    output: new Float32Array(memory.buffer, output, outputLength),
+    run: () => {
+      kernel(centre, BLOCK * 8, output, BLOCK * 4, blocks, step * 8, 0, radius);
+    }
+  };
+}
+
 // src/markup/raster.ts
 function plane(width, height, data) {
   return { width, height, data: data ?? new Float32Array(width * height) };
@@ -233,72 +398,78 @@ function reflectIndex(i, n) {
   if (k < 0) k += period;
   return k < n ? k : period - 1 - k;
 }
-function correlate1d(src, weights, axis, mode) {
+function symmetry(weights) {
+  const mirrored = (t) => weights[weights.length - 1 - t] ?? 0;
+  if (weights.every((w, t) => w === mirrored(t))) return 1;
+  return weights.every((w, t) => w === -mirrored(t)) ? -1 : 0;
+}
+function correlate1d(src, weights, axis, mode, into) {
   const { width, height, data } = src;
-  const taps = weights.length;
-  const r = (taps - 1) / 2;
-  let sign = 0;
-  if (weights.every((w, t) => w === weights[taps - 1 - t])) sign = 1;
-  else if (weights.every((w, t) => w === -(weights[taps - 1 - t] ?? 0))) sign = -1;
-  const centre = weights[r] ?? 0;
-  const out = new Float32Array(width * height);
+  const out = into ?? plane(width, height);
+  if (out.width !== width || out.height !== height)
+    throw new Error("a map is correlated into a map of the same size");
+  const r = (weights.length - 1) / 2;
+  const sign = symmetry(weights);
+  if (sign === 0) {
+    correlateAny(src, weights, axis, mode, out);
+    return out;
+  }
+  const half = weights.slice(r);
   if (axis === 1) {
-    const line = new Float64Array(width + 2 * r);
+    const blocks = Math.ceil(width / BLOCK);
+    const { input: input2, output: output2, run: run2 } = correlator(half, sign < 0, "along", blocks);
     for (let y = 0; y < height; y++) {
       const base = y * width;
-      for (let i = -r; i < width + r; i++) {
-        let v = 0;
-        if (i >= 0 && i < width) v = data[base + i] ?? 0;
-        else if (mode === "reflect") v = data[base + reflectIndex(i, width)] ?? 0;
-        line[i + r] = v;
+      input2.set(data.subarray(base, base + width), r);
+      for (let i = 1; i <= r; i++) {
+        const mirrored = mode === "reflect";
+        input2[r - i] = mirrored ? data[base + reflectIndex(-i, width)] ?? 0 : 0;
+        input2[r + width - 1 + i] = mirrored ? data[base + reflectIndex(width - 1 + i, width)] ?? 0 : 0;
       }
-      for (let i = 0; i < width; i++) {
-        let s = 0;
-        const c = i + r;
-        if (sign === 0) {
-          for (let t = 0; t < taps; t++) s += (weights[t] ?? 0) * (line[i + t] ?? 0);
-        } else {
-          s = centre * (line[c] ?? 0);
-          for (let t = 1; t <= r; t++)
-            s += (weights[r + t] ?? 0) * ((line[c + t] ?? 0) + sign * (line[c - t] ?? 0));
-        }
-        out[base + i] = s;
-      }
+      run2();
+      out.data.set(output2.subarray(0, width), base);
     }
-    return { width, height, data: out };
+    return out;
   }
-  const acc = new Float64Array(width);
-  const rowAt = (yy) => {
-    if (yy >= 0 && yy < height) return yy * width;
-    return mode === "constant" ? -1 : reflectIndex(yy, height) * width;
-  };
-  for (let y = 0; y < height; y++) {
-    acc.fill(0);
-    if (sign === 0) {
-      for (let t = 0; t < taps; t++) {
-        const w = weights[t] ?? 0;
-        const row = rowAt(y + t - r);
-        if (w === 0 || row < 0) continue;
-        for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + w * (data[row + x] ?? 0);
-      }
-    } else {
-      const row = y * width;
-      for (let x = 0; x < width; x++) acc[x] = centre * (data[row + x] ?? 0);
-      for (let t = 1; t <= r; t++) {
-        const w = weights[r + t] ?? 0;
-        if (w === 0) continue;
-        const a = rowAt(y + t);
-        const b = rowAt(y - t);
-        const sw = sign * w;
-        if (a >= 0) for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + w * (data[a + x] ?? 0);
-        if (b >= 0)
-          for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + sw * (data[b + x] ?? 0);
-      }
+  const { input, output, run } = correlator(half, sign < 0, "down", height);
+  for (let x0 = 0; x0 < width; x0 += BLOCK) {
+    const columns = Math.min(BLOCK, width - x0);
+    for (let y = -r; y < height + r; y++) {
+      const inside = y >= 0 && y < height;
+      const from = (inside ? y : reflectIndex(y, height)) * width + x0;
+      const to = (y + r) * BLOCK;
+      if (inside || mode === "reflect")
+        for (let k = 0; k < columns; k++) input[to + k] = data[from + k] ?? 0;
+      else for (let k = 0; k < columns; k++) input[to + k] = 0;
     }
-    const base = y * width;
-    for (let x = 0; x < width; x++) out[base + x] = acc[x] ?? 0;
+    run();
+    for (let y = 0; y < height; y++) {
+      const to = y * width + x0;
+      for (let k = 0; k < columns; k++) out.data[to + k] = output[y * BLOCK + k] ?? 0;
+    }
   }
-  return { width, height, data: out };
+  return out;
+}
+function correlateAny(src, weights, axis, mode, out) {
+  const { width, height } = src;
+  const r = (weights.length - 1) / 2;
+  const n = axis === 1 ? width : height;
+  const lines2 = axis === 1 ? height : width;
+  const step = axis === 1 ? 1 : width;
+  const line = new Float64Array(n);
+  for (let l = 0; l < lines2; l++) {
+    const base = axis === 1 ? l * width : l;
+    for (let i = 0; i < n; i++) line[i] = src.data[base + i * step] ?? 0;
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let t = -r; t <= r; t++) {
+        const at = i + t;
+        if (mode === "reflect") s += (weights[t + r] ?? 0) * (line[reflectIndex(at, n)] ?? 0);
+        else if (at >= 0 && at < n) s += (weights[t + r] ?? 0) * (line[at] ?? 0);
+      }
+      out.data[base + i * step] = s;
+    }
+  }
 }
 function gaussianWeights(sigma, order, truncate) {
   const radius = Math.trunc(truncate * sigma + 0.5);
@@ -320,31 +491,17 @@ function gaussianWeights(sigma, order, truncate) {
 }
 function gaussianFilter(src, sigma, orders, mode, truncate = 4) {
   const along0 = correlate1d(src, gaussianWeights(sigma, orders[0], truncate), 0, mode);
-  return correlate1d(along0, gaussianWeights(sigma, orders[1], truncate), 1, mode);
+  return correlate1d(along0, gaussianWeights(sigma, orders[1], truncate), 1, mode, along0);
 }
-function maximumFilter(src, size) {
+function maximumAt(src, size, x, y) {
   const lo = -Math.floor(size / 2);
-  const hi = size - Math.floor(size / 2) - 1;
-  const pass = (p, axis) => {
-    const { width, height, data } = p;
-    const out = new Float32Array(width * height);
-    const n = axis === 1 ? width : height;
-    const lines2 = axis === 1 ? height : width;
-    const step = axis === 1 ? 1 : width;
-    for (let l = 0; l < lines2; l++) {
-      const base = axis === 1 ? l * width : l;
-      for (let i = 0; i < n; i++) {
-        let m = -Infinity;
-        for (let t = lo; t <= hi; t++) {
-          const v = data[base + reflectIndex(i + t, n) * step] ?? -Infinity;
-          if (v > m) m = v;
-        }
-        out[base + i * step] = m;
-      }
-    }
-    return { width, height, data: out };
-  };
-  return pass(pass(src, 0), 1);
+  let max = -Infinity;
+  for (let dy = lo; dy < lo + size; dy++) {
+    const row = reflectIndex(y + dy, src.height) * src.width;
+    for (let dx = lo; dx < lo + size; dx++)
+      max = Math.max(max, src.data[row + reflectIndex(x + dx, src.width)] ?? -Infinity);
+  }
+  return max;
 }
 function sobel(gray, width, height) {
   const image = plane(width, height);
@@ -703,25 +860,31 @@ function linePolygon(baselines, index, region, obstacles, feats) {
 // src/markup/kraken/vectorize.ts
 function sato(map) {
   const { width, height } = map;
-  const neg = { width, height, data: map.data.map((v) => -v) };
+  const neg = plane(
+    width,
+    height,
+    map.data.map((v) => -v)
+  );
   const out = new Float32Array(width * height);
+  const [gr, gc, rr, rc, cc] = [0, 1, 2, 3, 4].map(() => plane(width, height));
+  if (!gr || !gc || !rr || !rc || !cc) throw new Error("the ridge filter needs five maps");
   for (let sigma = 1; sigma < 10; sigma += 2) {
     const sd = sigma / Math.SQRT2;
     const g = gaussianWeights(sd, 0, 8);
     const d = gaussianWeights(sd, 1, 8);
-    const gauss = (t, a, b) => correlate1d(correlate1d(t, a, 0, "constant"), b, 1, "constant");
-    const gr = gauss(neg, d, g);
-    const gc = gauss(neg, g, d);
-    const hrr = gauss(gr, d, g).data;
-    const hrc = gauss(gr, g, d).data;
-    const hcc = gauss(gc, g, d).data;
+    const gauss = (t, a, b, into) => correlate1d(correlate1d(t, a, 0, "constant", into), b, 1, "constant", into).data;
+    gauss(neg, d, g, gr);
+    gauss(neg, g, d, gc);
+    const hrr = gauss(gr, d, g, rr);
+    const hrc = gauss(gr, g, d, rc);
+    const hcc = gauss(gc, g, d, cc);
     const s2 = sigma * sigma;
     for (let i = 0; i < width * height; i++) {
-      const rr = hrr[i] ?? 0;
-      const cc = hcc[i] ?? 0;
-      const rc = hrc[i] ?? 0;
-      const half = (rr - cc) / 2;
-      const largest = (rr + cc) / 2 + Math.sqrt(rc * rc + half * half);
+      const yy = hrr[i] ?? 0;
+      const xx = hcc[i] ?? 0;
+      const xy = hrc[i] ?? 0;
+      const half = (yy - xx) / 2;
+      const largest = (yy + xx) / 2 + Math.sqrt(xy * xy + half * half);
       const v = s2 * Math.max(0, largest);
       if (v > (out[i] ?? 0)) out[i] = v;
     }
@@ -858,15 +1021,14 @@ function vectorizeLines(maps, threshold = 0.17, minLength = 5) {
   const blobs = components(bin);
   const areas = blobs.comps.map((c) => c.area);
   const extended = paths.map((p) => extendToBlob(p, blobs.labels, areas, w, h));
-  const fStart = maximumFilter(maps.start, 20).data;
-  const fEnd = maximumFilter(maps.end, 20).data;
+  const marker = (p) => maximumAt(maps.start, 20, p.x, p.y) - maximumAt(maps.end, 20, p.x, p.y);
   const out = [];
   for (let line of extended) {
     const l = line[0];
     const r = line.at(-1);
     if (l === void 0 || r === void 0) continue;
-    const ml = (fStart[l.y * w + l.x] ?? 0) - (fEnd[l.y * w + l.x] ?? 0);
-    const mr = (fStart[r.y * w + r.x] ?? 0) - (fEnd[r.y * w + r.x] ?? 0);
+    const ml = marker(l);
+    const mr = marker(r);
     if (ml > 0.2 && mr < -0.2) {
     } else if (ml < -0.2 && mr > 0.2) {
       line = [...line].reverse();
@@ -1124,13 +1286,21 @@ function tensorOf(p) {
 function heatmap(out, channel, width, height) {
   const p = plane(width, height);
   const base = channel * out.width * out.height;
+  const row = new Float32Array(out.width);
+  let done = -1;
   for (let y = 0; y < height; y++) {
     const sy = Math.min(out.height - 1, Math.floor(y * out.height / height));
+    if (sy === done) {
+      p.data.copyWithin(y * width, (y - 1) * width, y * width);
+      continue;
+    }
+    for (let sx = 0; sx < out.width; sx++)
+      row[sx] = 1 / (1 + Math.exp(-(out.data[base + sy * out.width + sx] ?? 0)));
     for (let x = 0; x < width; x++) {
       const sx = Math.min(out.width - 1, Math.floor(x * out.width / width));
-      const v = out.data[base + sy * out.width + sx] ?? 0;
-      p.data[y * width + x] = 1 / (1 + Math.exp(-v));
+      p.data[y * width + x] = row[sx] ?? 0;
     }
+    done = sy;
   }
   return p;
 }

@@ -1,6 +1,7 @@
-// Raster operations of the segmenter in plain TypeScript, each written to give the numbers of the
+// Raster operations of the segmenter in TypeScript (one loop in WebAssembly), each written to give the numbers of the
 // library Kraken calls for it (Pillow, scipy.ndimage, scikit-image), so that the port in kraken/
 // sees the same maps as Kraken does. Planes are row-major, `data[y * width + x]`.
+import { BLOCK, correlator } from "./correlate-wasm.ts";
 
 /** A single-channel float map. */
 export interface Plane {
@@ -299,79 +300,104 @@ function reflectIndex(i: number, n: number): number {
   return k < n ? k : period - 1 - k;
 }
 
+/** 1 for weights symmetric around the centre, −1 for antisymmetric ones, 0 for any other. */
+function symmetry(weights: Float64Array): -1 | 0 | 1 {
+  const mirrored = (t: number): number => weights[weights.length - 1 - t] ?? 0;
+  if (weights.every((w, t) => w === mirrored(t))) return 1;
+  return weights.every((w, t) => w === -mirrored(t)) ? -1 : 0;
+}
+
 /**
  * `scipy.ndimage.correlate1d` along `axis` (0 = rows, i.e. along y; 1 = along x): out[i] is the sum
- * of weights[t + r] · in[i + t] for t in −r…r.
+ * of weights[t + r] · in[i + t] for t in −r…r. The result goes to `into` when given: a map of the
+ * same size, which may be `src` itself.
  */
-export function correlate1d(src: Plane, weights: Float64Array, axis: 0 | 1, mode: EdgeMode): Plane {
+export function correlate1d(
+  src: Plane,
+  weights: Float64Array,
+  axis: 0 | 1,
+  mode: EdgeMode,
+  into?: Plane,
+): Plane {
   const { width, height, data } = src;
-  const taps = weights.length;
-  const r = (taps - 1) / 2;
+  const out = into ?? plane(width, height);
+  if (out.width !== width || out.height !== height)
+    throw new Error("a map is correlated into a map of the same size");
+  const r = (weights.length - 1) / 2;
+  const sign = symmetry(weights);
+  if (sign === 0) {
+    correlateAny(src, weights, axis, mode, out);
+    return out;
+  }
   // Symmetric (smoothing) and antisymmetric (derivative) weights pair up taps, as scipy does:
   // out = w[r]·in[i] + Σ w[r+t]·(in[i+t] ± in[i−t]).
-  let sign = 0;
-  if (weights.every((w, t) => w === weights[taps - 1 - t])) sign = 1;
-  else if (weights.every((w, t) => w === -(weights[taps - 1 - t] ?? 0))) sign = -1;
-  const centre = weights[r] ?? 0;
-  const out = new Float32Array(width * height);
+  const half = weights.slice(r);
   if (axis === 1) {
-    const line = new Float64Array(width + 2 * r);
+    const blocks = Math.ceil(width / BLOCK);
+    const { input, output, run } = correlator(half, sign < 0, "along", blocks);
     for (let y = 0; y < height; y++) {
       const base = y * width;
-      for (let i = -r; i < width + r; i++) {
-        let v = 0;
-        if (i >= 0 && i < width) v = data[base + i] ?? 0;
-        else if (mode === "reflect") v = data[base + reflectIndex(i, width)] ?? 0;
-        line[i + r] = v;
+      input.set(data.subarray(base, base + width), r);
+      for (let i = 1; i <= r; i++) {
+        const mirrored = mode === "reflect";
+        input[r - i] = mirrored ? (data[base + reflectIndex(-i, width)] ?? 0) : 0;
+        input[r + width - 1 + i] = mirrored
+          ? (data[base + reflectIndex(width - 1 + i, width)] ?? 0)
+          : 0;
       }
-      for (let i = 0; i < width; i++) {
-        let s = 0;
-        const c = i + r;
-        if (sign === 0) {
-          for (let t = 0; t < taps; t++) s += (weights[t] ?? 0) * (line[i + t] ?? 0);
-        } else {
-          s = centre * (line[c] ?? 0);
-          for (let t = 1; t <= r; t++)
-            s += (weights[r + t] ?? 0) * ((line[c + t] ?? 0) + sign * (line[c - t] ?? 0));
-        }
-        out[base + i] = s;
-      }
+      run();
+      out.data.set(output.subarray(0, width), base);
     }
-    return { width, height, data: out };
+    return out;
   }
-  // Along y: whole rows at a time, so the inner loop walks memory in order.
-  const acc = new Float64Array(width);
-  const rowAt = (yy: number): number => {
-    if (yy >= 0 && yy < height) return yy * width;
-    return mode === "constant" ? -1 : reflectIndex(yy, height) * width;
-  };
-  for (let y = 0; y < height; y++) {
-    acc.fill(0);
-    if (sign === 0) {
-      for (let t = 0; t < taps; t++) {
-        const w = weights[t] ?? 0;
-        const row = rowAt(y + t - r);
-        if (w === 0 || row < 0) continue;
-        for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + w * (data[row + x] ?? 0);
-      }
-    } else {
-      const row = y * width;
-      for (let x = 0; x < width; x++) acc[x] = centre * (data[row + x] ?? 0);
-      for (let t = 1; t <= r; t++) {
-        const w = weights[r + t] ?? 0;
-        if (w === 0) continue;
-        const a = rowAt(y + t);
-        const b = rowAt(y - t);
-        const sw = sign * w;
-        if (a >= 0) for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + w * (data[a + x] ?? 0);
-        if (b >= 0)
-          for (let x = 0; x < width; x++) acc[x] = (acc[x] ?? 0) + sw * (data[b + x] ?? 0);
-      }
+  // Along y: strips of BLOCK columns, so that all the rows a tap reaches lie side by side.
+  const { input, output, run } = correlator(half, sign < 0, "down", height);
+  for (let x0 = 0; x0 < width; x0 += BLOCK) {
+    const columns = Math.min(BLOCK, width - x0);
+    for (let y = -r; y < height + r; y++) {
+      const inside = y >= 0 && y < height;
+      const from = (inside ? y : reflectIndex(y, height)) * width + x0;
+      const to = (y + r) * BLOCK;
+      if (inside || mode === "reflect")
+        for (let k = 0; k < columns; k++) input[to + k] = data[from + k] ?? 0;
+      else for (let k = 0; k < columns; k++) input[to + k] = 0;
     }
-    const base = y * width;
-    for (let x = 0; x < width; x++) out[base + x] = acc[x] ?? 0;
+    run();
+    for (let y = 0; y < height; y++) {
+      const to = y * width + x0;
+      for (let k = 0; k < columns; k++) out.data[to + k] = output[y * BLOCK + k] ?? 0;
+    }
   }
-  return { width, height, data: out };
+  return out;
+}
+
+/** `correlate1d` with weights of no symmetry, one tap after another. */
+function correlateAny(
+  src: Plane,
+  weights: Float64Array,
+  axis: 0 | 1,
+  mode: EdgeMode,
+  out: Plane,
+): void {
+  const { width, height } = src;
+  const r = (weights.length - 1) / 2;
+  const n = axis === 1 ? width : height;
+  const lines = axis === 1 ? height : width;
+  const step = axis === 1 ? 1 : width;
+  const line = new Float64Array(n);
+  for (let l = 0; l < lines; l++) {
+    const base = axis === 1 ? l * width : l;
+    for (let i = 0; i < n; i++) line[i] = src.data[base + i * step] ?? 0;
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let t = -r; t <= r; t++) {
+        const at = i + t;
+        if (mode === "reflect") s += (weights[t + r] ?? 0) * (line[reflectIndex(at, n)] ?? 0);
+        else if (at >= 0 && at < n) s += (weights[t + r] ?? 0) * (line[at] ?? 0);
+      }
+      out.data[base + i * step] = s;
+    }
+  }
 }
 
 /**
@@ -407,33 +433,22 @@ export function gaussianFilter(
   truncate = 4,
 ): Plane {
   const along0 = correlate1d(src, gaussianWeights(sigma, orders[0], truncate), 0, mode);
-  return correlate1d(along0, gaussianWeights(sigma, orders[1], truncate), 1, mode);
+  return correlate1d(along0, gaussianWeights(sigma, orders[1], truncate), 1, mode, along0);
 }
 
-/** `scipy.ndimage.maximum_filter(size)` with mirrored edges: window offsets −⌊size/2⌋ … size−⌊size/2⌋−1. */
-export function maximumFilter(src: Plane, size: number): Plane {
+/**
+ * One pixel of `scipy.ndimage.maximum_filter(size)` with mirrored edges: the greatest value of the
+ * window of offsets −⌊size/2⌋ … size−⌊size/2⌋−1 around (x, y).
+ */
+export function maximumAt(src: Plane, size: number, x: number, y: number): number {
   const lo = -Math.floor(size / 2);
-  const hi = size - Math.floor(size / 2) - 1;
-  const pass = (p: Plane, axis: 0 | 1): Plane => {
-    const { width, height, data } = p;
-    const out = new Float32Array(width * height);
-    const n = axis === 1 ? width : height;
-    const lines = axis === 1 ? height : width;
-    const step = axis === 1 ? 1 : width;
-    for (let l = 0; l < lines; l++) {
-      const base = axis === 1 ? l * width : l;
-      for (let i = 0; i < n; i++) {
-        let m = -Infinity;
-        for (let t = lo; t <= hi; t++) {
-          const v = data[base + reflectIndex(i + t, n) * step] ?? -Infinity;
-          if (v > m) m = v;
-        }
-        out[base + i * step] = m;
-      }
-    }
-    return { width, height, data: out };
-  };
-  return pass(pass(src, 0), 1);
+  let max = -Infinity;
+  for (let dy = lo; dy < lo + size; dy++) {
+    const row = reflectIndex(y + dy, src.height) * src.width;
+    for (let dx = lo; dx < lo + size; dx++)
+      max = Math.max(max, src.data[row + reflectIndex(x + dx, src.width)] ?? -Infinity);
+  }
+  return max;
 }
 
 // --- scikit-image ----------------------------------------------------------------------------

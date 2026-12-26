@@ -13,7 +13,8 @@ import {
   components,
   correlate1d,
   gaussianWeights,
-  maximumFilter,
+  maximumAt,
+  plane,
   polylineLength,
   skeletonize,
 } from "../raster.ts";
@@ -21,27 +22,34 @@ import {
 /** Kraken's ridge filter: the Sato tubeness over sigmas 1, 3, 5, 7, 9 with truncation at 8 std. */
 export function sato(map: Plane): Plane {
   const { width, height } = map;
-  const neg: Plane = { width, height, data: map.data.map((v) => -v) };
+  const neg = plane(
+    width,
+    height,
+    map.data.map((v) => -v),
+  );
   const out = new Float32Array(width * height);
+  // The maps of a scale are written over at the next one: a spread has some 8 million pixels.
+  const [gr, gc, rr, rc, cc] = [0, 1, 2, 3, 4].map(() => plane(width, height));
+  if (!gr || !gc || !rr || !rc || !cc) throw new Error("the ridge filter needs five maps");
   for (let sigma = 1; sigma < 10; sigma += 2) {
     const sd = sigma / Math.SQRT2;
     const g = gaussianWeights(sd, 0, 8);
     const d = gaussianWeights(sd, 1, 8);
     // gaussian_filter(t, sd, order=(a, b)): along y with order a, then along x with order b.
-    const gauss = (t: Plane, a: Float64Array, b: Float64Array): Plane =>
-      correlate1d(correlate1d(t, a, 0, "constant"), b, 1, "constant");
-    const gr = gauss(neg, d, g);
-    const gc = gauss(neg, g, d);
-    const hrr = gauss(gr, d, g).data;
-    const hrc = gauss(gr, g, d).data;
-    const hcc = gauss(gc, g, d).data;
+    const gauss = (t: Plane, a: Float64Array, b: Float64Array, into: Plane): Float32Array =>
+      correlate1d(correlate1d(t, a, 0, "constant", into), b, 1, "constant", into).data;
+    gauss(neg, d, g, gr);
+    gauss(neg, g, d, gc);
+    const hrr = gauss(gr, d, g, rr);
+    const hrc = gauss(gr, g, d, rc);
+    const hcc = gauss(gc, g, d, cc);
     const s2 = sigma * sigma;
     for (let i = 0; i < width * height; i++) {
-      const rr = hrr[i] ?? 0;
-      const cc = hcc[i] ?? 0;
-      const rc = hrc[i] ?? 0;
-      const half = (rr - cc) / 2;
-      const largest = (rr + cc) / 2 + Math.sqrt(rc * rc + half * half);
+      const yy = hrr[i] ?? 0;
+      const xx = hcc[i] ?? 0;
+      const xy = hrc[i] ?? 0;
+      const half = (yy - xx) / 2;
+      const largest = (yy + xx) / 2 + Math.sqrt(xy * xy + half * half);
       const v = s2 * Math.max(0, largest);
       if (v > (out[i] ?? 0)) out[i] = v;
     }
@@ -206,15 +214,16 @@ export function vectorizeLines(maps: Heatmaps, threshold = 0.17, minLength = 5):
   const blobs = components(bin);
   const areas = blobs.comps.map((c) => c.area);
   const extended = paths.map((p) => extendToBlob(p, blobs.labels, areas, w, h));
-  const fStart = maximumFilter(maps.start, 20).data;
-  const fEnd = maximumFilter(maps.end, 20).data;
+  // Kraken filters both marker maps whole (maximum over 20 × 20) and reads them at the line ends.
+  const marker = (p: Px): number =>
+    maximumAt(maps.start, 20, p.x, p.y) - maximumAt(maps.end, 20, p.x, p.y);
   const out: Px[][] = [];
   for (let line of extended) {
     const l = line[0];
     const r = line.at(-1);
     if (l === undefined || r === undefined) continue;
-    const ml = (fStart[l.y * w + l.x] ?? 0) - (fEnd[l.y * w + l.x] ?? 0);
-    const mr = (fStart[r.y * w + r.x] ?? 0) - (fEnd[r.y * w + r.x] ?? 0);
+    const ml = marker(l);
+    const mr = marker(r);
     if (ml > 0.2 && mr < -0.2) {
       // already from start to end
     } else if (ml < -0.2 && mr > 0.2) {

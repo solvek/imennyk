@@ -126,13 +126,21 @@ function tensorOf(p: Prepared): Float32Array {
 function heatmap(out: NetOutput, channel: number, width: number, height: number): Plane {
   const p = plane(width, height);
   const base = channel * out.width * out.height;
+  const row = new Float32Array(out.width);
+  let done = -1;
   for (let y = 0; y < height; y++) {
     const sy = Math.min(out.height - 1, Math.floor((y * out.height) / height));
+    if (sy === done) {
+      p.data.copyWithin(y * width, (y - 1) * width, y * width);
+      continue;
+    }
+    for (let sx = 0; sx < out.width; sx++)
+      row[sx] = 1 / (1 + Math.exp(-(out.data[base + sy * out.width + sx] ?? 0)));
     for (let x = 0; x < width; x++) {
       const sx = Math.min(out.width - 1, Math.floor((x * out.width) / width));
-      const v = out.data[base + sy * out.width + sx] ?? 0;
-      p.data[y * width + x] = 1 / (1 + Math.exp(-v));
+      p.data[y * width + x] = row[sx] ?? 0;
     }
+    done = sy;
   }
   return p;
 }

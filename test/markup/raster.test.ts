@@ -7,7 +7,7 @@ import {
   correlate1d,
   gaussianWeights,
   luma,
-  maximumFilter,
+  maximumAt,
   plane,
   resizeLanczos,
   skeletonize,
@@ -78,7 +78,9 @@ describe("scipy.ndimage", () => {
   it("takes the maximum over a window of offsets −size/2 … size/2 − 1", () => {
     const p = plane(6, 1, new Float32Array([0, 0, 0, 5, 0, 0]));
     // scipy.ndimage.maximum_filter([0, 0, 0, 5, 0, 0], size=4)
-    expect([...maximumFilter(p, 4).data]).toEqual([0, 0, 5, 5, 5, 5]);
+    expect([0, 1, 2, 3, 4, 5].map((x) => maximumAt(p, 4, x, 0))).toEqual([0, 0, 5, 5, 5, 5]);
+    const column = plane(1, 6, p.data);
+    expect([0, 1, 2, 3, 4, 5].map((y) => maximumAt(column, 4, 0, y))).toEqual([0, 0, 5, 5, 5, 5]);
   });
 });
 
