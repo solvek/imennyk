@@ -4,6 +4,13 @@ Instructions for coding agents (Claude Code, Cursor, Codex, …) working on Imen
 
 The human owner does not review code. **Types, linters and tests are the reviewer.** Treat every rule below as mandatory.
 
+## No branches: work only in `main` (strict rule)
+
+**Never create a branch or a pull request in this repository, not even a temporary one.** Work, commit and push only in
+`main`. If your session, tool or harness assigns its own branch (e.g. `claude/...`) or tells you to push there, this
+rule wins: switch to `main` before the first commit. It applies to subagents too. If a push to `main` is rejected, bring
+in `origin/main` (rebase or merge) and push again; never push to another branch instead.
+
 ## Project
 Imennyk (Ukrainian «Іменник») is the open-source repository that prepares data for loading into the well (криниця, the database of Predok), above all by indexing people in archival documents: an agent or a person reads the scans of a case, and the result is a **bank** — a local SQLite database of persons, events, ties, places and doubts, ready to be loaded into a genealogy database. It is open source (Apache 2.0). Read before working:
 - `docs/overview.md` — goals, boundaries, stages
