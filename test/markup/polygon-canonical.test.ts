@@ -1,5 +1,6 @@
 // A segment polygon with six-decimal fractions is canonical and is accepted by the bank (migration 0022).
-// Before 0022 the bank refused some of them (SQLite parses 0.002877 and similar with a last-bit error).
+// Before 0022 the bank refused some of them: SQLite 3.46 (Node 22) reads 279 of the million fractions
+// with a last-bit error, 0.002877 among them; SQLite 3.54 (Node 24) reads all of them exactly.
 import { describe, expect, it } from "vitest";
 import { openCaseDb } from "../../src/indexing/db.ts";
 import { polygonShape, writeModelLayout } from "../../src/markup/bank.ts";
@@ -48,28 +49,23 @@ describe("canonical polygons with six decimals", () => {
     expect(out).toMatchObject({ status: "written", segments: 1 });
   });
 
-  it("writes random polygons with six-decimal coordinates", () => {
+  it("writes polygons all over the scan, with the fractions SQLite 3.46 misreads", () => {
     const { db, scan } = bank();
-    let written = 0;
-    for (let t = 0; t < 200; t++) {
-      const a = Math.floor(Math.random() * 1000000) / 1e6;
-      const b = Math.floor(Math.random() * 1000000) / 1e6;
-      const c = Math.floor(Math.random() * 1000000) / 1e6;
-      const d = Math.floor(Math.random() * 1000000) / 1e6;
-      const x0 = Math.min(a, c);
-      const y0 = Math.min(b, d);
-      const x1 = Math.max(a, c) + 1e-6;
-      const y1 = Math.max(b, d) + 1e-6;
-      const out = writeModelLayout(db, {
+    const misread = [2877, 5754, 11227, 11508, 22454];
+    const spread = Array.from({ length: 195 }, (_, i) => (i * 104729) % 999_983);
+    const starts = [...misread, ...spread];
+    const written = starts.map((x, i) => {
+      const y = starts[(i + 7) % starts.length] ?? 0;
+      const polygon = box(x / 1e6, y / 1e6, (x + 17) / 1e6, (y + 13) / 1e6);
+      return writeModelLayout(db, {
         scanId: scan,
         md5: MD5,
         width: 600,
         height: 800,
-        result: result(box(x0, y0, Math.min(x1, 1), Math.min(y1, 1)), `rand-seg ${t}`),
+        result: result(polygon, `spread-seg ${String(i)}`),
         createdAt: AT,
-      });
-      if (out.status === "written") written++;
-    }
-    expect(written).toBe(200);
+      }).status;
+    });
+    expect(new Set(written)).toEqual(new Set(["written"]));
   });
 });
