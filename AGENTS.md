@@ -44,6 +44,9 @@ Glossary (as in Predok):
 - `skills/imennyk/scripts/*.mjs` and `scripts/migrations/` are built from `src/`: never edit them by hand; run `pnpm build:skill` after every change in `src/` and commit the result with it (a test fails when they differ).
 - Links in the skill stay inside `skills/imennyk/`; commands there are `node <скіл>/scripts/…`, not `pnpm`.
 
+## Repository skills
+`.claude/skills/prd-stack/` (`/prd-stack <set of cases>`; a symlink in `.cursor/skills/`) brings up the indexing stack of the owner and indexes a set of cases into banks kept on Google Drive. It is for work in this repository, not part of the published skill.
+
 ## Shared library
 The code Imennyk shares with Predok lives in the public repository github.com/solvek/predok-commons and comes in as the dependency `@predok/commons`, pinned to a version tag in `package.json`. Never copy its modules into this repository: a change goes into predok-commons, which tags a new version by itself after a green CI run there, and the hourly workflow `.github/workflows/commons.yml` here raises the pin to the newest tag, rebuilds the skill scripts, runs the checks and commits (owner's decision, 2026-12-19); to take a tag at once, start that workflow by hand. `src/living.ts`, `src/indexing/attribute-types.ts`, `esc` of `src/gortach/html.ts` and the keys and look of `src/gortach/scan-hotkeys.ts` re-export from it, and the page of a scan in Gortach is built on its scan viewer (`scan-viewer/`, shared with the read-only viewer of Predok; Gortach adds only its editing), so the rest of the code and the tests keep their imports; `pnpm build:skill` bundles it into the skill scripts.
 
