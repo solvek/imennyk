@@ -7,6 +7,7 @@ Before reading a new document type — the type's file in [document-types/](docu
 
 ## Input
 - Scans of one case. FamilySearch scans — [familysearch-scans.md](familysearch-scans.md). A scan is named by its image number («603»); a prefix (`n_003`, `n_057-058`) only when the number is ambiguous. The scan name becomes the page of the citation.
+- **Wikimedia Commons PDFs:** for a multi-page PDF on Wikimedia Commons (`https://commons.wikimedia.org/wiki/File:<name>.pdf`), each scan has its own page URL: `https://commons.wikimedia.org/w/index.php?title=File:<name>.pdf&page=<N>` (1-based page number). Put this per-page URL in `scans.json` (`url`) so every citation links directly to the scan.
 - Facts about the case from the owner: repository, call number, title, link to the scans; for several parishes in a case, the first scan of each.
 - Optional: an HTR transcription (`<scan>.txt`, `<scan>.lines.json`). It is only a hint at where a line is and which words to look for; we always read from the scan.
 

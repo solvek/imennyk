@@ -21,6 +21,7 @@ Check: `node <skill>/scripts/workspace.mjs case <key>` shows the person's folder
 A scan's link is the citation page: following it, a person must see the same scan online, and `pack` requires a public address for every scan with a reading ([submit.md](submit.md)). A local path is not a link. Work out the links yourself from file and folder names, check them, and only then write them into the bank.
 
 - **FamilySearch.** `<IGN>` in the folder and file name is the image group number (DGS); the number at the end is the image number in the group. Candidate: `https://www.familysearch.org/search/film/<IGN>?i=<number − 1>` (`i` counts from zero). This rule is a hypothesis that the control check below tests.
+- **Wikimedia Commons PDFs.** For a multi-page PDF (`https://commons.wikimedia.org/wiki/File:<name>.pdf`), each scan has its own page URL: `https://commons.wikimedia.org/w/index.php?title=File:<name>.pdf&page=<N>` (1-based page number).
 - **Other sources** (archive website, Google Drive etc.): look in folder and file names for a call number, case number, file id; if the person gave links to a few scans, derive the rule from them.
 - **Unclear: ask the person** where the scans come from and how to open one scan online. Do not invent links. No online copy: tell the person that the bank can then be indexed and reviewed, but `pack` will not accept it.
 
