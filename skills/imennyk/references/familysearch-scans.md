@@ -113,6 +113,9 @@ The same signed-in Chrome also gives pedigrees: a tab on `familysearch.org` call
 |---|---|
 | `curl 127.0.0.1:9222/json/version` empty | Chrome does not listen on the port: `systemctl status chrome-headless`, `journalctl -u chrome-headless`; check that `xvfb.service` is active |
 | «Access Denied, Error 15» | User-Agent contains `Headless` or Chrome runs with `--headless`: check `json/version` |
+| `POST ident.familysearch.org/login` returns `200`, then browser lands on `https://ident.familysearch.org/` with `503 Service Unavailable` | The login succeeded and returned JSON `{"redirectUrl":"https://ident.familysearch.org/oauth2/authorize?..."}`, but the frontend dropped the path. Capture `redirectUrl` from the `/login` XHR response and navigate directly to it to complete sign-in (`www.familysearch.org/en/home/portal/`). |
+| `fetch` to `www.familysearch.org/dz/v1/…/dist.jpg` returns `403` `text/html` (Imperva/Incapsula script) even when signed in and `list()` works | Bot protection blocks the cookie-based `www.familysearch.org/dz/v1` endpoint. Use `familysearch-download.mjs` (`sg30p0.familysearch.org/.../dist.jpg` with the viewer's `Authorization` header). Classify `403` or `text/html` as `DOWNLOAD_CAPTCHA` (stop, do not retry in a loop) — only `401` is `DOWNLOAD_AUTH_REQUIRED`. |
+| «This account has been suspended» on `ident.familysearch.org` | Account is blocked by FamilySearch: stop and ask the owner for another account |
 | `no tile base (not logged in or viewer failed)` in the helper | session dropped or the image did not open: open a tab with that link and look at the page |
 | `tiles N/M` | not all tiles loaded in time: repeat; check the network |
 | `chrome://inspect` empty | no tunnel to 9222, or `localhost:9222` not added in Configure |
