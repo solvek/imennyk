@@ -11,7 +11,7 @@ import {
 } from "./chunk-2ESISUFS.mjs";
 import {
   external_exports
-} from "./chunk-MPNXLOU2.mjs";
+} from "./chunk-IVKJXUEN.mjs";
 
 // node_modules/.pnpm/@predok+commons@https+++codeload.github.com+solvek+predok-commons+tar.gz+960d6742cb9c618d5442b3ceb266379fb17fb41e/node_modules/@predok/commons/src/attribute-types.mjs
 var ATTRIBUTE_TYPES = [

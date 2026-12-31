@@ -2,11 +2,13 @@
 import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);
 import {
   WORKSPACE_FILE,
-  __toESM,
-  external_exports,
   require_dist,
   setWorkspaceCredit
-} from "./chunk-MPNXLOU2.mjs";
+} from "./chunk-BKV6X7B2.mjs";
+import {
+  __toESM,
+  external_exports
+} from "./chunk-IVKJXUEN.mjs";
 
 // src/credits/local.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

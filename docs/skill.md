@@ -7,7 +7,7 @@
 |---|---|---|
 | `skills/imennyk/SKILL.md` | агент | короткий вхід: терміни, що прочитати на якому кроці, таблиця скриптів, правила |
 | `skills/imennyk/references/` | агент | по файлу на тему: `workspace.md`, `predok-login.md`, `dictionaries.md`, `markup.md`, `workflow.md` (читання), `review.md` (Гортач), `search.md`, `export.md` (експорт у GLX), `submit.md` (надсилання й юніти), `offline.md` (робота без Предка), `long-runs.md` (велика справа нарядом Ordo, модель для читання), FamilySearch, типи документів, довідка для читання |
-| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `workspace`, `imennyk`, `markup`, `read-batch`, `search`, `export`) і спільні chunk-и; міграції банки поруч |
+| `skills/imennyk/scripts/*.mjs`, `migrations/` | агент | **зібрані** з `src/` CLI (`indexing`, `gortach`, `familysearch-tree`, `familysearch-download`, `workspace`, `imennyk`, `markup`, `read-batch`, `search`, `export`) і спільні chunk-и; міграції банки поруч |
 | `skills/imennyk/scripts/familysearch-scan/`, `scan-crops/` | агент | помічники, перенесені з Предка як є (Chrome по CDP, ImageMagick); переписуються на етапі 3 |
 | `skills/imennyk/assets/` | людина, `markup.mjs` | зразки `imennyk.yaml` (робоча тека) і `operator.yaml`; модель розмітки `blla.onnx` з описом походження (`blla.onnx.md`) |
 | `.claude-plugin/` | Claude Code | `plugin.json` і `marketplace.json`: репозиторій — маркетплейс з одним плугіном `imennyk` |
@@ -27,7 +27,7 @@
 ```bash
 pnpm build:skill
 ```
-`src/skill/build.ts` збирає esbuild-ом вісім CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
+`src/skill/build.ts` збирає esbuild-ом десять CLI в ES-модулі з `zod` і `yaml` усередині (спільне — у `chunk-*.mjs`) і копіює міграції. Без мінімізації й часу збирання, тож той самий код дає той самий текст. Зібрані файли комітимо разом зі зміною в `src/`: `pnpm test` падає, коли вони розійшлися з кодом, і називає застарілий файл.
 
 `sharp` і `onnxruntime-node` у збірку не входять (нативний код однієї платформи, десятки мегабайтів): їх потребує лише розмітка, і `markup.mjs` бере їх із теки середовища, яку людина ставить однією командою `npm install --prefix …` ([markup.md](markup.md)); `read-batch.mjs prepare` бере звідти ж `sharp` для вирізок ([batch-reading.md](batch-reading.md)). Решта скриптів і довідки обох команд працюють без них. `@anthropic-ai/sdk` — лише типи запитів і результатів пакета: у збірці його коду немає, Іменник API не викликає.
 

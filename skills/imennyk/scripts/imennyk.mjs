@@ -9,19 +9,21 @@ import {
   parseSnapshot,
   pullIndex,
   snapshotFile
-} from "./chunk-76RH57TI.mjs";
+} from "./chunk-33XRCIKG.mjs";
 import {
   readOperator
-} from "./chunk-IIGSTSB3.mjs";
+} from "./chunk-QU2PD5ZN.mjs";
 import {
   schemaObjects,
   selectRows
-} from "./chunk-ENQLDBQW.mjs";
+} from "./chunk-IEUFTG5W.mjs";
 import {
-  external_exports,
   localCase,
   localWorkspace
-} from "./chunk-MPNXLOU2.mjs";
+} from "./chunk-BKV6X7B2.mjs";
+import {
+  external_exports
+} from "./chunk-IVKJXUEN.mjs";
 
 // src/predok/cli.ts
 import { spawn } from "node:child_process";
@@ -406,6 +408,7 @@ var package_default = {
     indexing: "tsx src/indexing/cli.ts",
     gortach: "tsx src/gortach/cli.ts",
     "familysearch:tree": "tsx src/familysearch/tree/cli.ts",
+    "familysearch:download": "tsx src/familysearch/download/cli.ts",
     read: "tsx src/read/cli.ts",
     "read-batch": "tsx src/read/batch-cli.ts",
     workspace: "tsx src/workspace/cli.ts",

@@ -20,7 +20,7 @@ Agents (Claude Code, Cursor) connect to `http://127.0.0.1:9222` over CDP: `chrom
 - **Chrome 136+ ignores `--remote-debugging-port` with the default profile.** Hence a separate profile (`--user-data-dir=/var/lib/chrome-profile`).
 - **The DevTools screencast window (`chrome://inspect`) does not pass the keyboard** to input fields: you cannot sign in that way. For a human, noVNC: `ssh -N -L 6080:127.0.0.1:6080 <host>`, then `http://localhost:6080/vnc.html` (no password). Paste text through the noVNC panel.
 - **The session can drop** (inactivity, security checks). Sign: the FamilySearch tab shows the sign-in page instead of the viewer, or `view=explore` is missing. Then ask the owner to sign in again through noVNC: Chrome remembers the login and password (profile `/var/lib/chrome-profile`), the form fills itself, so one click on «Sign in» is enough. The agent signs in itself: `node <skill>/scripts/familysearch-scan/login.mjs <.env file>` takes `FAMILY_SEARCH_USER` and `FAMILY_SEARCH_PASSWORD` from the environment or from the given `.env` (default: `.env` of the current folder), types them through CDP and prints only «signed in» or an error; the password contains `#` and `$`, so the file is read as is, not through `--env-file`. The values are never printed or stored.
-- **Do not pull session cookies or tokens out of the browser** into files or environment variables. Everything that needs the session is done inside the browser (see below); only scans go to disk.
+- **Do not pull session cookies or tokens out of the browser** into files or environment variables. Everything that needs the session is done inside the browser (see below); only scans go to disk. The one exception is the header `familysearch-download.mjs` holds in memory while it runs.
 - **`fetch()` from the page to `sg30p0.familysearch.org` (CORS) fails**, but `<img>` works. So scans are taken as tiles through `Image` and CDP `Network.getResponseBody`, not through `fetch`.
 - Open a new tab with `PUT http://127.0.0.1:9222/json/new?<url>` and close it after work (`/json/close/<id>`) so tabs do not pile up.
 
@@ -31,7 +31,21 @@ An image group (DGS, an id like `TH-7791-147528-782-7`) is the sequence of image
 - **How to collect the arks of all images in a group.** Open the first image of the group in the viewing window and step through the group with the right arrow key (`ArrowRight` through CDP `Input.dispatchKeyEvent`); after each step read `location.href` and the number from «Image N of M». The result is `scans.tsv` in the case workspace with columns `scan` (`n_048`), `ark`, `url`. The address updates with a small delay, so wait for the image number to change before reading.
 - **Group key**: from `groupId=` in the address; it is also in the tab title («Церковні записи, Волинська духовна консисторія (ф. 35), 1918-1939: …»), along with the date range and record types of the case.
 
-## Full-size scan
+## Downloading a whole image group: `familysearch-download.mjs` (the current way)
+To get the scans of a case onto disk, use this command: it saves every frame of the group as the full-size JPEG the image server gives (`dist.jpg`), one request per frame, no stitching and no ImageMagick. The tile helpers in "Full-size scan" below are the older route.
+
+```
+node <skill>/scripts/familysearch-download.mjs download <DGS or …/search/film/<DGS> link> --out /var/tmp/<case>
+```
+
+- **Needs** the signed-in Chrome on `127.0.0.1:9222` (above). Keep a viewer tab with any image open there: the command reloads it to read the header below. Without one it opens the group itself.
+- **How it works.** The list of frames is asked inside the browser: `https://www.familysearch.org/service/records/storage/dascloud/das/v2/dgs:<DGS>`, then its `children` link, sorted by `order`. Each frame is `https://sg30p0.familysearch.org/service/records/storage/deepzoomcloud/dz/v1/apid:<apid>/dist.jpg`, fetched by the command itself (a `fetch` from the page fails on CORS) with the `Authorization` header the viewer sends to that server. The header is read from the viewer's requests over DevTools and stays in the memory of the process: do not print it, save it or put it anywhere else. This is the one exception to "do not pull tokens out of the browser".
+- **Pace.** By default 3 minutes between frames plus up to 1 minute at random (about 17 frames an hour, so a book of 300 frames takes most of a day: run it in the background). On HTTP 429 it waits 30, 45, 60, then 90 minutes (plus up to 5) and goes on; after 6 in a row it stops. Do not shorten the pauses without the person's word: the site limits fast downloads. Run one download at a time per account.
+- **Stops at once** on a captcha or HTTP 403 (`DOWNLOAD_CAPTCHA`), a missing frame or a strange answer. Do not retry in a loop: tell the person. After a stop on `DOWNLOAD_RATE_LIMITED`, start again with `--initial-wait-min 30`.
+- **Continuing.** Frames already in the folder are skipped, so the same command finishes an interrupted download. `--from N --to N` takes a part (positions in the group). Files are named by the frame name of the group. `--help` lists the other options (pause, cooldown, `--json`).
+- The command does not record image links: collect them as in "Image numbers and links".
+
+## Full-size scan by tiles (older route)
 The viewer shows the image as a tile pyramid (Deep Zoom): `https://sg30p0.familysearch.org/service/records/storage/deepzoomcloud/dz/v1/apid:<id>/image_files/<level>/<column>_<line>.jpg`. `apid` is the internal image id, visible only in tile addresses in the open viewer, not in the ark. Level 9 is a thumbnail, the highest (13 in our cases) is full resolution (~6200×5000 px). A tile is 256×256 px, with a 1 px overlap between tiles (257/258 px).
 
 Helper [`scripts/familysearch-scan/scan.mjs`](../scripts/familysearch-scan/scan.mjs) (needs ImageMagick and Chrome):
