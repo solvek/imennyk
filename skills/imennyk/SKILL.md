@@ -57,7 +57,7 @@ Imennyk prepares data for loading into a genealogy database: the agent reads the
 | `node <skill>/scripts/imennyk.mjs <pack\|submit\|units> …` | bank batch, submission to Predok, units | [submit.md](references/submit.md) |
 | `node <skill>/scripts/familysearch-tree.mjs <fetch\|ingest> <case>` | a FamilySearch tree into a bank | [familysearch-tree.md](references/familysearch-tree.md) |
 | `node <skill>/scripts/scan-crops/crops.mjs <scan.jpg> <dir>` | strips of a spread with a ruler; needs ImageMagick (`magick`) | [workflow.md](references/workflow.md) |
-| `node <skill>/scripts/familysearch-download.mjs download <group> --out <dir>` | full-size scans of a FamilySearch image group, slowly; needs Chrome on `127.0.0.1:9222`; `--json` | [familysearch-scans.md](references/familysearch-scans.md) |
+| `node <skill>/scripts/familysearch-download.mjs download <group> --out <dir>` | full-size scans of a FamilySearch image group, one by one with rests; needs Chrome on `127.0.0.1:9222`; `--json` | [familysearch-scans.md](references/familysearch-scans.md) |
 | `node <skill>/scripts/familysearch-scan/*.mjs` | FamilySearch scans by tiles (older route); needs Chrome on `127.0.0.1:9222` and ImageMagick | [familysearch-scans.md](references/familysearch-scans.md) |
 
 ## Rules

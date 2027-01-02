@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runDownload } from "../../src/familysearch/download/command.ts";
+import { runMemory } from "../../src/familysearch/download/pace.ts";
 import { runTree } from "../../src/familysearch/tree/command.ts";
 import { runIndexing } from "../../src/indexing/command.ts";
 import { runMarkup } from "../../src/markup/command.ts";
@@ -193,9 +194,10 @@ const CLIS: readonly Cli[] = [
         stdout: (t) => c.out.push(t),
         stderr: (t) => c.err.push(t),
         now: () => new Date("2026-12-01T00:00:00Z"),
-        clock: { sleep: () => Promise.resolve(), random: () => 0 },
+        clock: { now: () => 0, sleep: () => Promise.resolve(), random: () => 0 },
         openGroup: () => Promise.reject(new Error("not for help")),
         openFolder: () => ({ has: () => false, save: () => undefined }),
+        openPace: () => runMemory(),
       });
       return finish(code, c);
     },

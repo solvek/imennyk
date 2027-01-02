@@ -11,12 +11,13 @@ import {
   type ImageGroup,
   type ScanFolder,
 } from "./download.ts";
+import { runMemory, type PaceMemory } from "./pace.ts";
 
 const DEVTOOLS = "http://127.0.0.1:9222";
 
 const HELP: Readonly<Record<string, string>> = {
   "": `usage: familysearch-download <command> [options]
-  download <group>   full-size scans of a FamilySearch image group, slowly, through the signed-in Chrome
+  download <group>   full-size scans of a FamilySearch image group, one by one, through the signed-in Chrome
 
   Every command takes --help and --json. The Chrome of the host must be up and signed in
   (references/familysearch-scans.md). Exit codes: 0 done, 1 error or stopped, 2 wrong arguments.`,
@@ -25,11 +26,14 @@ const HELP: Readonly<Record<string, string>> = {
   Saves each frame as DIR/<frame name>.jpeg; frames already there are skipped, so running the
   command again continues an interrupted download.
   --from N, --to N     positions in the group, counted from 1 (default: all)
-  --pause-s S          pause between frames, seconds (default 180)
-  --jitter-s S         random addition to the pause, up to S seconds (default 60)
-  --cooldown-every N   a long pause after every N saved frames (default 0: never)
+  --pause-s S          pause between frames, seconds (default ${String(DEFAULT_PACE.pauseSeconds)})
+  --jitter-s S         random addition to the pause, up to S seconds (default ${String(DEFAULT_PACE.jitterSeconds)})
+  --cooldown-every N   a long rest after every N saved frames, 0 is never (default ${String(DEFAULT_PACE.cooldownEvery)})
   --cooldown-min M     its length in minutes (default 35)
-  --max-429 N          HTTP 429 answers in a row waited out, 30, 45, 60, then 90 min (default 6)
+  --max-429 N          HTTP 429 answers in a row waited out, 30, 45, 60, then 90 min (default 6);
+                       after a 429 the pauses are doubled for 24 hours
+  --pace-file FILE     remembers the frames since the last rest, a rest not over yet and the
+                       slower pace: give the same file to every download of an account
   --initial-wait-min M wait before touching the site, after a stop by HTTP 429 (default 0)
   --devtools URL       DevTools address of Chrome (default ${DEVTOOLS})
   --json               one JSON object on stdout; progress goes to stderr
@@ -45,6 +49,7 @@ export interface DownloadIo {
   readonly clock: Clock;
   readonly openGroup: (dgs: string, devtools: string) => Promise<ImageGroup>;
   readonly openFolder: (dir: string) => ScanFolder;
+  readonly openPace: (file: string) => PaceMemory;
 }
 
 class UsageError extends Error {}
@@ -80,6 +85,7 @@ async function main(argv: readonly string[], io: DownloadIo): Promise<number> {
         "cooldown-every": { type: "string" },
         "cooldown-min": { type: "string" },
         "max-429": { type: "string" },
+        "pace-file": { type: "string" },
         "initial-wait-min": { type: "string" },
         devtools: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -114,6 +120,8 @@ async function main(argv: readonly string[], io: DownloadIo): Promise<number> {
     },
   };
   const initialWait = whole("initial-wait-min", values["initial-wait-min"], 0);
+  const paceFile = values["pace-file"];
+  const memory = paceFile === undefined ? runMemory() : io.openPace(resolve(io.cwd, paceFile));
   const json = values.json === true;
   const log = (line: string): void => {
     (json ? io.stderr : io.stdout)(`[${io.now().toISOString()}] ${line}\n`);
@@ -125,7 +133,7 @@ async function main(argv: readonly string[], io: DownloadIo): Promise<number> {
   }
   const images = await io.openGroup(dgs, values.devtools ?? DEVTOOLS);
   log(`group ${dgs}: ${String(images.frames.length)} frames`);
-  const result = await downloadFrames(images, io.openFolder(out), options, io.clock, log);
+  const result = await downloadFrames(images, io.openFolder(out), options, io.clock, log, memory);
   if (json) io.stdout(`${JSON.stringify({ group: dgs, ...result, out })}\n`);
   else {
     io.stdout(`downloaded ${String(result.saved)} new of ${String(result.frames)} -> ${out}\n`);

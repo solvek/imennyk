@@ -7,11 +7,34 @@ import {
 // src/familysearch/download/cli.ts
 import { setTimeout as sleep } from "node:timers/promises";
 
+// src/familysearch/download/pace.ts
+var time = external_exports.number().int().nonnegative();
+var paceStateSchema = external_exports.strictObject({
+  /** Frames saved since the last long rest. */
+  saved: external_exports.number().int().nonnegative(),
+  /** When the last frame was saved; all times are milliseconds since 1970, 0 is never. */
+  lastSavedAt: time,
+  /** No request before this moment. */
+  restUntil: time,
+  /** The pauses are doubled until this moment. */
+  slowUntil: time
+});
+var FRESH_PACE = { saved: 0, lastSavedAt: 0, restUntil: 0, slowUntil: 0 };
+function runMemory(state = FRESH_PACE) {
+  let current = state;
+  return {
+    load: () => current,
+    save: (next) => {
+      current = next;
+    }
+  };
+}
+
 // src/familysearch/download/download.ts
 var DEFAULT_PACE = {
-  pauseSeconds: 180,
-  jitterSeconds: 60,
-  cooldownEvery: 0,
+  pauseSeconds: 3,
+  jitterSeconds: 2,
+  cooldownEvery: 800,
   cooldownMinutes: 35,
   max429: 6
 };
@@ -23,6 +46,9 @@ var DownloadStopped = class extends Error {
   }
 };
 var BACKOFF_429_MINUTES = [30, 45, 60, 90];
+var SLOW_FACTOR = 2;
+var SLOW_HOURS = 24;
+var REST_AFTER_STOP_MINUTES = 30;
 var MAX_REFRESHES = 2;
 var MAX_FAILURES = 4;
 var frameFile = (frame) => `${frame.name.replace(/[^\w.-]/g, "_")}.jpeg`;
@@ -37,12 +63,34 @@ function classifyReply(status, contentType, bytes, retryAfterSeconds) {
   }
   return { kind: "image", bytes };
 }
-async function downloadFrames(group, folder, options, clock, log) {
+async function downloadFrames(group, folder, options, clock, log, memory = runMemory()) {
   const { pace } = options;
   const total = group.frames.length;
   const todo = group.frames.map((frame, index) => ({ frame, position: index + 1, file: frameFile(frame) })).filter((t) => t.position >= options.from && t.position <= options.to && !folder.has(t.file));
   let saved = 0;
   let limited = 0;
+  let state = memory.load();
+  const remember = (change) => {
+    state = { ...state, ...change };
+    memory.save(state);
+  };
+  const restUntil = (minutes) => clock.now() + Math.round(minutes * 6e4);
+  const rest = async () => {
+    await clock.sleep(state.restUntil - clock.now());
+    try {
+      await group.refresh();
+    } catch {
+      log("could not renew the access header, going on with the old one");
+    }
+  };
+  if (todo.length > 0) {
+    if (clock.now() - state.lastSavedAt >= pace.cooldownMinutes * 6e4) remember({ saved: 0 });
+    if (state.restUntil > clock.now()) {
+      const minutes = (state.restUntil - clock.now()) / 6e4;
+      log(`an earlier download asked for a rest: waiting ${minutes.toFixed(1)} min`);
+      await rest();
+    }
+  }
   for (const { frame, position, file } of todo) {
     const at = `${String(position)}/${String(total)}`;
     const stop = (code, detail) => new DownloadStopped(code, `stopped at ${at}: ${code} (${detail})`);
@@ -68,32 +116,39 @@ async function downloadFrames(group, folder, options, clock, log) {
         await clock.sleep(failures * 1e4);
       } else {
         limited += 1;
+        const slowUntil = clock.now() + SLOW_HOURS * 36e5;
+        const asked = reply.retryAfterSeconds / 60;
         if (limited > pace.max429) {
+          const minutes2 = Math.max(REST_AFTER_STOP_MINUTES, asked);
+          remember({ saved: 0, restUntil: restUntil(minutes2), slowUntil });
           throw stop("DOWNLOAD_RATE_LIMITED", `HTTP 429 x${String(limited)}`);
         }
         const base = BACKOFF_429_MINUTES[Math.min(limited, BACKOFF_429_MINUTES.length) - 1] ?? 90;
-        const minutes = Math.max(base + clock.random() * 5, reply.retryAfterSeconds / 60);
+        const minutes = Math.max(base + clock.random() * 5, asked);
         log(
           `HTTP 429 #${String(limited)}/${String(pace.max429)} at ${at}: waiting ${minutes.toFixed(1)} min`
         );
-        await clock.sleep(Math.round(minutes * 6e4));
-        try {
-          await group.refresh();
-        } catch {
-          log("could not renew the access header, going on with the old one");
-        }
+        remember({ saved: 0, restUntil: restUntil(minutes), slowUntil });
+        await rest();
       }
     }
     saved += 1;
+    const count = state.saved + 1;
+    const tired = pace.cooldownEvery > 0 && count >= pace.cooldownEvery;
+    remember({
+      saved: tired ? 0 : count,
+      lastSavedAt: clock.now(),
+      ...tired && { restUntil: restUntil(pace.cooldownMinutes) }
+    });
     log(`saved ${at} (+${String(saved)}/${String(todo.length)})`);
     if (saved === todo.length) break;
-    if (pace.cooldownEvery > 0 && saved % pace.cooldownEvery === 0) {
-      log(`pause of ${String(pace.cooldownMinutes)} min after ${String(saved)} frames`);
-      await clock.sleep(pace.cooldownMinutes * 6e4);
+    if (tired) {
+      log(`pause of ${String(pace.cooldownMinutes)} min after ${String(count)} frames`);
+      await rest();
     } else {
-      await clock.sleep(
-        pace.pauseSeconds * 1e3 + Math.round(clock.random() * pace.jitterSeconds * 1e3)
-      );
+      const factor = state.slowUntil > clock.now() ? SLOW_FACTOR : 1;
+      const seconds = pace.pauseSeconds + clock.random() * pace.jitterSeconds;
+      await clock.sleep(Math.round(seconds * factor * 1e3));
     }
   }
   return { frames: total, saved };
@@ -256,7 +311,7 @@ import { parseArgs } from "node:util";
 var DEVTOOLS = "http://127.0.0.1:9222";
 var HELP = {
   "": `usage: familysearch-download <command> [options]
-  download <group>   full-size scans of a FamilySearch image group, slowly, through the signed-in Chrome
+  download <group>   full-size scans of a FamilySearch image group, one by one, through the signed-in Chrome
 
   Every command takes --help and --json. The Chrome of the host must be up and signed in
   (references/familysearch-scans.md). Exit codes: 0 done, 1 error or stopped, 2 wrong arguments.`,
@@ -265,11 +320,14 @@ var HELP = {
   Saves each frame as DIR/<frame name>.jpeg; frames already there are skipped, so running the
   command again continues an interrupted download.
   --from N, --to N     positions in the group, counted from 1 (default: all)
-  --pause-s S          pause between frames, seconds (default 180)
-  --jitter-s S         random addition to the pause, up to S seconds (default 60)
-  --cooldown-every N   a long pause after every N saved frames (default 0: never)
+  --pause-s S          pause between frames, seconds (default ${String(DEFAULT_PACE.pauseSeconds)})
+  --jitter-s S         random addition to the pause, up to S seconds (default ${String(DEFAULT_PACE.jitterSeconds)})
+  --cooldown-every N   a long rest after every N saved frames, 0 is never (default ${String(DEFAULT_PACE.cooldownEvery)})
   --cooldown-min M     its length in minutes (default 35)
-  --max-429 N          HTTP 429 answers in a row waited out, 30, 45, 60, then 90 min (default 6)
+  --max-429 N          HTTP 429 answers in a row waited out, 30, 45, 60, then 90 min (default 6);
+                       after a 429 the pauses are doubled for 24 hours
+  --pace-file FILE     remembers the frames since the last rest, a rest not over yet and the
+                       slower pace: give the same file to every download of an account
   --initial-wait-min M wait before touching the site, after a stop by HTTP 429 (default 0)
   --devtools URL       DevTools address of Chrome (default ${DEVTOOLS})
   --json               one JSON object on stdout; progress goes to stderr
@@ -304,6 +362,7 @@ async function main(argv, io) {
         "cooldown-every": { type: "string" },
         "cooldown-min": { type: "string" },
         "max-429": { type: "string" },
+        "pace-file": { type: "string" },
         "initial-wait-min": { type: "string" },
         devtools: { type: "string" },
         help: { type: "boolean", short: "h" },
@@ -339,6 +398,8 @@ async function main(argv, io) {
     }
   };
   const initialWait = whole("initial-wait-min", values["initial-wait-min"], 0);
+  const paceFile2 = values["pace-file"];
+  const memory = paceFile2 === void 0 ? runMemory() : io.openPace(resolve(io.cwd, paceFile2));
   const json = values.json === true;
   const log = (line) => {
     (json ? io.stderr : io.stdout)(`[${io.now().toISOString()}] ${line}
@@ -350,7 +411,7 @@ async function main(argv, io) {
   }
   const images = await io.openGroup(dgs, values.devtools ?? DEVTOOLS);
   log(`group ${dgs}: ${String(images.frames.length)} frames`);
-  const result = await downloadFrames(images, io.openFolder(out), options, io.clock, log);
+  const result = await downloadFrames(images, io.openFolder(out), options, io.clock, log, memory);
   if (json) io.stdout(`${JSON.stringify({ group: dgs, ...result, out })}
 `);
   else {
@@ -377,8 +438,8 @@ async function runDownload(argv, io) {
 }
 
 // src/familysearch/download/folder.ts
-import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 function localFolder(dir) {
   return {
     has: (file) => {
@@ -393,6 +454,17 @@ function localFolder(dir) {
     }
   };
 }
+function paceFile(path) {
+  return {
+    load: () => existsSync(path) ? paceStateSchema.parse(JSON.parse(readFileSync(path, "utf8"))) : FRESH_PACE,
+    save: (state) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(`${path}.part`, `${JSON.stringify(state)}
+`);
+      renameSync(`${path}.part`, path);
+    }
+  };
+}
 
 // src/familysearch/download/cli.ts
 process.exitCode = await runDownload(process.argv.slice(2), {
@@ -400,7 +472,8 @@ process.exitCode = await runDownload(process.argv.slice(2), {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
   now: () => /* @__PURE__ */ new Date(),
-  clock: { sleep: async (ms) => sleep(ms), random: () => Math.random() },
+  clock: { now: () => Date.now(), sleep: async (ms) => sleep(ms), random: () => Math.random() },
   openGroup: openImageGroup,
-  openFolder: localFolder
+  openFolder: localFolder,
+  openPace: paceFile
 });

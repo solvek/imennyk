@@ -1,6 +1,8 @@
-// Downloads the frames of one FamilySearch image group, slowly: one frame at a time with a long
-// random pause, and longer and longer waits when the site answers 429. The site, the disk and the
-// clock come from outside, so the pace and the stop rules are tested without any of them.
+// Downloads the frames of one FamilySearch image group: one frame at a time with a short random
+// pause, a long rest before the site starts to refuse, longer and longer waits when it answers 429
+// and a slower pace after that. The site, the disk, the clock and the memory of the pace come from
+// outside, so the pace and the stop rules are tested without any of them.
+import { runMemory, type PaceMemory, type PaceState } from "./pace.ts";
 
 export interface Frame {
   /** The name of the frame in its group, for example «100000001_00007». */
@@ -33,6 +35,8 @@ export interface ScanFolder {
 }
 
 export interface Clock {
+  /** Milliseconds since 1970. */
+  readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
   /** A number in [0, 1). */
   readonly random: () => number;
@@ -41,7 +45,7 @@ export interface Clock {
 export interface Pace {
   readonly pauseSeconds: number;
   readonly jitterSeconds: number;
-  /** A long pause after this many saved frames; 0 is never. */
+  /** A long rest after this many saved frames, counted across runs; 0 is never. */
   readonly cooldownEvery: number;
   readonly cooldownMinutes: number;
   /** How many 429 answers in a row are waited out before stopping. */
@@ -49,9 +53,9 @@ export interface Pace {
 }
 
 export const DEFAULT_PACE: Pace = {
-  pauseSeconds: 180,
-  jitterSeconds: 60,
-  cooldownEvery: 0,
+  pauseSeconds: 3,
+  jitterSeconds: 2,
+  cooldownEvery: 800,
   cooldownMinutes: 35,
   max429: 6,
 };
@@ -86,6 +90,11 @@ export interface DownloadResult {
 
 /** Waits after the first, second, third and every later 429 in a row, in minutes. */
 const BACKOFF_429_MINUTES = [30, 45, 60, 90] as const;
+/** After a 429 the pauses are this many times longer, for this long. */
+const SLOW_FACTOR = 2;
+const SLOW_HOURS = 24;
+/** A new run waits at least this long after a stop by 429. */
+const REST_AFTER_STOP_MINUTES = 30;
 const MAX_REFRESHES = 2;
 const MAX_FAILURES = 4;
 
@@ -119,6 +128,7 @@ export async function downloadFrames(
   options: DownloadOptions,
   clock: Clock,
   log: (line: string) => void,
+  memory: PaceMemory = runMemory(),
 ): Promise<DownloadResult> {
   const { pace } = options;
   const total = group.frames.length;
@@ -127,6 +137,31 @@ export async function downloadFrames(
     .filter((t) => t.position >= options.from && t.position <= options.to && !folder.has(t.file));
   let saved = 0;
   let limited = 0;
+
+  let state = memory.load();
+  const remember = (change: Partial<PaceState>): void => {
+    state = { ...state, ...change };
+    memory.save(state);
+  };
+  const restUntil = (minutes: number): number => clock.now() + Math.round(minutes * 60_000);
+  /** Waits out the rest in the state. The access header may grow stale in it. */
+  const rest = async (): Promise<void> => {
+    await clock.sleep(state.restUntil - clock.now());
+    try {
+      await group.refresh();
+    } catch {
+      log("could not renew the access header, going on with the old one");
+    }
+  };
+
+  if (todo.length > 0) {
+    if (clock.now() - state.lastSavedAt >= pace.cooldownMinutes * 60_000) remember({ saved: 0 });
+    if (state.restUntil > clock.now()) {
+      const minutes = (state.restUntil - clock.now()) / 60_000;
+      log(`an earlier download asked for a rest: waiting ${minutes.toFixed(1)} min`);
+      await rest();
+    }
+  }
 
   for (const { frame, position, file } of todo) {
     const at = `${String(position)}/${String(total)}`;
@@ -154,34 +189,41 @@ export async function downloadFrames(
         await clock.sleep(failures * 10_000);
       } else {
         limited += 1;
+        const slowUntil = clock.now() + SLOW_HOURS * 3_600_000;
+        const asked = reply.retryAfterSeconds / 60;
         if (limited > pace.max429) {
+          const minutes = Math.max(REST_AFTER_STOP_MINUTES, asked);
+          remember({ saved: 0, restUntil: restUntil(minutes), slowUntil });
           throw stop("DOWNLOAD_RATE_LIMITED", `HTTP 429 x${String(limited)}`);
         }
         const base = BACKOFF_429_MINUTES[Math.min(limited, BACKOFF_429_MINUTES.length) - 1] ?? 90;
-        const minutes = Math.max(base + clock.random() * 5, reply.retryAfterSeconds / 60);
+        const minutes = Math.max(base + clock.random() * 5, asked);
         log(
           `HTTP 429 #${String(limited)}/${String(pace.max429)} at ${at}: ` +
             `waiting ${minutes.toFixed(1)} min`,
         );
-        await clock.sleep(Math.round(minutes * 60_000));
-        // The header may have grown stale in a long wait; if it cannot be renewed, try the old one.
-        try {
-          await group.refresh();
-        } catch {
-          log("could not renew the access header, going on with the old one");
-        }
+        remember({ saved: 0, restUntil: restUntil(minutes), slowUntil });
+        await rest();
       }
     }
     saved += 1;
+    const count = state.saved + 1;
+    const tired = pace.cooldownEvery > 0 && count >= pace.cooldownEvery;
+    remember({
+      saved: tired ? 0 : count,
+      lastSavedAt: clock.now(),
+      ...(tired && { restUntil: restUntil(pace.cooldownMinutes) }),
+    });
     log(`saved ${at} (+${String(saved)}/${String(todo.length)})`);
+    // The rest after the last frame is left in the memory for the next run.
     if (saved === todo.length) break;
-    if (pace.cooldownEvery > 0 && saved % pace.cooldownEvery === 0) {
-      log(`pause of ${String(pace.cooldownMinutes)} min after ${String(saved)} frames`);
-      await clock.sleep(pace.cooldownMinutes * 60_000);
+    if (tired) {
+      log(`pause of ${String(pace.cooldownMinutes)} min after ${String(count)} frames`);
+      await rest();
     } else {
-      await clock.sleep(
-        pace.pauseSeconds * 1000 + Math.round(clock.random() * pace.jitterSeconds * 1000),
-      );
+      const factor = state.slowUntil > clock.now() ? SLOW_FACTOR : 1;
+      const seconds = pace.pauseSeconds + clock.random() * pace.jitterSeconds;
+      await clock.sleep(Math.round(seconds * factor * 1000));
     }
   }
   return { frames: total, saved };

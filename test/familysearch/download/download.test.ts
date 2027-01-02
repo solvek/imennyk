@@ -12,7 +12,8 @@ import {
   type Pace,
   type ScanFolder,
 } from "../../../src/familysearch/download/download.ts";
-import { localFolder } from "../../../src/familysearch/download/folder.ts";
+import { localFolder, paceFile } from "../../../src/familysearch/download/folder.ts";
+import { FRESH_PACE, runMemory } from "../../../src/familysearch/download/pace.ts";
 
 const JPEG = new Uint8Array(2000);
 const IMAGE: FrameReply = { kind: "image", bytes: JPEG };
@@ -48,13 +49,20 @@ function memory(present: string[] = []) {
   return { folder, saved };
 }
 
+/** The fake clock starts here and moves only by sleeping. */
+const START = Date.UTC(2026, 11, 1);
+const MINUTE = 60_000;
+
 function clock() {
   const slept: number[] = [];
+  let now = START;
   return {
     slept,
     clock: {
+      now: () => now,
       sleep: (ms: number) => {
         slept.push(ms);
+        now += ms;
         return Promise.resolve();
       },
       random: () => 0,
@@ -68,6 +76,7 @@ const run = (
   c: ReturnType<typeof clock>,
   pace: Partial<Pace> = {},
   range = { from: 1, to: 100 },
+  pacing = runMemory(),
 ) =>
   downloadFrames(
     images,
@@ -75,6 +84,7 @@ const run = (
     { ...range, pace: { ...DEFAULT_PACE, ...pace } },
     c.clock,
     () => undefined,
+    pacing,
   );
 
 describe("download of an image group", () => {
@@ -88,14 +98,14 @@ describe("download of an image group", () => {
     });
     expect(calls.fetched).toEqual(["100000001_00001", "100000001_00003"]);
     expect(saved).toEqual(["100000001_00001.jpeg", "100000001_00003.jpeg"]);
-    expect(c.slept).toEqual([180_000]);
+    expect(c.slept).toEqual([3000]);
   });
 
   it("pauses longer after every N frames", async () => {
     const { images } = group(3);
     const c = clock();
     await run(images, memory().folder, c, { cooldownEvery: 2 });
-    expect(c.slept).toEqual([180_000, 35 * 60_000]);
+    expect(c.slept).toEqual([3000, 35 * 60_000]);
   });
 
   it("waits 30 and 45 minutes after two 429 in a row, then goes on", async () => {
@@ -105,6 +115,54 @@ describe("download of an image group", () => {
     await expect(run(images, memory().folder, c)).resolves.toMatchObject({ saved: 1 });
     expect(c.slept).toEqual([30 * 60_000, 45 * 60_000]);
     expect(calls.refreshed).toBe(2);
+  });
+
+  it("doubles the pauses after a 429", async () => {
+    const limited: FrameReply = { kind: "rate-limited", retryAfterSeconds: 0 };
+    const { images } = group(3, [IMAGE, limited]);
+    const c = clock();
+    await run(images, memory().folder, c);
+    expect(c.slept).toEqual([3000, 30 * MINUTE, 6000]);
+  });
+
+  it("counts the frames of several groups together and leaves the rest to the next one", async () => {
+    const pacing = runMemory();
+    const c = clock();
+    const pace = { cooldownEvery: 3 };
+    const range = { from: 1, to: 100 };
+    await run(group(2).images, memory().folder, c, pace, range, pacing);
+    await run(group(1).images, memory().folder, c, pace, range, pacing);
+    expect(c.slept).toEqual([3000]);
+    await run(group(1).images, memory().folder, c, pace, range, pacing);
+    expect(c.slept).toEqual([3000, 35 * MINUTE]);
+  });
+
+  it("does not wait for a group that is already complete", async () => {
+    const c = clock();
+    const pacing = runMemory({ ...FRESH_PACE, restUntil: START + MINUTE });
+    const { folder } = memory(["100000001_00001.jpeg"]);
+    await run(group(1).images, folder, c, {}, { from: 1, to: 100 }, pacing);
+    expect(c.slept).toEqual([]);
+  });
+
+  it("counts from zero when nothing was downloaded for as long as a rest", async () => {
+    const c = clock();
+    const pacing = runMemory({ ...FRESH_PACE, saved: 2, lastSavedAt: START - 35 * MINUTE });
+    await run(group(2).images, memory().folder, c, { cooldownEvery: 3 }, undefined, pacing);
+    expect(c.slept).toEqual([3000]);
+    expect(pacing.load().saved).toBe(2);
+  });
+
+  it("after a stop by 429 the next run waits and goes slower", async () => {
+    const limited: FrameReply = { kind: "rate-limited", retryAfterSeconds: 0 };
+    const pacing = runMemory();
+    const c = clock();
+    const range = { from: 1, to: 100 };
+    await expect(
+      run(group(1, [limited]).images, memory().folder, c, { max429: 0 }, range, pacing),
+    ).rejects.toMatchObject({ code: "DOWNLOAD_RATE_LIMITED" });
+    await run(group(2).images, memory().folder, c, {}, range, pacing);
+    expect(c.slept).toEqual([30 * MINUTE, 6000]);
   });
 
   it("keeps the longer wait the site asks for, and stops after too many 429", async () => {
@@ -176,7 +234,9 @@ describe("familysearch-download", () => {
     const dir = mkdtempSync(join(tmpdir(), "imennyk-download-"));
     writeFileSync(join(dir, "100000001_00001.jpeg"), JPEG);
     const out: string[] = [];
-    const code = await runDownload(["download", "100000001", "--out", dir, "--json"], {
+    const file = join(mkdtempSync(join(tmpdir(), "imennyk-pace-")), "state", "pace.json");
+    const pace = ["--pace-file", file];
+    const code = await runDownload(["download", "100000001", "--out", dir, "--json", ...pace], {
       cwd: dir,
       stdout: (t) => out.push(t),
       stderr: () => undefined,
@@ -184,6 +244,7 @@ describe("familysearch-download", () => {
       clock: clock().clock,
       openGroup: () => Promise.resolve(group(2).images),
       openFolder: localFolder,
+      openPace: paceFile,
     });
     expect(code).toBe(0);
     expect(JSON.parse(out.join(""))).toEqual({
@@ -194,5 +255,6 @@ describe("familysearch-download", () => {
     });
     expect(readdirSync(dir).toSorted()).toEqual(["100000001_00001.jpeg", "100000001_00002.jpeg"]);
     expect(readFileSync(join(dir, "100000001_00002.jpeg"))).toHaveLength(JPEG.length);
+    expect(paceFile(file).load()).toEqual({ ...FRESH_PACE, saved: 1, lastSavedAt: START });
   });
 });
